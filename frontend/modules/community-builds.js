@@ -11,6 +11,14 @@ window.EFTForge = window.EFTForge || {};
 // Tag filters picked in the community builds list.
 const _activeCbTagFilters = new Set();
 
+// The most builds one gun can hold, the same as COMMUNITY_BUILDS_LIMIT in routers/community_builds.py
+const CB_LIMIT = 2000;
+
+// Cards go in this many at a time as the list scrolls, so a gun with thousands of builds opens fast
+const CB_RENDER_BATCH = 120;
+/** @type {IntersectionObserver | null} */
+let _cbBatchObserver = null;
+
 /* ===========================
    COMMUNITY BUILDS
 =========================== */
@@ -69,7 +77,7 @@ async function _renderPublicBuilds(gunId) {
     _communityCountCache[gunId] = Array.isArray(builds) ? builds.length : 0;
     if (EFTForge.state.currentGun?.id === gunId) updateGunBuildsBadge(gunId);
 
-    if (builds.length >= 500) {
+    if (builds.length >= CB_LIMIT) {
         showToast(t("cb.limitReachedTitle"), t("cb.limitReachedMsg"), 6000);
     }
 
@@ -143,6 +151,8 @@ function _renderCbTagFilterRow(pool) {
 function _applyPublicBuildsFilter() {
     const container = document.getElementById("public-builds-list");
     if (!container || !container._publicBuilds) return;
+    _cbBatchObserver?.disconnect();
+    _cbBatchObserver = null;
 
     const query  = (/** @type {HTMLInputElement | null} */ (document.getElementById("cb-search-input"))?.value  || "").trim().toLowerCase();
     const sortBy = /** @type {HTMLSelectElement | null} */ (document.getElementById("cb-sort-select"))?.value || "default";
@@ -210,96 +220,126 @@ function _applyPublicBuildsFilter() {
 
     container._displayedBuilds = builds;
     _clearMarqueeTimers();
+    container.innerHTML = "";
+    _appendPublicBuildCards(container, 0);
+}
 
-    const lang = EFTForge.state.lang;
-    container.innerHTML = builds.map((b, idx) => {
-        let authorName, avatarSrc;
-        if (b.is_admin_build) {
-            authorName = lang === "zh"
-                ? (b.author_display_name_zh || b.author_display_name || "Morph1ne")
-                : (b.author_display_name || "Morph1ne");
-            avatarSrc = proxyAvatarUrl(b.author_avatar_url) || "./news/images/devProfilePic.jpg";
-        } else {
-            authorName = b.user_display_name || t("modal.anonymousAuthor");
-            avatarSrc  = proxyAvatarUrl(b.user_avatar_url) || "./assets/images/tarkovcitizen.jpg";
-        }
+// Add the next batch of cards from container._displayedBuilds, and a sentinel past them that adds
+// the batch after once it scrolls into view
+function _appendPublicBuildCards(container, from) {
+    const builds = container._displayedBuilds || [];
+    const end    = Math.min(builds.length, from + CB_RENDER_BATCH);
+    const lang   = EFTForge.state.lang;
 
-        const featuredLabel = b.is_featured
-            ? `<div class="cb-featured-label">${t("cb.featured")}</div>`
-            : "";
-
-        const unlistBtn = b.is_mine
-            ? `<button class="saved-build-btn unlist-btn" data-pub-idx="${idx}"
-                       onclick="_confirmUnlistByIdx(this, this.dataset.pubIdx)">${t("modal.unlistBtn")}</button>`
-            : "";
-
-        const gunObj    = (EFTForge.state.allGuns || []).find(g => g.id === b.gun_id);
-        const gunImgSrc = gunObj ? (gunObj.image_512_link || gunObj.icon_link || "") : "";
-        const cardImgSrc = b.card_image_url || gunImgSrc;
-
-        const s        = b.stats || {};
-        const hasStats = b.stats !== null && b.stats !== undefined;
-
-        const fmtErgo   = hasStats && s.ergo      != null ? parseFloat(s.ergo).toFixed(1)                           : "-";
-        const fmtVRec   = hasStats && s.recoil_v  != null ? Math.round(s.recoil_v)                                  : "-";
-        const fmtHRec   = hasStats && s.recoil_h  != null ? Math.round(s.recoil_h)                                  : "-";
-        const te        = hasStats ? _buildTrueErgo(s) : null;
-        const fmtTE     = te != null ? fmtTrueErgo(te) : "-";
-        const fmtOS     = hasStats && s.overswing != null ? (s.overswing ? t("stats.yes") : t("stats.no"))          : "-";
-        const teClass   = te != null ? (te >= 0 ? "positive" : "negative") : "";
-        const osClass   = hasStats && s.overswing != null ? (s.overswing ? "negative" : "positive")                 : "";
-
-        const fmtPrice = b._livePrice ? _formatPrice(b._livePrice) : "-";
-
-        const publishedAt = b.published_at ? new Date(b.published_at + "Z") : null;
-        const fmtDate = publishedAt
-            ? publishedAt.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric" })
-            : "";
-
-        return `
-            <div class="cb-card${b.is_featured ? " featured" : ""}">
-                ${featuredLabel}
-                <div class="cb-gun-area">
-                    ${cardImgSrc ? `<img class="cb-gun-img" src="${escapeHtml(cardImgSrc)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fallback="${escapeHtml(gunImgSrc)}" onerror="this.onerror=null; this.src=this.dataset.fallback;" />` : ""}
-                </div>
-                <div class="cb-card-body">
-                    <div class="cb-build-name">
-                        <span class="marquee-text">${escapeHtml(b.build_name)}</span>
-                    </div>
-                    <div class="cb-publish-date">${fmtDate}</div>
-                    <div class="cb-author">
-                        <img src="${escapeHtml(avatarSrc)}" class="cb-avatar" loading="lazy" onerror="this.src='./assets/images/tarkovcitizen.jpg';this.onerror=null;" />
-                        <span class="cb-author-name"><span class="marquee-text">${escapeHtml(authorName)}</span></span>
-                    </div>
-                    <div class="cb-load-count">${b.load_count ?? 0} ${t("cb.loads")}</div>
-                    ${(b.tags ?? []).length > 0 ? `<div class="cb-card-tags">${(b.tags).map(tag => `<span class="build-tag-chip" data-tag="${escapeHtml(tag)}">${escapeHtml(t("tag." + tag))}</span>`).join("")}</div>` : ""}
-                </div>
-                <div class="cb-stats">
-                    <div class="cb-stat"><div class="cb-stat-label">${t("stats.ergo")}</div><div class="cb-stat-val">${fmtErgo}</div></div>
-                    <div class="cb-stat"><div class="cb-stat-label">${t("cb.statCost")}</div><div class="cb-stat-val cb-price">${fmtPrice}</div></div>
-                    <div class="cb-stat"><div class="cb-stat-label">${t("stats.verRecoil")}</div><div class="cb-stat-val">${fmtVRec}</div></div>
-                    <div class="cb-stat"><div class="cb-stat-label">${t("stats.horRecoil")}</div><div class="cb-stat-val">${fmtHRec}</div></div>
-                    <div class="cb-stat"><div class="cb-stat-label">${t("stats.trueErgo")}</div><div class="cb-stat-val ${teClass}">${fmtTE}</div></div>
-                    <div class="cb-stat"><div class="cb-stat-label">${t("cb.statOverswing")}</div><div class="cb-stat-val ${osClass}">${fmtOS}</div></div>
-                </div>
-                <div class="cb-stats-note">${t("cb.statsNote")}</div>
-                <div class="cb-card-footer">
-                    <div class="cb-rating att-rating" data-build-id="${b.id}">
-                        <button class="att-vote-btn att-vote-like" data-tooltip="${escapeHtml(t("cb.rating.like"))}" onclick="handleBuildVoteClick(event,${b.id},'like')"><img src="./assets/images/icon-fir.png" class="att-vote-icon" /><span class="att-vote-count">0</span></button>
-                    </div>
-                    ${unlistBtn}
-                    <button class="saved-build-btn cb-comments-toggle-btn" data-build-id="${b.id}"
-                            onclick="_toggleBuildComments(event,${b.id})">${t("cb.comments")}${b.comment_count > 0 ? ` (${b.comment_count})` : ""}</button>
-                    <button class="saved-build-btn load-btn" data-pub-idx="${idx}"
-                            onclick="_loadPublicBuildByIdx(this.dataset.pubIdx)">${t("ui.load")}</button>
-                </div>
-                <div class="cb-comments-section" id="cb-comments-${b.id}" style="display:none;"></div>
-            </div>
-        `;
-    }).join("");
-
-    _initMarqueeText(container, { hoverOnly: true, hoverTarget: ".cb-card" });
+    const tmp = document.createElement("div");
+    tmp.innerHTML = builds.slice(from, end).map((b, i) => _publicBuildCardHtml(b, from + i, lang)).join("");
+    const cards = [...tmp.children];
+    container.append(...cards);
+    // one call per card, since a call over the whole list would bind the earlier cards twice
+    for (const card of cards) _initMarqueeText(card, { hoverOnly: true, hoverTarget: ".cb-card" });
     _refreshBuildRatingCells();
+
+    if (end >= builds.length) return;
+    const sentinel = document.createElement("div");
+    sentinel.className = "cb-more-sentinel";
+    sentinel.style.height = "1px";
+    container.append(sentinel);
+    _cbBatchObserver = new IntersectionObserver(entries => {
+        if (!entries.some(e => e.isIntersecting)) return;
+        _cbBatchObserver?.disconnect();
+        _cbBatchObserver = null;
+        sentinel.remove();
+        // a new search or sort rebuilt the list meanwhile
+        if (container._displayedBuilds !== builds || !container.isConnected) return;
+        _appendPublicBuildCards(container, end);
+    }, { rootMargin: "0px 0px 400px 0px" });
+    _cbBatchObserver.observe(sentinel);
+}
+
+function _publicBuildCardHtml(b, idx, lang) {
+    let authorName, avatarSrc;
+    if (b.is_admin_build) {
+        authorName = lang === "zh"
+            ? (b.author_display_name_zh || b.author_display_name || "Morph1ne")
+            : (b.author_display_name || "Morph1ne");
+        avatarSrc = proxyAvatarUrl(b.author_avatar_url) || "./news/images/devProfilePic.jpg";
+    } else {
+        authorName = b.user_display_name || t("modal.anonymousAuthor");
+        avatarSrc  = proxyAvatarUrl(b.user_avatar_url) || "./assets/images/tarkovcitizen.jpg";
+    }
+
+    const featuredLabel = b.is_featured
+        ? `<div class="cb-featured-label">${t("cb.featured")}</div>`
+        : "";
+
+    const unlistBtn = b.is_mine
+        ? `<button class="saved-build-btn unlist-btn" data-pub-idx="${idx}"
+                   onclick="_confirmUnlistByIdx(this, this.dataset.pubIdx)">${t("modal.unlistBtn")}</button>`
+        : "";
+
+    const gunObj    = (EFTForge.state.allGuns || []).find(g => g.id === b.gun_id);
+    const gunImgSrc = gunObj ? (gunObj.image_512_link || gunObj.icon_link || "") : "";
+    const cardImgSrc = b.card_image_url || gunImgSrc;
+
+    const s        = b.stats || {};
+    const hasStats = b.stats !== null && b.stats !== undefined;
+
+    const fmtErgo   = hasStats && s.ergo      != null ? parseFloat(s.ergo).toFixed(1)                           : "-";
+    const fmtVRec   = hasStats && s.recoil_v  != null ? Math.round(s.recoil_v)                                  : "-";
+    const fmtHRec   = hasStats && s.recoil_h  != null ? Math.round(s.recoil_h)                                  : "-";
+    const te        = hasStats ? _buildTrueErgo(s) : null;
+    const fmtTE     = te != null ? fmtTrueErgo(te) : "-";
+    const fmtOS     = hasStats && s.overswing != null ? (s.overswing ? t("stats.yes") : t("stats.no"))          : "-";
+    const teClass   = te != null ? (te >= 0 ? "positive" : "negative") : "";
+    const osClass   = hasStats && s.overswing != null ? (s.overswing ? "negative" : "positive")                 : "";
+
+    const fmtPrice = b._livePrice ? _formatPrice(b._livePrice) : "-";
+
+    const publishedAt = b.published_at ? new Date(b.published_at + "Z") : null;
+    const fmtDate = publishedAt
+        ? publishedAt.toLocaleDateString(lang === "zh" ? "zh-CN" : "en-US", { year: "numeric", month: "short", day: "numeric" })
+        : "";
+
+    return `
+        <div class="cb-card${b.is_featured ? " featured" : ""}">
+            ${featuredLabel}
+            <div class="cb-gun-area">
+                ${cardImgSrc ? `<img class="cb-gun-img" src="${escapeHtml(cardImgSrc)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fallback="${escapeHtml(gunImgSrc)}" onerror="this.onerror=null; this.src=this.dataset.fallback;" />` : ""}
+            </div>
+            <div class="cb-card-body">
+                <div class="cb-build-name">
+                    <span class="marquee-text">${escapeHtml(b.build_name)}</span>
+                </div>
+                <div class="cb-publish-date">${fmtDate}</div>
+                <div class="cb-author">
+                    <img src="${escapeHtml(avatarSrc)}" class="cb-avatar" loading="lazy" onerror="this.src='./assets/images/tarkovcitizen.jpg';this.onerror=null;" />
+                    <span class="cb-author-name"><span class="marquee-text">${escapeHtml(authorName)}</span></span>
+                </div>
+                <div class="cb-load-count">${b.load_count ?? 0} ${t("cb.loads")}</div>
+                ${(b.tags ?? []).length > 0 ? `<div class="cb-card-tags">${(b.tags).map(tag => `<span class="build-tag-chip" data-tag="${escapeHtml(tag)}">${escapeHtml(t("tag." + tag))}</span>`).join("")}</div>` : ""}
+            </div>
+            <div class="cb-stats">
+                <div class="cb-stat"><div class="cb-stat-label">${t("stats.ergo")}</div><div class="cb-stat-val">${fmtErgo}</div></div>
+                <div class="cb-stat"><div class="cb-stat-label">${t("cb.statCost")}</div><div class="cb-stat-val cb-price">${fmtPrice}</div></div>
+                <div class="cb-stat"><div class="cb-stat-label">${t("stats.verRecoil")}</div><div class="cb-stat-val">${fmtVRec}</div></div>
+                <div class="cb-stat"><div class="cb-stat-label">${t("stats.horRecoil")}</div><div class="cb-stat-val">${fmtHRec}</div></div>
+                <div class="cb-stat"><div class="cb-stat-label">${t("stats.trueErgo")}</div><div class="cb-stat-val ${teClass}">${fmtTE}</div></div>
+                <div class="cb-stat"><div class="cb-stat-label">${t("cb.statOverswing")}</div><div class="cb-stat-val ${osClass}">${fmtOS}</div></div>
+            </div>
+            <div class="cb-stats-note">${t("cb.statsNote")}</div>
+            <div class="cb-card-footer">
+                <div class="cb-rating att-rating" data-build-id="${b.id}">
+                    <button class="att-vote-btn att-vote-like" data-tooltip="${escapeHtml(t("cb.rating.like"))}" onclick="handleBuildVoteClick(event,${b.id},'like')"><img src="./assets/images/icon-fir.png" class="att-vote-icon" /><span class="att-vote-count">0</span></button>
+                </div>
+                ${unlistBtn}
+                <button class="saved-build-btn cb-comments-toggle-btn" data-build-id="${b.id}"
+                        onclick="_toggleBuildComments(event,${b.id})">${t("cb.comments")}${b.comment_count > 0 ? ` (${b.comment_count})` : ""}</button>
+                <button class="saved-build-btn load-btn" data-pub-idx="${idx}"
+                        onclick="_loadPublicBuildByIdx(this.dataset.pubIdx)">${t("ui.load")}</button>
+            </div>
+            <div class="cb-comments-section" id="cb-comments-${b.id}" style="display:none;"></div>
+        </div>
+    `;
 }
 
 async function _loadPublicBuildByIdx(idx) {

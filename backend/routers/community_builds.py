@@ -46,6 +46,10 @@ _community_builds_disabled: bool = os.path.exists(_COMMUNITY_BUILDS_LOCK_FILE)
 _publish_last: dict[str, float] = {}
 _PUBLISH_COOLDOWN = 60.0
 
+# The most community builds one gun can hold. /builds/public returns them all (the dialog sorts and
+# filters on the client), so keep the list and this cap the same, and frontend CB_LIMIT with them
+COMMUNITY_BUILDS_LIMIT = 2000
+
 
 # ---------------------------------------------------
 # Public Builds
@@ -119,10 +123,8 @@ def publish_build(
         names = ",".join(sorted({name for _, _, name in missing}))
         raise HTTPException(status_code=422, detail="missing_required_parts:" + names)
 
-    # reject if gun already has 500 community builds
-    _COMMUNITY_BUILDS_LIMIT = 500
     existing_count = db.query(PublicBuild).filter(PublicBuild.gun_id == gun_id, PublicBuild.game.is_(None)).count()
-    if existing_count >= _COMMUNITY_BUILDS_LIMIT:
+    if existing_count >= COMMUNITY_BUILDS_LIMIT:
         raise HTTPException(status_code=409, detail="community_builds_limit_reached")
 
     # compute total price: gun + all attachments
@@ -244,16 +246,17 @@ def get_public_builds(
         .outerjoin(PublicBuildAuthor, PublicBuild.author_id == PublicBuildAuthor.id)
         .filter(PublicBuild.gun_id == gun_id, PublicBuild.game.is_(None))
         .order_by(PublicBuild.is_featured.desc(), PublicBuild.published_at.desc())
-        .limit(500)
+        .limit(COMMUNITY_BUILDS_LIMIT)
         .all()
     )
 
-    build_ids = [b.id for b, _ in rows]
+    # count by gun with a join rather than binding up to COMMUNITY_BUILDS_LIMIT ids as parameters
     comment_counts: dict[int, int] = {}
-    if build_ids:
+    if rows:
         count_rows = (
             db.query(BuildComment.build_id, func.count(BuildComment.id))
-            .filter(BuildComment.build_id.in_(build_ids), BuildComment.is_deleted == False)
+            .join(PublicBuild, PublicBuild.id == BuildComment.build_id)
+            .filter(PublicBuild.gun_id == gun_id, PublicBuild.game.is_(None), BuildComment.is_deleted == False)
             .group_by(BuildComment.build_id)
             .all()
         )
