@@ -47,6 +47,7 @@ import logging
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,9 +62,9 @@ from config import RUNTIME_DIR
 from models_armor import ArmorPiece
 from models_items import Item
 from models_slots import Slot
-from routers import atlas, images
+from routers import atlas, atlas_status, images
 from routers.shared import get_client_ip, get_db
-from services import lookup_guard, player_index
+from services import atlas_health, lookup_guard, player_index
 
 _logger = logging.getLogger(__name__)
 
@@ -432,7 +433,20 @@ def fetch_upstream(path: str, params: dict) -> tuple[int, dict]:
 def _ask(path: str, params: dict) -> dict:
     """The upstream provider's answer, or its error passed on as an HTTPException with only a
     known code: its message stays in the log."""
+    started = time.monotonic()
     status, body = fetch_upstream(path, params)
+    # every answer goes into Atlas' status: how it ended, how long it took, whether the game is
+    # reachable for this mode. Codes the page doesn't know are kept as "lookup", as below.
+    code = body.get("error") if isinstance(body, dict) else None
+    # the provider pacing itself (any 429) is "busy" here too, as the page is told below
+    if status == 429:
+        code = "busy"
+    atlas_status.mode_answered(
+        params["mode"],
+        status,
+        code if code is None or code in PUBLIC_ERRORS or code == "unreachable" else "lookup",
+        round((time.monotonic() - started) * 1000),
+    )
     if status != 200 or not isinstance(body, dict):
         message = body.get("message") if isinstance(body, dict) else None
         code = body.get("error") if isinstance(body, dict) else None
@@ -459,6 +473,22 @@ def _mode_limited(exc: BaseException) -> bool:
 
 
 def _guarded(request: Request, key: tuple, work):
+    """_serve, with how the lookup ended counted in Atlas' status (key[1] is always its mode)."""
+    try:
+        body = _serve(request, key, work)
+    except HTTPException as exc:
+        code = exc.detail.get("error") if isinstance(exc.detail, dict) else None
+        atlas_health.record_served(key[1], code if code in PUBLIC_ERRORS else "lookup")
+        raise
+    except Exception:
+        atlas_health.record_served(key[1], "lookup")
+        raise
+    served = "stale" if body.get("stale") else "cached" if body.get("cached") else "live"
+    atlas_health.record_served(key[1], served)
+    return body
+
+
+def _serve(request: Request, key: tuple, work):
     """A cached answer (marked so the page can say so) when there is one; otherwise a slotted,
     counted lookup, kept for the next asker. The slot comes first, so a lookup turned away as
     busy doesn't count against the asker's allowance."""
@@ -530,11 +560,13 @@ def atlas_lookup_search(
         found = player_index.find(mode, nickname)
         if found:
             atlas.request_key(request)  # a wrong key is still refused, as for a live search
+            atlas_health.record_served(mode, "index")
             return {"nickname": nickname, "mode": mode, "players": found, "source": "index"}
     # a name the game just refused to search (after the index: a player holding one can only be
     # found there) is answered from our list without asking the game again or counting
     if ATLAS_LOOKUP_URL and lookup_guard.unsearchable(mode, nickname):
         atlas.request_key(request)
+        atlas_health.record_served(mode, "unsearchable_name")
         raise HTTPException(status_code=422, detail={"error": "unsearchable_name"})
     return _guarded(request, ("search", mode, nickname.lower()), lambda: _search_live(params))
 

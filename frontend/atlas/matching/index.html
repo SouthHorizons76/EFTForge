@@ -9,8 +9,8 @@
 <link rel="icon" type="image/svg+xml" href="/assets/images/atlas-logo.svg">
 <!-- Cache-busting: the ?v= params are content hashes, scripts/release_prep.py rewrites them -->
 <link rel="stylesheet" href="/css/styles.css?v=19116ddff2">
-<link rel="stylesheet" href="/css/atlas.css?v=22aa5105af">
-<script src="/modules/page-swipe.js?v=17a64edee1"></script>
+<link rel="stylesheet" href="/css/atlas.css?v=22445358ee">
+<script src="/modules/page-swipe.js?v=61fd66f22b"></script>
 </head>
 
 <body class="atlas-page">
@@ -59,10 +59,11 @@
       <span class="profile-nav-label"></span>
     </a>
     </nav>
-    <div class="atlas-brand" aria-label="Atlas">
+    <a class="atlas-brand" href="/atlas/status" data-atlas-page="status" aria-label="Atlas">
+      <span class="atlas-status-led" data-state="unknown" aria-hidden="true"></span>
       <img class="atlas-brand-wordmark" src="/assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false">
       <img class="atlas-brand-logo" src="/assets/images/atlas-logo.svg" alt="" draggable="false">
-    </div>
+    </a>
   </div>
   </div>
 </header>
@@ -111,9 +112,9 @@
 
 <div id="eft-tooltip"></div>
 
-<script src="/modules/config.js?v=4f27d32cfa"></script>
+<script src="/modules/config.js?v=4faadae05e"></script>
 <script src="/modules/utils.js?v=5d42287ff7"></script>
-<script src="/modules/atlas-mode.js?v=0833c78834"></script>
+<script src="/modules/atlas-mode.js?v=cbf2998dd3"></script>
 <script src="/modules/atlas-matching.js?v=78b6fc2f8c"></script>
 </body>
 </html>

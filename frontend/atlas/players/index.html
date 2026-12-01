@@ -11,7 +11,7 @@
 <link rel="icon" type="image/svg+xml" href="/assets/images/atlas-logo.svg">
 <!-- Cache-busting: the ?v= params are content hashes, scripts/release_prep.py rewrites them -->
 <link rel="stylesheet" href="/css/styles.css?v=19116ddff2">
-<link rel="stylesheet" href="/css/atlas.css?v=22aa5105af">
+<link rel="stylesheet" href="/css/atlas.css?v=22445358ee">
 </head>
 
 <body class="atlas-page atlas-lookup-page">
@@ -60,10 +60,11 @@
       <span class="profile-nav-label"></span>
     </a>
     </nav>
-    <div class="atlas-brand" aria-label="Atlas">
+    <a class="atlas-brand" href="/atlas/status" data-atlas-page="status" aria-label="Atlas">
+      <span class="atlas-status-led" data-state="unknown" aria-hidden="true"></span>
       <img class="atlas-brand-wordmark" src="/assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false">
       <img class="atlas-brand-logo" src="/assets/images/atlas-logo.svg" alt="" draggable="false">
-    </div>
+    </a>
   </div>
   </div>
 </header>
@@ -114,10 +115,10 @@
 <!-- EFTForge's hover tooltip (utils.js); without it the browser's own would show -->
 <div id="eft-tooltip"></div>
 
-<script src="/modules/config.js?v=4f27d32cfa"></script>
+<script src="/modules/config.js?v=4faadae05e"></script>
 <script src="/modules/lang.js?v=4af9e7d2cd"></script>
 <script src="/modules/utils.js?v=5d42287ff7"></script>
-<script src="/modules/atlas-mode.js?v=0833c78834"></script>
+<script src="/modules/atlas-mode.js?v=cbf2998dd3"></script>
 <script src="/modules/api.js?v=a1aa875057"></script>
 <script src="/modules/build-codes.js?v=ef329bbb0f"></script>
 <script src="/data/atlas-skill-buffs.js?v=afdd9a77aa"></script>

@@ -33,6 +33,7 @@ interface EFTForgeNamespace {
     atlasLookup?: any;
     atlasMatching?: any;
     atlasMode?: any;
+    atlasStatusPage?: any;
     buildCodeCatalogs?: any;
     // data/atlas-skill-buffs.js, on the Atlas players page
     atlasSkillBuffs?: {

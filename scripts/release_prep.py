@@ -30,6 +30,7 @@ PAGES = [
     FRONTEND_DIR / "atlas" / "pve" / "index.html",
     FRONTEND_DIR / "atlas" / "matching" / "index.html",
     FRONTEND_DIR / "atlas" / "players" / "index.html",
+    FRONTEND_DIR / "atlas" / "status" / "index.html",
 ]
 CONFIG_JS = FRONTEND_DIR / "modules" / "config.js"
 

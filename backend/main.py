@@ -31,6 +31,7 @@ from routers import (
     armor,
     atlas,
     atlas_lookup,
+    atlas_status,
     build_calc,
     catalog,
     combo,
@@ -129,6 +130,7 @@ for _module in (
     arena,
     atlas,
     atlas_lookup,
+    atlas_status,
     snapshots,
 ):
     app.include_router(_module.router)

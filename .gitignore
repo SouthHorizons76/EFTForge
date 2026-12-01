@@ -16,6 +16,8 @@ backend/stat_snapshot.json
 backend/atlas_keys.json
 backend/lookup_limits.sqlite3*
 backend/player_index.sqlite3*
+backend/atlas_health.sqlite3*
+backend/atlas_announcements.json
 backend/player_index_export/
 backend/lookup_art/
 backend/lookup_specs/

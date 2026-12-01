@@ -13,9 +13,11 @@ def lookup(monkeypatch, tmp_path):
     os.environ.setdefault("IP_HASH_SECRET", "atlas-test-secret")
     os.environ.setdefault("ADMIN_API_KEY", "atlas-test-admin")
     from routers import atlas_lookup
-    from services import lookup_guard, player_index
+    from services import atlas_health, lookup_guard, player_index
 
     monkeypatch.setattr(atlas_lookup, "ATLAS_LOOKUP_URL", "http://127.0.0.1:8765")
+    monkeypatch.setattr(atlas_health, "_DB_PATH", str(tmp_path / "atlas_health.sqlite3"))
+    monkeypatch.setattr(atlas_health, "_schema_ready", False)
     # an empty player index of its own, so a local dev copy never answers a test's search
     monkeypatch.setattr(player_index, "_DB_PATH", str(tmp_path / "player_index.sqlite3"))
     monkeypatch.setattr(player_index, "_schema_ready", False)

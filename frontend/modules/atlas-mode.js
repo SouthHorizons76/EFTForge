@@ -11,6 +11,12 @@ window.EFTForge = window.EFTForge || {};
    - a mode in `available` stays on the page and calls onSelect (the player lookup);
    - any other mode is shown but can't be picked yet.
    The labels follow the page's language select.
+   Under the header, the status strip: the admin's Atlas announcements (blue, green
+   or red) and a red strip for each mode the server can't reach the game in, from
+   /atlas/api/status (routers/atlas_status.py), polled while the page is visible.
+   The same poll lights the status light before the wordmark: green while everything
+   works, orange while something is having problems, red while a mode is down. The
+   wordmark, logo and light together are the link to /atlas/status.
 ============================================================ */
 
 window.EFTForge.atlasMode = (function () {
@@ -25,12 +31,35 @@ window.EFTForge.atlasMode = (function () {
         en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena',
               label: 'Game mode', soon: 'Coming soon',
               changes: 'Changes', servers: 'Servers', players: 'Players',
-              eftOnly: 'Average matching times are for EFT only' },
+              eftOnly: 'Average matching times are for EFT only',
+              allModes: 'The status page covers every game mode' },
         zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
               label: '游戏模式', soon: '即将推出',
               changes: '变动', servers: '服务器', players: '玩家',
-              eftOnly: '平均匹配时间仅适用于逃离塔科夫' },
+              eftOnly: '平均匹配时间仅适用于逃离塔科夫',
+              allModes: '状态页面涵盖所有游戏模式' },
     };
+
+    const STATUS_STRINGS = {
+        en: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP Season', arena: 'Arena' },
+              outage: mode => `Atlas has lost its connection to the ${mode} game server. Player lookups for ${mode} are unavailable until it's back.`,
+              dismiss: 'Dismiss',
+              led: { operational: 'All systems operational', degraded: 'Some services are having problems',
+                     down: 'A game mode is down', unknown: 'Status unavailable' },
+              ledMore: 'Click for the Atlas status page' },
+        zh: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP 赛季', arena: '竞技场' },
+              outage: mode => `Atlas 与 ${mode} 游戏服务器的连接已中断，恢复前无法查询 ${mode} 玩家。`,
+              dismiss: '关闭',
+              led: { operational: '所有服务运行正常', degraded: '部分服务出现问题',
+                     down: '有游戏模式中断', unknown: '状态未知' },
+              ledMore: '点击查看 Atlas 服务状态' },
+    };
+    const STATUS_API = '/atlas/api/status';
+    const STATUS_POLL_MS = 30000;
+    const DISMISSED_STORAGE = 'eftforge_atlas_dismissed';
+    const STATUS_LEVELS = ['info', 'success', 'error'];
+    const LED_STATES = ['operational', 'degraded', 'down'];
+    const LED_GIVE_UP = 3;   // polls in a row that failed before the light says it doesn't know
 
     /** @type {{ page: string, current: string | null, links: Record<string, string>, available: string[], onSelect: ((mode: string) => void) | null, locked: string }} */
     let _opts = { page: '', current: null, links: {}, available: [], onSelect: null, locked: '' };
@@ -52,6 +81,130 @@ window.EFTForge.atlasMode = (function () {
         const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('lang-select'));
         const value = select && select.value ? select.value : readStorage(LANG_STORAGE);
         return value === 'zh' ? 'zh' : 'en';
+    }
+
+    /* ---------- status strip ---------- */
+
+    /** @type {{ overall: string, announcements: any[], outages: any[] }} */
+    let _status = { overall: 'unknown', announcements: [], outages: [] };
+    let _statusFailures = 0;
+    /** @type {HTMLElement | null} */
+    let _strips = null;
+    /** @type {number | null} */
+    let _statusTimer = null;
+
+    function dismissed() {
+        try {
+            const ids = JSON.parse(readStorage(DISMISSED_STORAGE) || '[]');
+            return Array.isArray(ids) ? ids : [];
+        } catch { return []; }
+    }
+
+    // a strip of one level with one line of text, and a close button when the visitor may close it
+    function strip(level, text, onDismiss) {
+        const s = /** @type {Record<string, any>} */ (STATUS_STRINGS[lang()]);
+        const row = document.createElement('div');
+        row.className = `atlas-status-strip atlas-status-${level}`;
+        row.setAttribute('role', level === 'error' ? 'alert' : 'status');
+        const message = document.createElement('span');
+        message.className = 'atlas-status-text';
+        message.textContent = text;
+        row.appendChild(message);
+        if (onDismiss) {
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'atlas-status-close';
+            close.setAttribute('aria-label', s.dismiss);
+            close.title = s.dismiss;
+            close.textContent = '×';
+            close.addEventListener('click', onDismiss);
+            row.appendChild(close);
+        }
+        return row;
+    }
+
+    // The light, its hover text and the link's name, from the overall state
+    function renderLed() {
+        const s = /** @type {Record<string, any>} */ (STATUS_STRINGS[lang()]);
+        const state = LED_STATES.includes(_status.overall) ? _status.overall : 'unknown';
+        document.querySelectorAll('.atlas-status-led').forEach(node => {
+            /** @type {HTMLElement} */ (node).dataset.state = state;
+        });
+        document.querySelectorAll('.atlas-brand').forEach(node => {
+            const link = /** @type {HTMLElement} */ (node);
+            link.setAttribute('aria-label', `Atlas: ${s.led[state]}`);
+            link.dataset.tooltip = `${s.led[state]}. ${s.ledMore}`;
+        });
+    }
+
+    function renderStatus() {
+        renderLed();
+        if (!_strips) return;
+        const zh = lang() === 'zh';
+        const s = /** @type {Record<string, any>} */ (STATUS_STRINGS[zh ? 'zh' : 'en']);
+        const hidden = dismissed();
+        const rows = [];
+        for (const outage of _status.outages) {
+            const name = s.modes[outage.mode];
+            if (name) rows.push(strip('error', s.outage(name), null));
+        }
+        for (const a of _status.announcements) {
+            if (a.dismissible && hidden.includes(a.id)) continue;
+            const level = STATUS_LEVELS.includes(a.level) ? a.level : 'info';
+            const text = (zh && a.message_zh) || a.message;
+            if (!text) continue;
+            rows.push(strip(level, text, a.dismissible ? () => {
+                // keep only the ids still posted, so the list never grows past what's live
+                const live = _status.announcements.map(x => x.id);
+                writeStorage(DISMISSED_STORAGE, JSON.stringify([...dismissed().filter(id => live.includes(id)), a.id]));
+                renderStatus();
+            } : null));
+        }
+        _strips.replaceChildren(...rows);
+        _strips.hidden = rows.length === 0;
+    }
+
+    async function pollStatus() {
+        try {
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${STATUS_API}`);
+            if (!res.ok) throw new Error(String(res.status));
+            const data = await res.json();
+            _statusFailures = 0;
+            _status = {
+                overall: typeof data.overall === 'string' ? data.overall : 'unknown',
+                announcements: Array.isArray(data.announcements) ? data.announcements : [],
+                outages: Array.isArray(data.outages) ? data.outages : [],
+            };
+            renderStatus();
+        } catch {
+            // offline or the server restarting: keep what we showed, until it's been a while
+            if (++_statusFailures >= LED_GIVE_UP) {
+                _status.overall = 'unknown';
+                renderLed();
+            }
+        }
+    }
+
+    function scheduleStatus() {
+        if (_statusTimer !== null) clearInterval(_statusTimer);
+        _statusTimer = null;
+        if (document.hidden) return;
+        pollStatus();
+        _statusTimer = window.setInterval(pollStatus, STATUS_POLL_MS);
+    }
+
+    // The strips go right under the header (after its spacer), so they push the page down
+    function startStatus() {
+        if (_strips) return;
+        const spacer = document.querySelector('.header-spacer');
+        if (!spacer) return;
+        _strips = document.createElement('div');
+        _strips.id = 'atlas-status-strips';
+        _strips.className = 'atlas-status-strips';
+        _strips.hidden = true;
+        spacer.after(_strips);
+        document.addEventListener('visibilitychange', scheduleStatus);
+        scheduleStatus();
     }
 
     const samePath = href => href.replace(/\/+$/, '') === location.pathname.replace(/\/+$/, '');
@@ -89,6 +242,7 @@ window.EFTForge.atlasMode = (function () {
             btn.classList.toggle('active', page === _opts.page);
             if (page === _opts.page) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
         });
+        renderStatus();
     }
 
     function pick(mode) {
@@ -161,6 +315,7 @@ window.EFTForge.atlasMode = (function () {
         });
         const select = document.getElementById('lang-select');
         if (select) select.addEventListener('change', render);
+        startStatus();
         render();
         return current;
     }
