@@ -434,6 +434,11 @@ async function fetchBulkBuildRatings(buildIds) {
 
 async function postBuildVote(buildId, vote) {
     const res = await _postWithId(`/ratings/builds/${buildId}/vote`, { vote });
+    if (res.status === 429) {
+        // like_limit_build or like_limit_rate, the per network like limits
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.detail || "like_limit_rate");
+    }
     if (!res.ok) throw new Error(`Vote failed: ${res.status}`);
     return res.json();
 }

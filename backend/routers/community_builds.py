@@ -16,6 +16,7 @@ from models_items import Item
 from routers.shared import (
     MAX_STATS_JSON_CHARS,
     check_client_ban,
+    delete_build_activity,
     get_builds_db,
     get_client_id_hash,
     get_client_ip,
@@ -332,6 +333,7 @@ def unlist_build(
         raise HTTPException(status_code=403, detail="Not your build.")
     card_image_url = build.card_image_url
     drawings_json = build.drawings_json
+    delete_build_activity(db, build.id)
     db.delete(build)
     db.commit()
     gitee_delete_image(card_image_url, build_id)

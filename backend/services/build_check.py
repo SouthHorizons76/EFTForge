@@ -85,6 +85,7 @@ def recheck_published(builds_db, db, force: bool = False) -> int | None:
     community, telling its publisher. Returns how many went, or None when there were too
     many to trust (unlist_allowed) and none went."""
     from models_builds import PendingNotification, PublicBuild
+    from routers.shared import delete_build_activity
     from services.gitee import gitee_delete_image
 
     required = required_slots(db)
@@ -121,6 +122,7 @@ def recheck_published(builds_db, db, force: bool = False) -> int | None:
                 )
             )
         gone.append((build.id, build.card_image_url))
+        delete_build_activity(builds_db, build.id)
         builds_db.delete(build)
         _logger.info("Community builds: unlisted %s (%s), missing %s", build.id, build.build_name, ",".join(slots))
     builds_db.commit()

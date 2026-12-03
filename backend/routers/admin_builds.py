@@ -11,7 +11,14 @@ from sqlalchemy.orm import Session
 import build_images
 from models_builds import BuildComment, BuildRating, BuildVote, PendingNotification, PublicBuild, PublicBuildAuthor
 from models_items import Item
-from routers.shared import get_builds_db, get_db, require_admin, sanitize_build_name, validate_pairs
+from routers.shared import (
+    delete_build_activity,
+    get_builds_db,
+    get_db,
+    require_admin,
+    sanitize_build_name,
+    validate_pairs,
+)
 from services.build_cards import (
     CARD_WAITING_PARTS,
     acquire_card_regen_lock,
@@ -280,6 +287,7 @@ def admin_delete_build(
     build_name = build.build_name
     card_image_url = build.card_image_url
     drawings_json = build.drawings_json
+    delete_build_activity(db, build.id)
     db.delete(build)
 
     # notify the owner (skip for admin-published builds)

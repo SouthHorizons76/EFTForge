@@ -91,10 +91,17 @@ def _builds_003_arena_drawings(conn: sqlite3.Connection) -> None:
     add_column(conn, "public_builds", "drawings_json", "TEXT")
 
 
+def _builds_004_vote_network(conn: sqlite3.Connection) -> None:
+    # The network each like came from, for the per network like limits in routers/ratings.py
+    add_column(conn, "build_votes", "net_hash", "TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_build_vote_net_hash ON build_votes (net_hash, created_at)")
+
+
 BUILDS_MIGRATIONS: list[Migration] = [
     _builds_001_baseline,
     _builds_002_arena_presets,
     _builds_003_arena_drawings,
+    _builds_004_vote_network,
 ]
 
 # ---------------------------------------------------

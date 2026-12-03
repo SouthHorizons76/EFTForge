@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+import threading
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
@@ -8,6 +9,7 @@ from models_ratings import AttachmentRating, AttachmentVote
 from routers.shared import (
     get_builds_db,
     get_client_id_hash,
+    get_network_hash,
     get_optional_client_id_hash,
     get_ratings_db,
     require_admin,
@@ -187,6 +189,42 @@ def _validate_build_id_positive(build_id: int) -> None:
         raise HTTPException(status_code=400, detail="Invalid build_id")
 
 
+# A like counts once per browser, but a browser's client id is whatever it sends, so we also
+# cap likes per network (an HMAC of the IP): one build takes at most LIKES_PER_NETWORK_PER_BUILD
+# likes from one network a day, which leaves room for a household or a shared carrier IP but
+# stops one person liking again and again under new client ids, and one network adds at most
+# LIKES_PER_NETWORK_BURST likes across all builds in LIKES_BURST_WINDOW.
+LIKES_PER_NETWORK_PER_BUILD = 2
+LIKES_PER_BUILD_WINDOW = timedelta(days=1)
+LIKES_PER_NETWORK_BURST = 30
+LIKES_BURST_WINDOW = timedelta(minutes=10)
+
+# Hold the check and the insert together, so a burst of parallel likes can't all pass the check
+_like_lock = threading.Lock()
+
+
+def _check_like_limits(db: Session, build_id: int, net_hash: str) -> None:
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    same_build = (
+        db.query(BuildVote.id)
+        .filter(
+            BuildVote.net_hash == net_hash,
+            BuildVote.build_id == build_id,
+            BuildVote.created_at >= now - LIKES_PER_BUILD_WINDOW,
+        )
+        .count()
+    )
+    if same_build >= LIKES_PER_NETWORK_PER_BUILD:
+        raise HTTPException(status_code=429, detail="like_limit_build")
+    recent = (
+        db.query(BuildVote.id)
+        .filter(BuildVote.net_hash == net_hash, BuildVote.created_at >= now - LIKES_BURST_WINDOW)
+        .count()
+    )
+    if recent >= LIKES_PER_NETWORK_BURST:
+        raise HTTPException(status_code=429, detail="like_limit_rate")
+
+
 def _upsert_build_rating(db: Session, build_id: int, like_delta: int, dislike_delta: int) -> None:
     existing = db.query(BuildRating).filter(BuildRating.build_id == build_id).first()
     if existing is None:
@@ -252,6 +290,7 @@ def get_bulk_build_ratings(ids: str, x_client_id: str = Header(None), db: Sessio
 @router.post("/ratings/builds/{build_id}/vote")
 def post_build_vote(
     build_id: int,
+    request: Request,
     vote: str = Body(..., embed=True),
     x_client_id: str = Header(None),
     db: Session = Depends(get_builds_db),
@@ -264,37 +303,40 @@ def post_build_vote(
         raise HTTPException(status_code=404, detail="Build not found.")
 
     ip_hash = get_client_id_hash(x_client_id)
+    net_hash = get_network_hash(request)
 
-    existing = (
-        db.query(BuildVote)
-        .filter(
-            BuildVote.build_id == build_id,
-            BuildVote.ip_hash == ip_hash,
+    with _like_lock:
+        existing = (
+            db.query(BuildVote)
+            .filter(
+                BuildVote.build_id == build_id,
+                BuildVote.ip_hash == ip_hash,
+            )
+            .first()
         )
-        .first()
-    )
 
-    if existing is None:
-        db.add(BuildVote(build_id=build_id, ip_hash=ip_hash, vote=vote))
-        _upsert_build_rating(
-            db, build_id, like_delta=1 if vote == "like" else 0, dislike_delta=1 if vote == "dislike" else 0
-        )
-        result_vote = vote
-    elif existing.vote == vote:
-        db.delete(existing)
-        _upsert_build_rating(
-            db, build_id, like_delta=-1 if vote == "like" else 0, dislike_delta=-1 if vote == "dislike" else 0
-        )
-        result_vote = None
-    else:
-        existing.vote = vote
-        existing.created_at = datetime.now(timezone.utc)
-        like_d = 1 if vote == "like" else -1
-        dislike_d = 1 if vote == "dislike" else -1
-        _upsert_build_rating(db, build_id, like_delta=like_d, dislike_delta=dislike_d)
-        result_vote = vote
+        if existing is None:
+            _check_like_limits(db, build_id, net_hash)
+            db.add(BuildVote(build_id=build_id, ip_hash=ip_hash, vote=vote, net_hash=net_hash))
+            _upsert_build_rating(
+                db, build_id, like_delta=1 if vote == "like" else 0, dislike_delta=1 if vote == "dislike" else 0
+            )
+            result_vote = vote
+        elif existing.vote == vote:
+            db.delete(existing)
+            _upsert_build_rating(
+                db, build_id, like_delta=-1 if vote == "like" else 0, dislike_delta=-1 if vote == "dislike" else 0
+            )
+            result_vote = None
+        else:
+            existing.vote = vote
+            existing.created_at = datetime.now(timezone.utc)
+            like_d = 1 if vote == "like" else -1
+            dislike_d = 1 if vote == "dislike" else -1
+            _upsert_build_rating(db, build_id, like_delta=like_d, dislike_delta=dislike_d)
+            result_vote = vote
 
-    db.commit()
+        db.commit()
 
     rating = db.query(BuildRating).filter(BuildRating.build_id == build_id).first()
     return {

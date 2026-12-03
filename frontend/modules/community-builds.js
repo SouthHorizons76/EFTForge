@@ -54,8 +54,12 @@ async function handleBuildVoteClick(event, buildId, vote) {
             ? await EFTForge.api.deleteBuildVote(buildId)
             : await EFTForge.api.postBuildVote(buildId, vote);
         EFTForge.state.buildRatingsCache[idStr] = { likes: result.likes, user_vote: result.user_vote };
-    } catch {
+    } catch (err) {
         EFTForge.state.buildRatingsCache[idStr] = current;
+        const msg = err instanceof Error ? err.message : "";
+        if (msg === "like_limit_build" || msg === "like_limit_rate") {
+            showToast(t("cb.likeLimitTitle"), t(msg === "like_limit_build" ? "cb.likeLimitBuild" : "cb.likeLimitRate"), 5000);
+        }
     }
     _refreshBuildRatingCells();
 }

@@ -20,7 +20,7 @@ from database_arena import ArenaSessionLocal
 from database_builds import BuildsSessionLocal
 from database_changelog import ChangelogSessionLocal
 from database_ratings import RatingsSessionLocal
-from models_builds import IPBan
+from models_builds import BuildComment, BuildRating, BuildVote, IPBan
 from models_items import Item
 
 _logger = logging.getLogger(__name__)
@@ -132,6 +132,12 @@ def get_client_id_hash(x_client_id: str | None) -> str:
         x_client_id.strip().lower().encode(),
         hashlib.sha256,
     ).hexdigest()
+
+
+def get_network_hash(request: Request) -> str:
+    """HMAC-SHA256 of the client's IP, for limits we key on the network rather than the
+    browser's own client id, which anyone can make up."""
+    return hmac.new(IP_HASH_SECRET.encode(), ("net:" + get_client_ip(request)).encode(), hashlib.sha256).hexdigest()
 
 
 def get_optional_client_id_hash(x_client_id: str | None) -> str | None:
@@ -304,6 +310,17 @@ def check_client_ban(client_id_hash: str, db: Session) -> None:
         return
     if ban.banned_until is None or ban.banned_until > datetime.now(timezone.utc).replace(tzinfo=None):
         raise HTTPException(status_code=403, detail="You are banned from publishing.")
+
+
+def delete_build_activity(db: Session, build_id: int) -> None:
+    """Delete a build's likes, like count and comments, in the caller's transaction.
+
+    Call it wherever a build is deleted. public_builds has no AUTOINCREMENT, so SQLite gives
+    the id of a deleted newest build to the next one published, which would inherit whatever
+    we leave behind."""
+    db.query(BuildVote).filter(BuildVote.build_id == build_id).delete(synchronize_session=False)
+    db.query(BuildRating).filter(BuildRating.build_id == build_id).delete(synchronize_session=False)
+    db.query(BuildComment).filter(BuildComment.build_id == build_id).delete(synchronize_session=False)
 
 
 def validate_pairs(pairs: list, db_main: Session) -> None:

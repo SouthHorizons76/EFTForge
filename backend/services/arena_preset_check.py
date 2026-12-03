@@ -482,6 +482,7 @@ def recheck_published(builds_db, arena_db, force: bool = False) -> int | None:
     community, telling its publisher. Returns how many went, or None when there were too
     many to trust (services/build_check.py unlist_allowed) and none went."""
     from models_builds import PendingNotification, PublicBuild
+    from routers.shared import delete_build_activity
 
     rules = Rules(arena_db)
     published = builds_db.query(PublicBuild).filter(PublicBuild.game == GAME_ARENA).all()
@@ -522,6 +523,7 @@ def recheck_published(builds_db, arena_db, force: bool = False) -> int | None:
                 )
             )
         gone.append((preset.id, preset.drawings_json))
+        delete_build_activity(builds_db, preset.id)
         builds_db.delete(preset)
         _logger.info("Arena presets: unlisted %s (%s): %s", preset.id, preset.build_name, ",".join(problems))
     builds_db.commit()

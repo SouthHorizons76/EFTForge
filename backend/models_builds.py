@@ -104,11 +104,15 @@ class BuildVote(BuildsBase):
     ip_hash = Column(String, nullable=False)  # HMAC-SHA256 hex, never raw IP
     vote = Column(String, nullable=False)  # "like" or "dislike"
     created_at = Column(DateTime, nullable=False, default=_utcnow)
+    # HMAC of the IP the like came from, so we can cap likes per network (routers/ratings.py).
+    # NULL for likes from before we kept it.
+    net_hash = Column(String, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("build_id", "ip_hash", name="uq_build_vote_build_ip"),
         Index("ix_build_vote_build_id", "build_id"),
         Index("ix_build_vote_created_at", "created_at"),
+        Index("ix_build_vote_net_hash", "net_hash", "created_at"),
     )
 
 
