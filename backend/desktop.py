@@ -120,6 +120,12 @@ _OFFLINE_ANNOUNCEMENTS_PREFIX = ("/offline",)
 # switch rather than this backend's own.
 _ATLAS_ENTRY_PATH = ("/atlas/api/entry",)
 
+# Kitbash!'s viewer for the 3D builder's game files mode (config.js VIEWER_GAME_URL): the
+# live site's copy, fetched through us so it sits on the app's own origin, as it sits beside
+# the site's pages. A frame on another origin may not read the player's game folder. Only in
+# connected mode, the one mode that uses the 3D viewer at all.
+_KITBASH_FRAME_PREFIX = ("/kitbash",)
+
 # Kitbash! drawings this frozen build can't make itself (it has no Kitbash!): BlastGang's
 # shop art and the factory pictures of weapons tarkov.dev has no image for. Connected mode
 # gets them from the live site, which runs on the same snapshot data, so the names match.
@@ -386,6 +392,12 @@ def init_desktop(app: FastAPI, clear_caches=None) -> None:
             body = await request.body()
             return await run_in_threadpool(forward_to_remote, _proxy_session, request, body)
         if _is_live_drawing(path) and get_settings()["community_mode"] == "connected":
+            return await run_in_threadpool(forward_to_remote, _proxy_session, request, b"")
+        if (
+            path_matches(path, _KITBASH_FRAME_PREFIX)
+            and request.method in ("GET", "HEAD")
+            and get_settings()["community_mode"] == "connected"
+        ):
             return await run_in_threadpool(forward_to_remote, _proxy_session, request, b"")
         if path_matches(path, COMMUNITY_PREFIXES) or path_matches(path, _OFFLINE_ANNOUNCEMENTS_PREFIX):
             if get_settings()["community_mode"] == "connected":

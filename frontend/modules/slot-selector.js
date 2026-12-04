@@ -1817,16 +1817,11 @@ function renderAttachmentRows(items) {
     `;
 
     row.addEventListener("mouseenter", () => {
-        // Start loading its model so a pick draws at once in the 3D view.
-        EFTForge.builder3d?.prefetch(item.id);
         if (entry.hasConflict) return;
         _showHoverDeltas(entry);
     });
 
-    row.addEventListener("mouseleave", () => {
-        EFTForge.builder3d?.prefetch(null);
-        _clearHoverDeltas();
-    });
+    row.addEventListener("mouseleave", () => _clearHoverDeltas());
 
     // Swipe-left to remove (touch devices - auto-registered by MutationObserver in app.js)
     // Disabled on mobile: table rows scroll horizontally to show stats, swipe-to-remove

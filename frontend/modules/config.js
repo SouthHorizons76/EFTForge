@@ -44,6 +44,18 @@ window.EFTForge.config = {
         : _isLocalDev ? "http://127.0.0.1:8765/viewer/frame.html"
         : "https://kitbash.eftforge.com/viewer/frame.html",
 
+    // The same viewer served beside our own pages, for its game files mode: a browser only
+    // lets a frame on the page's own origin read a folder the user picks, so the textures
+    // can come from the player's game install while the CDN sends each part's shape. Local
+    // dev serves it from the Kitbash! repo (scripts/serve_frontend.py, KITBASH_DIR), the
+    // desktop app gets the live site's copy through its own server (backend/desktop.py), in
+    // connected mode only, as VIEWER_URL. Null hides the switch: the beta, so its testers
+    // never add to the Kitbash! CDN's traffic.
+    VIEWER_GAME_URL: _isBeta ? null
+        : _desktop
+        ? (_desktop.communityMode === "connected" ? "/kitbash/viewer/frame.html" : null)
+        : "/kitbash/viewer/frame.html",
+
     // Static announcements fetched as fallback when the backend is unreachable.
     // Edit frontend/offline/announcements.json and deploy - nginx serves it at the same path in production.
     // Format: [{id, message, level, expires_at, dismissible}] - use string IDs like "maint-2026-05-25".
@@ -58,8 +70,8 @@ window.EFTForge.config = {
     BETA_KEYWORD: "vzwramw8vy5f7jhalzc3",
     BETA_NAME:    "BETA-ballistics-sim",
 
-    APP_VERSION:    "v2.3.9",
-    APP_BUILD_DATE: "2026-12-03T18:35:15.365Z", // new Date().toISOString()
+    APP_VERSION:    "v2.3.10",
+    APP_BUILD_DATE: "2026-12-04T04:25:57.423Z", // new Date().toISOString()
 
     CALIBER_DISPLAY_MAP: {
         "Caliber20x1mm":      "20x1mm disk",

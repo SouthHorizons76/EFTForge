@@ -19,6 +19,11 @@ window.EFTForge = window.EFTForge || {};
     const PICKER_KEY = "eftforge_b3d_picker";     // "table" | "game"
     const DOCK_KEY   = "eftforge_b3d_stats_dock"; // {pos: [fx, fy], collapsed}
     const INTRO_KEY  = "eftforge_b3d_intro_done"; // "1" once the first-use intro is through
+    const GAME_FILES_KEY = "eftforge_b3d_game_files"; // "1": the viewer reads textures from the player's game install
+    const GAME_OFFER_KEY = "eftforge_b3d_game_files_offer"; // "1" once the game files screen was answered
+    const VIEWER_SETTINGS_KEY = "eftforge_b3d_viewer_settings"; // the viewer's own settings, kept for it
+    const VIEWER_SETTINGS_PREFIX = "builder3d.";
+    const VIEWER_SETTINGS_MAX = 64 * 1024; // characters; far above what the viewer saves
     const READY_TIMEOUT_MS = 25000;
     const CALL_TIMEOUT_MS  = 20000;
     const PROTOCOL = 1;
@@ -35,6 +40,12 @@ window.EFTForge = window.EFTForge || {};
     let _mode = _read(MODE_KEY, "2d") === "3d" ? "3d" : "2d";
     let _pickerStyle = _read(PICKER_KEY, "table") === "game" ? "game" : "table";
     let _failedThisSession = false;
+    let _gameFiles = _read(GAME_FILES_KEY, "") === "1";
+    let _gameFilesInfo = null;    // the viewer's last "gamefiles" event: {state, folder, disk, cdn}
+    let _frameIsGame = false;     // the open frame is the one served beside our pages
+    let _pendingFolder = null;    // a game folder the player picked, for the next frame's hello
+    let _gameScreenDismissed = false; // "Not Now" on a game folder screen: not again this visit
+    let _gameForceChoose = false; // allowing access failed: offer to choose the folder again
 
     // The frame and its handshake.
     let _stage = null, _frame = null, _hud = null, _origin = null, _loading = null;
@@ -63,6 +74,16 @@ window.EFTForge = window.EFTForge || {};
 
     function _supported() {
         return !!EFTForge.config.VIEWER_URL && !isMobileLayout();
+    }
+
+    // The game files mode needs the viewer on our own origin and a browser that lets a page
+    // read a folder (Chromium's File System Access); elsewhere the switch stays hidden.
+    function _gameFilesAvailable() {
+        return !!EFTForge.config.VIEWER_GAME_URL && typeof (/** @type {any} */ (window)).showDirectoryPicker === "function";
+    }
+
+    function _viewerUrl() {
+        return _gameFiles && _gameFilesAvailable() ? EFTForge.config.VIEWER_GAME_URL : EFTForge.config.VIEWER_URL;
     }
 
     function isActive() {
@@ -100,6 +121,28 @@ window.EFTForge = window.EFTForge || {};
         call(name, ...args).catch(err => console.warn("[builder-3d]", err.message));
     }
 
+    // The viewer's settings (key bindings, sensitivity, sound and so on) live in its own
+    // storage, which belongs to the address it's served from. We keep a copy and hand it
+    // over in hello, so they follow the user whichever address the viewer comes from.
+    function _viewerSettings() {
+        try {
+            const kept = JSON.parse(_read(VIEWER_SETTINGS_KEY, "{}"));
+            return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : {};
+        } catch { return {}; }
+    }
+
+    function _keepViewerSettings(changes) {
+        if (!changes || typeof changes !== "object") return;
+        const kept = _viewerSettings();
+        for (const [k, v] of Object.entries(changes)) {
+            if (!k.startsWith(VIEWER_SETTINGS_PREFIX)) continue;
+            if (typeof v === "string") kept[k] = v;
+            else if (v === null) delete kept[k];
+        }
+        const json = JSON.stringify(kept);
+        if (json.length <= VIEWER_SETTINGS_MAX) _write(VIEWER_SETTINGS_KEY, json);
+    }
+
     function _onMessage(e) {
         if (!_frame || e.source !== _frame.contentWindow || e.origin !== _origin) return;
         const m = e.data;
@@ -111,10 +154,30 @@ window.EFTForge = window.EFTForge || {};
             if (m.error) p.reject(new Error(m.error)); else p.resolve(m.result);
             return;
         }
-        if (m.event === "loaded") { _post({ call: "hello", id: 0 }); return; }
+        if (m.event === "loaded") { _hello(); return; }
+        if (m.event === "settings") { _keepViewerSettings(m.data); return; }
         if (m.event === "ready") { _onReady(); return; }
         if (m.event === "error") { _fail(m.data?.message); return; }
+        if (m.event === "gamefiles") {
+            _gameFilesInfo = m.data || null;
+            const st = _gameFilesInfo?.state;
+            if (_thankOnValid && st === "on") { _thankOnValid = false; _showGameFilesThanks(); }
+            else if (st === "wrongFolder" || st === "mismatch" || st === "needFolder") _thankOnValid = false;
+            _keepGameFiles();
+            _renderChromeLabels();
+            _onGameFilesState();
+            return;
+        }
         if (m.event) _onEvent(m.event, m.data);
+    }
+
+    // Take control of the viewer. Its game files mode asks for the folder on our veil
+    // (prompt: false), and a folder the player just picked goes along with it.
+    function _hello() {
+        const opts = { settings: _viewerSettings(), gameFiles: _frameIsGame };
+        if (_frameIsGame) Object.assign(opts, { prompt: false, folder: _pendingFolder });
+        _pendingFolder = null;
+        _post({ call: "hello", id: 0, args: [opts] });
     }
 
     function _onReady() {
@@ -138,10 +201,22 @@ window.EFTForge = window.EFTForge || {};
         EFTForge.builder3dPanels?.onReady();
         _syncedKey = null;
         _scheduleSync();
+        _onGameFilesState(); // a game folder screen that waited for the viewer
     }
 
     function _fail(message) {
         console.warn("[builder-3d] viewer failed:", message || "no answer");
+        // The viewer beside our pages didn't come up: switch the mode off and open the usual
+        // one, rather than leaving 3D altogether.
+        if (_frameIsGame) {
+            _gameFiles = false;
+            _pendingFolder = null;
+            _write(GAME_FILES_KEY, "");
+            replaceToast("builder-3d", _t("b3d.gameFilesFailed"), _t("b3d.gameFilesFailedMsg"), 5000, "#e74c3c");
+            _leave3d({ rerender: false });
+            _enter3d();
+            return;
+        }
         _failedThisSession = true;
         replaceToast("builder-3d", _t("b3d.failed"), _t("b3d.failedMsg"), 5000, "#e74c3c");
         _leave3d();
@@ -850,7 +925,7 @@ window.EFTForge = window.EFTForge || {};
     // --------------------------------------------------------- layout
 
     const _el = (id) => document.getElementById(id);
-    let _topLeft = null, _dock = null, _dockBody = null, _ammoRow = null, _pickerToggle = null;
+    let _topLeft = null, _dock = null, _dockBody = null, _ammoRow = null, _pickerToggle = null, _gameFilesToggle = null;
 
     // The About button's icon (index.html, #about-btn).
     const _HANDLE_SVG = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">' +
@@ -876,6 +951,25 @@ window.EFTForge = window.EFTForge || {};
         _pickerToggle.type = "button";
         _pickerToggle.innerHTML = `<span class="b3d-picker-label"></span><span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>`;
         _pickerToggle.addEventListener("click", () => setPickerStyle(_pickerStyle === "game" ? "table" : "game"));
+        _gameFilesToggle = document.createElement("button");
+        _gameFilesToggle.id = "b3d-gamefiles-toggle";
+        _gameFilesToggle.className = "compare-toggle";
+        _gameFilesToggle.type = "button";
+        _gameFilesToggle.innerHTML = `<span class="b3d-gamefiles-label"></span><span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>`;
+        // On only while the viewer reads a valid game folder: turning it on starts with
+        // choosing one (or allowing the one chosen before), from this click.
+        _gameFilesToggle.addEventListener("click", async () => {
+            if (_gameFilesOn()) { setGameFiles(false); return; }
+            let state = _gameFilesInfo?.state;
+            // Turned off earlier this visit: the viewer may still have a folder that works.
+            if (_frameIsGame && !_gameFiles && _ready) {
+                _gameFiles = true;
+                state = (await call("setGameFiles", true).catch(() => null))?.state;
+                if (state !== "needFolder" && state !== "needPermission") return; // on, or its screen shows
+            }
+            const allow = _frameIsGame && _gameFiles && state === "needPermission" && !_gameForceChoose;
+            _gameGo(allow ? "needPermission" : "needFolder", null);
+        });
 
         _dock = document.createElement("div");
         _dock.id = "b3d-stats-dock";
@@ -895,6 +989,13 @@ window.EFTForge = window.EFTForge || {};
             btn.classList.toggle("active", _pickerStyle === "game");
             btn.querySelector(".b3d-picker-label").textContent = _t("b3d.pickerStyle");
             btn.dataset.tooltip = _t("b3d.pickerStyleTip");
+        }
+        const gf = _gameFilesToggle;
+        if (gf) {
+            gf.hidden = !_gameFilesAvailable();
+            gf.classList.toggle("active", _gameFilesOn());
+            gf.querySelector(".b3d-gamefiles-label").textContent = _t("b3d.gameFiles");
+            gf.dataset.tooltip = _gameFilesTip();
         }
         if (_dock) {
             const s = _dockState();
@@ -1075,7 +1176,13 @@ window.EFTForge = window.EFTForge || {};
     // with the loading veil hidden (styles.css, body.b3d-intro), so the gun is usually
     // waiting by the time the tour needs it. Leaving the view mid-way keeps the step for
     // this session and shows the intro again next time.
-    const INTRO_STEPS = ["welcome", "camera", "slots", "panels", "sight", "warn"];
+    const TOUR = ["welcome", "camera", "slots", "panels", "sight", "warn"];
+    // The game files screen comes before the warning for a new user, while the browser and
+    // our site can do it; a user through the tour gets it alone, once, and again whenever
+    // the viewer waits on the game folder (_gameScreenDue).
+    const GAME_WAITING = new Set(["needFolder", "needPermission", "wrongFolder", "mismatch"]);
+    let _steps = TOUR;
+    let _introResumeAt = null;    // the step to come back to after the view starts again mid-tour
     const TOUR_STEPS = new Set(["camera", "slots", "panels", "sight"]);
     // The slot the tour points at, best first (game slot names, prefixes of numbered ones).
     const INTRO_SLOT_PREF = ["mod_scope", "mod_muzzle", "mod_handguard", "mod_stock", "mod_pistol_grip",
@@ -1119,7 +1226,14 @@ window.EFTForge = window.EFTForge || {};
     function _introDone() { return _read(INTRO_KEY, "") === "1"; }
 
     function _mountIntro(container) {
-        if (_intro || _introDone()) return;
+        if (_intro) return;
+        if (!_introDone()) _steps = _tourSteps();
+        else if (_gameScreenDue()) { _steps = ["gamefiles"]; _introStep = 0; }
+        else return;
+        if (_introResumeAt) {
+            if (_steps.includes(_introResumeAt)) _introStep = _steps.indexOf(_introResumeAt);
+            _introResumeAt = null;
+        }
         _intro = document.createElement("div");
         _intro.id = "b3d-intro";
         _intro.setAttribute("role", "dialog");
@@ -1146,34 +1260,35 @@ window.EFTForge = window.EFTForge || {};
     }
 
     function _goIntro(step) {
-        _introStep = Math.max(0, Math.min(INTRO_STEPS.length - 1, step));
+        _introStep = Math.max(0, Math.min(_steps.length - 1, step));
         _renderIntro();
     }
 
     function _finishIntro() {
-        _write(INTRO_KEY, "1");
+        if (_steps.includes("welcome")) _write(INTRO_KEY, "1");
         if (_ready && _viewMode === "sight") send("exitSight");
         _unmountIntro();
+        _onGameFilesState(); // a game folder screen the tour held back
     }
 
     // A tour step follows the build (a tab or gun switch); every step with a hole in it
     // follows the window size.
     function _introOnBuild() {
-        if (_intro && TOUR_STEPS.has(INTRO_STEPS[_introStep])) _renderIntro();
+        if (_intro && TOUR_STEPS.has(_steps[_introStep])) _renderIntro();
     }
     function _introOnResize() {
-        if (!_intro || INTRO_STEPS[_introStep] === "welcome") return;
+        if (!_intro || _steps[_introStep] === "welcome") return;
         clearTimeout(_introResizeTimer);
         _introResizeTimer = setTimeout(_renderIntro, 150);
     }
 
     function _introDotsHtml() {
-        return `<span class="b3d-intro-dots" aria-hidden="true">${INTRO_STEPS.map((_, i) =>
+        return `<span class="b3d-intro-dots" aria-hidden="true">${_steps.map((_, i) =>
             `<i class="${i === _introStep ? "on" : ""}"></i>`).join("")}</span>`;
     }
 
     function _introFootHtml({ prev = true, skip = false } = {}) {
-        const last = _introStep === INTRO_STEPS.length - 1;
+        const last = _introStep === _steps.length - 1;
         return `
             <div class="b3d-intro-foot">
                 ${_introDotsHtml()}
@@ -1187,10 +1302,12 @@ window.EFTForge = window.EFTForge || {};
 
     function _bindIntro() {
         _intro.querySelector(".b3d-intro-prev")?.addEventListener("click", () => _goIntro(_introStep - 1));
-        _intro.querySelector(".b3d-intro-skip")?.addEventListener("click", () => _goIntro(INTRO_STEPS.indexOf("warn")));
+        // Skipping the tour still stops at the game files screen.
+        _intro.querySelector(".b3d-intro-skip")?.addEventListener("click", () =>
+            _goIntro(_steps.includes("gamefiles") ? _steps.indexOf("gamefiles") : _steps.indexOf("warn")));
         const next = _intro.querySelector(".b3d-intro-next");
         next.addEventListener("click", () => {
-            if (_introStep === INTRO_STEPS.length - 1) _finishIntro(); else _goIntro(_introStep + 1);
+            if (_introStep === _steps.length - 1) _finishIntro(); else _goIntro(_introStep + 1);
         });
         // Enter or Space moves on, without a stray key reaching the viewer.
         next.focus({ preventScroll: true });
@@ -1199,11 +1316,12 @@ window.EFTForge = window.EFTForge || {};
     function _renderIntro() {
         if (!_intro) return;
         const seq = ++_introSeq;
-        const step = INTRO_STEPS[_introStep];
+        const step = _steps[_introStep];
         // The tour never looks through the sights (the sight step only points at its button),
         // so a sight picture opened from inside the frame glides back out.
         if (_ready && _viewMode === "sight") send("exitSight");
         if (TOUR_STEPS.has(step)) { _renderTourStep(step, seq); return; }
+        if (step === "gamefiles") { _renderGameFilesStep(seq); return; }
         const warn = step === "warn";
         const art = warn
             ? `<div class="b3d-intro-warn">${_WARN_SVG}</div>`
@@ -1223,20 +1341,205 @@ window.EFTForge = window.EFTForge || {};
                 ${_introFootHtml({ prev: warn, skip: !warn })}
             </div>`;
         _bindIntro();
-        if (warn) _lockOnModeToggle(seq);
+        if (warn) _lockOn(() => _el("b3d-mode-toggle"), seq);
     }
 
     // The last screen locks onto the 2D/3D switch at the top left, so the way back to the
-    // legacy 2D builder is never a mystery. If a sight picture was opened from inside the
-    // frame, the top left controls stay hidden until the glide back ends, so the lock-on
-    // waits for that.
-    async function _lockOnModeToggle(seq) {
+    // legacy 2D builder is never a mystery; the game files screen onto its switch. If a sight
+    // picture was opened from inside the frame, the controls stay hidden until the glide back
+    // ends, so the lock-on waits for that.
+    async function _lockOn(target, seq) {
         const live = () => seq === _introSeq && !!_intro;
         if (_viewMode === "sight" && !await _introWait(() => _viewMode === "orbit", 3000, live) && !live()) return;
-        const toggle = _introRect(_el("b3d-mode-toggle"), 6, 6);
+        const toggle = _introRect(target(), 6, 6);
         if (!toggle) return;
         _intro.classList.add("b3d-intro-holed");
         _intro.insertAdjacentHTML("afterbegin", _introVeilSvg(0.9, [toggle]));
+        // The row the switch sits in can still shift as the viewer comes up (a control showing,
+        // a label changing), so keep the hole on the switch while the screen shows. Move the
+        // rects in place: drawing the veil again would restart the lock-on.
+        const svg = _intro.querySelector(".b3d-intro-veil");
+        const rects = svg ? [...svg.querySelectorAll('mask rect[fill="#000"], .b3d-intro-ring, .b3d-intro-lockon')] : [];
+        let last = toggle;
+        const follow = () => {
+            if (!live() || !svg?.isConnected) return;
+            const r = _introRect(target(), 6, 6);
+            if (r && (r.left !== last.left || r.top !== last.top || r.right !== last.right || r.bottom !== last.bottom)) {
+                last = r;
+                for (const el of rects) {
+                    el.setAttribute("x", String(Math.round(r.left)));
+                    el.setAttribute("y", String(Math.round(r.top)));
+                    el.setAttribute("width", String(Math.round(r.right - r.left)));
+                    el.setAttribute("height", String(Math.round(r.bottom - r.top)));
+                }
+            }
+            requestAnimationFrame(follow);
+        };
+        requestAnimationFrame(follow);
+    }
+
+    // --------------------------------------------------------- game files screen
+
+    // A folder in the intro's look (the warning's triangle has the same stroke).
+    const _FOLDER_SVG = '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">' +
+        '<path d="M2 5.5C2 4.7 2.7 4 3.5 4H8L9.8 6H16.5C17.3 6 18 6.7 18 7.5V15C18 15.8 17.3 16.5 16.5 16.5H3.5C2.7 16.5 2 15.8 2 15V5.5Z" ' +
+        'stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '<path d="M7 11.5L9.2 13.5L13.2 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    function _tourSteps() {
+        if (!_gameFilesAvailable() || _gameFiles || _read(GAME_OFFER_KEY, "") === "1") return TOUR;
+        const steps = TOUR.slice();
+        steps.splice(steps.indexOf("warn"), 0, "gamefiles");
+        return steps;
+    }
+
+    // What the screen asks: "offer" (the mode is off), or what the viewer waits on.
+    function _gameVariant() {
+        const state = _frameIsGame && _gameFiles ? _gameFilesInfo?.state : null;
+        if (!GAME_WAITING.has(state)) return "offer";
+        return state === "needPermission" && _gameForceChoose ? "needFolder" : state;
+    }
+
+    function _gameScreenDue() {
+        if (!_gameFilesAvailable() || EFTForge.state.publishMode) return false;
+        if (!_gameFiles) return _read(GAME_OFFER_KEY, "") !== "1";
+        // Only once the viewer answers calls: allowing access must reach it while the click
+        // still counts.
+        return _frameIsGame && _ready && !_gameScreenDismissed && GAME_WAITING.has(_gameFilesInfo?.state);
+    }
+
+    // The viewer's game files mode changed state: show, update or close the screen.
+    function _onGameFilesState() {
+        if (_intro) {
+            if (_steps[_introStep] !== "gamefiles") return;
+            if (_steps.length === 1 && !_gameScreenDue()) _finishIntro(); else _renderIntro();
+            return;
+        }
+        if (isActive() && _gameScreenDue()) _mountIntro(_el("main-container"));
+    }
+
+    function _renderGameFilesStep(seq) {
+        const v = _gameVariant();
+        const tour = _steps.length > 1;
+        const key = { offer: "b3d.gfOffer", needFolder: "b3d.gfNeedFolder", needPermission: "b3d.gfNeedPermission",
+            wrongFolder: "b3d.gfWrongFolder", mismatch: "b3d.gfMismatch" }[v];
+        const folder = escapeHtml(String(_gameFilesInfo?.folder || ""));
+        // A folder that isn't the game's (or holds another game's files) is an error, drawn as
+        // the warning screen is: red, the warning triangle, nothing pointed at.
+        const error = v === "wrongFolder" || v === "mismatch";
+        const go = error ? "b3d.gfChooseAgain" : v === "needPermission" ? "b3d.gfAllow" : "b3d.gfChoose";
+        _intro.className = error ? "b3d-intro-gamefiles b3d-intro-warning" : "b3d-intro-gamefiles";
+        _intro.innerHTML = `
+            <div class="b3d-intro-body">
+                ${error ? `<div class="b3d-intro-warn">${_WARN_SVG}</div>` : `<div class="b3d-intro-folder">${_FOLDER_SVG}</div>`}
+                <h2 id="b3d-intro-title" class="b3d-intro-title">${_t(key + "Title")}</h2>
+                <p class="b3d-intro-text">${EFTForge.lang.tFmt(key + "Body", { folder })}</p>
+                ${v === "offer" ? `<p class="b3d-intro-text b3d-intro-hosting">${_t("b3d.gfOfferHosting")}</p>` : ""}
+                ${error ? "" : `<p class="b3d-intro-text b3d-intro-note">${_t("b3d.gfNote")}</p>`}
+                <div class="b3d-intro-foot">
+                    ${tour ? _introDotsHtml() : ""}
+                    <div class="b3d-intro-btns">
+                        ${tour ? `<button class="modal-btn b3d-intro-btn b3d-intro-prev" type="button">${_t("b3d.introPrev")}</button>` : ""}
+                        <button class="b3d-intro-skip b3d-intro-later" type="button">${_t(error ? "b3d.gfCancel" : "b3d.gfLater")}</button>
+                        <button class="modal-btn primary b3d-intro-btn b3d-intro-go" type="button">${_t(go)}</button>
+                    </div>
+                </div>
+            </div>`;
+        _intro.querySelector(".b3d-intro-prev")?.addEventListener("click", () => _goIntro(_introStep - 1));
+        _intro.querySelector(".b3d-intro-later").addEventListener("click", _gameLater);
+        const goBtn = /** @type {HTMLButtonElement} */ (_intro.querySelector(".b3d-intro-go"));
+        goBtn.addEventListener("click", () => _gameGo(v, goBtn));
+        goBtn.focus({ preventScroll: true });
+        if (!error) _lockOn(() => _gameFilesToggle, seq);
+    }
+
+    // The mode is remembered for the next visit only while it works: on with a valid folder,
+    // off as soon as the folder picked turns out wrong (or there is none). A folder only
+    // waiting for this visit's leave keeps it on.
+    function _keepGameFiles() {
+        if (!_frameIsGame || !_gameFiles) return;
+        const state = _gameFilesInfo?.state;
+        if (state === "on") _write(GAME_FILES_KEY, "1");
+        else if (state === "wrongFolder" || state === "mismatch" || state === "needFolder") _write(GAME_FILES_KEY, "");
+    }
+
+    // Whether the viewer is reading a valid game folder right now (what the switch shows).
+    function _gameFilesOn() {
+        return _gameFiles && _frameIsGame && _gameFilesInfo?.state === "on";
+    }
+
+    function _gameLater() {
+        const v = _gameVariant();
+        if (v === "offer") _write(GAME_OFFER_KEY, "1"); else _gameScreenDismissed = true;
+        if (_steps.length > 1) _goIntro(_introStep + 1); else _finishIntro();
+        // Without a valid folder the mode stays off: back to the usual viewer. A folder only
+        // waiting for this visit's leave stays chosen.
+        if (v === "needFolder" || v === "wrongFolder" || v === "mismatch") setGameFiles(false);
+    }
+
+    function _gameScreenDone() {
+        if (!_intro || _steps[_introStep] !== "gamefiles") return;
+        if (_steps.length > 1) _goIntro(_introStep + 1); else _finishIntro();
+    }
+
+    // The browser only opens its folder picker from a click in a page, so we open it here
+    // and hand the folder to the viewer (served beside our pages for this mode), which checks
+    // it and reads it. Nothing in our page reads the folder.
+    // A folder the player just picked that turns out to be the game's gets a thank you, floating
+    // up from the Game Files switch and fading like the tab strip's middle-click hint.
+    let _thankOnValid = false;
+    const THANKS_LIFETIME_MS = 4200;
+    function _showGameFilesThanks() {
+        const el = document.createElement("div");
+        el.className = "b3d-gamefiles-thanks";
+        el.innerHTML = `<img class="b3d-gamefiles-thanks-pfp" src="./news/images/devProfilePic.jpg" alt="">`
+            + `<span class="b3d-gamefiles-thanks-heart">❤️</span>`
+            + `<span class="b3d-gamefiles-thanks-text">${escapeHtml(_t("b3d.gfThanks"))}</span>`;
+        const r = _gameFilesToggle?.isConnected ? _gameFilesToggle.getBoundingClientRect() : null;
+        const visible = r && r.width > 0;
+        el.style.left = (visible ? r.left + r.width / 2 : window.innerWidth - 110) + "px";
+        el.style.top = (visible ? r.top - 8 : window.innerHeight - 60) + "px";
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), THANKS_LIFETIME_MS);
+    }
+
+    async function _gameGo(variant, btn) {
+        const busy = (on) => { if (btn) btn.disabled = on; };
+        if (variant === "needPermission") {
+            busy(true);
+            const info = await call("allowGameFolder").catch(() => null);
+            if (info?.state === "on") { _gameScreenDone(); return; }
+            // The browser said no (or never asked): choosing the folder again always works.
+            _gameForceChoose = true;
+            _renderIntro();
+            return;
+        }
+        let handle;
+        try {
+            handle = await (/** @type {any} */ (window)).showDirectoryPicker({ id: "kitbash-game", mode: "read" });
+        } catch (e) {
+            if (e?.name !== "AbortError") console.warn("[builder-3d] folder picker:", e);
+            return;
+        }
+        _write(GAME_OFFER_KEY, "1");
+        _thankOnValid = true; // thanked once the viewer finds the game's files in it
+        _gameForceChoose = false;
+        _gameScreenDismissed = false; // a folder chosen just now gets its answer, wrong or not
+        if (_frameIsGame) {
+            // Already the viewer beside our pages: hand it the folder, no restart.
+            _gameFiles = true;
+            busy(true);
+            // A wrong folder comes back as a gamefiles event, which shows or redraws the screen.
+            const info = await call("useGameFolder", handle).catch(() => null);
+            if (info?.state === "on") _gameScreenDone(); else busy(false);
+            return;
+        }
+        // From the CDN's viewer: start the one beside our pages with this folder. Mid-tour,
+        // the tour picks up after this screen.
+        _pendingFolder = handle;
+        if (_intro && _steps.length > 1) _introResumeAt = _steps[_introStep + 1] || null;
+        else _unmountIntro();
+        setGameFiles(true);
     }
 
     // Resolves true once cond() holds, false when the step moved on or time ran out.
@@ -1427,6 +1730,22 @@ window.EFTForge = window.EFTForge || {};
         card.style.top = Math.round(Math.max(M, Math.min(H - h - M, y))) + "px";
     }
 
+    // The switch's tooltip: what the mode does, then how it's doing in this frame.
+    function _gameFilesTip() {
+        const tip = _t("b3d.gameFilesTip");
+        const info = _frameIsGame && _gameFiles ? _gameFilesInfo : null;
+        if (!info) return tip;
+        const status = info.state === "on"
+            ? _t("b3d.gameFilesOn")
+                .replace("{folder}", info.folder || "")
+                .replace("{disk}", String(info.disk || 0))
+                .replace("{cdn}", String(info.cdn || 0))
+            : info.state === "needFolder" || info.state === "needPermission" || info.state === "wrongFolder"
+            ? _t("b3d.gameFilesWaiting")
+            : "";
+        return status ? `${tip}\n\n${status}` : tip;
+    }
+
     function _enter3d() {
         if (isActive()) return;
         _buildChrome();
@@ -1448,8 +1767,12 @@ window.EFTForge = window.EFTForge || {};
         // The weapon's draw makes its sound as the range opens, from a click on our page
         // rather than in the frame: the frame may only play sound with autoplay passed on.
         _frame.allow = "autoplay";
-        _frame.src = EFTForge.config.VIEWER_URL;
-        _origin = new URL(EFTForge.config.VIEWER_URL, location.href).origin;
+        const url = _viewerUrl();
+        _frameIsGame = url === EFTForge.config.VIEWER_GAME_URL;
+        _gameFilesInfo = null;
+        _gameForceChoose = false;
+        _frame.src = url;
+        _origin = new URL(url, location.href).origin;
         _hud = document.createElement("div");
         _hud.id = "b3d-hud";
         // The jumping Kitbash! wordmark over a dark veil while the viewer starts or draws.
@@ -1465,7 +1788,6 @@ window.EFTForge = window.EFTForge || {};
         _holds = 0;
         _setLoading(true, { delayed: false });
         container.prepend(_stage);
-        _mountIntro(container);
         _ready = false;
         _viewMode = "orbit";
         _resetOnOrbit = false;
@@ -1479,7 +1801,10 @@ window.EFTForge = window.EFTForge || {};
         _readyTimer = setTimeout(() => { if (!_ready) _fail("timed out"); }, READY_TIMEOUT_MS);
         EFTForge.builder3dPanels?.mount(_hud, { call, send });
         _hud.querySelector(".b3d-viewbtns")?.prepend(_pickerToggle);
+        _hud.querySelector(".b3d-viewbtns")?.prepend(_gameFilesToggle);
         _renderChromeLabels();
+        // After the controls are in place: its screens point at them.
+        _mountIntro(container);
         requestAnimationFrame(_placeDock);
     }
 
@@ -1499,6 +1824,8 @@ window.EFTForge = window.EFTForge || {};
         if (_dock) _dock.style.zIndex = "";
         _stage?.remove();
         _stage = _frame = _hud = _loading = null;
+        _frameIsGame = false;
+        _gameFilesInfo = null;
         _ready = false;
         _nodeById = new Map();
         _pendingFlashes = [];
@@ -1530,6 +1857,25 @@ window.EFTForge = window.EFTForge || {};
         _pickerStyle = style === "game" ? "game" : "table";
         _write(PICKER_KEY, _pickerStyle);
         closePicker();
+        _renderChromeLabels();
+    }
+
+    // The game files mode loads the viewer from another address, so an open view starts
+    // again from there (the viewer then asks for the game folder itself: only a click in
+    // its own page may open the folder picker).
+    function setGameFiles(on) {
+        _gameFiles = !!on;
+        // Kept as on only once the viewer reads a valid folder (_keepGameFiles), so a reload
+        // in the middle of choosing one never comes back on.
+        if (!_gameFiles) {
+            _write(GAME_FILES_KEY, "");
+            // Off needs no restart: without game files the viewer beside our pages loads whole
+            // models from the CDN as the usual one does. The next visit starts on the usual one.
+            if (_frameIsGame) send("setGameFiles", false);
+        } else if (isActive() && _viewerUrl() !== _frame?.getAttribute("src")) {
+            _leave3d({ rerender: false });
+            _enter3d();
+        }
         _renderChromeLabels();
     }
 
@@ -1601,12 +1947,6 @@ window.EFTForge = window.EFTForge || {};
         return (full ? item?.name || item?.short_name : item?.short_name || item?.name) || null;
     }
 
-    // The viewer loads the model once the pointer has rested on the row a moment; null
-    // cancels that when the pointer moves on first.
-    function prefetch(tpl) {
-        if (isActive() && _ready) send("prefetch", tpl || null);
-    }
-
     window.addEventListener("message", _onMessage);
     window.addEventListener("resize", () => { if (isActive()) { _placeDock(); _sendBackdrop(); _introOnResize(); } });
 
@@ -1628,12 +1968,13 @@ window.EFTForge = window.EFTForge || {};
     }
 
     EFTForge.builder3d = {
-        isActive, setMode, setPickerStyle, onGunOpen, onBuildLeave, onStats, onAimSettings, onTraderLevelsChange, prefetch, closePicker,
+        isActive, setMode, setPickerStyle, setGameFiles, onGunOpen, onBuildLeave, onStats, onAimSettings, onTraderLevelsChange, closePicker,
         leaveSight, onPublishModeChange,
         flashConflict, flashSlot, partName, holdLoading,
         call, send,
         get mode() { return _mode; },
         get pickerStyle() { return _pickerStyle; },
+        get gameFiles() { return _gameFiles; },
         get introActive() { return !!_intro; },
     };
 })();

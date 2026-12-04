@@ -16,6 +16,7 @@ So I built a website for gun modding, now we can spend even more time modding!!!
   <a href="https://www.eftforge.com/atlas/players/pvp/6172844" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; color:#f5c542; text-decoration:none;"><img src="./assets/images/atlas-logo.svg" style="height:1.4em; width:1.4em; object-fit:cover; border-radius:4px; display:block;"> Atlas</a>
   <a href="https://space.bilibili.com/650421245" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; color:#f5c542; text-decoration:none;"><img src="./news/images/ee/bilibili.png" style="height:1.4em; width:1.4em; object-fit:cover; border-radius:4px; display:block;"> bilibili</a>
   <a href="https://steamcommunity.com/id/southhorizons" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; color:#f5c542; text-decoration:none;"><img src="./news/images/ee/steam.jpg" style="height:1.4em; width:1.4em; object-fit:cover; border-radius:4px; display:block;"> Steam</a>
+  <a href="https://morph1ne.me" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; color:#f5c542; text-decoration:none;"><img src="./news/images/devProfilePic.jpg" style="height:1.4em; width:1.4em; object-fit:cover; border-radius:4px; display:block;"> morph1ne.me</a>
 </div>
 
 ---

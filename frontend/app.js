@@ -242,7 +242,7 @@ async function init() {
         langTrigger.addEventListener("click", () => {
             requestAnimationFrame(() => {
                 if (!langCustom.classList.contains("open")) return;
-                if (window.innerWidth <= 767) {
+                if (window.innerWidth <= 767 || document.querySelector("header").classList.contains("header-scrolls")) {
                     const rect = langTrigger.getBoundingClientRect();
                     langList.style.position = "fixed";
                     langList.style.top      = (rect.bottom + 4) + "px";
@@ -1099,7 +1099,7 @@ function showAboutDialog() {
                 <hr class="modal-divider" style="margin:0;" />
 
                 <div style="font-size:12px; color:#444; letter-spacing:0.5px;">
-                    ${t("about.copyright")}
+                    ${t("about.copyright").replace("Morph1ne", '<a href="https://morph1ne.me" target="_blank" rel="noopener noreferrer" style="color:inherit;">Morph1ne</a>')}
                 </div>
 
             </div>

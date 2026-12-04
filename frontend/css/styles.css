@@ -167,14 +167,32 @@ header.header-expanded {
    DESKTOP APP WINDOW CONTROLS
    Only present when frontend/modules/window-controls.js injects them (the
    packaged desktop app, which runs with no native title bar - the header
-   bar doubles as one). header-content's padding-right / header-fade-right's
+   bar doubles as one). header-scroll's margin-right / header-fade-right's
    offset reserve exactly the width of the 3 buttons so the existing header
-   content (nav, lang switcher, clock) shifts left to make room, the same
-   way it already reflows for narrower viewports.
+   content (nav, lang switcher, clock) shifts left to make room. When it can't
+   all fit (a small window, a large zoom), _fitHeader() in window-controls.js
+   adds the header-tight, header-no-clock, header-no-title and header-scrolls
+   classes one by one until it does.
 ========================= */
 
-header.has-window-controls .header-content {
-  padding-right: 118px; /* 3 buttons x 46px, minus the header's own 20px right padding */
+header.has-window-controls .header-scroll {
+  margin-right: 118px; /* 3 buttons x 46px, minus the header's own 20px right padding */
+}
+
+header.header-no-clock #tarkov-clock,
+header.header-no-title .header-title-group {
+  display: none;
+}
+
+/* Last resort: the content scrolls sideways and is cut off before the buttons */
+header.header-scrolls .header-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+header.header-scrolls .header-content {
+  min-width: max-content;
 }
 
 header.has-window-controls .header-fade-right {
@@ -582,6 +600,30 @@ body[data-mobile="true"] #optimizer-open-btn {
   100% { opacity: 0; transform: translate(-50%, calc(-100% - 30px)); }
 }
 
+/* The thank you for picking a valid game folder (builder-3d.js), floating up the same way. */
+.b3d-gamefiles-thanks {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #f5c542;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: tab-close-hint-float 3200ms ease forwards;
+}
+.b3d-gamefiles-thanks-pfp {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.b3d-gamefiles-thanks-heart { font-size: 20px; line-height: 1; }
+
 .tab-close-hint {
   position: fixed;
   left: 0;
@@ -742,17 +784,17 @@ header.header-expanded .header-logo-img {
 #atlas-btn:hover .atlas-entry-logo { transform: rotate(20deg); }
 .atlas-entry-wordmark { height: 11px; width: auto; }
 
-header.header-expanded #atlas-btn {
+header.header-expanded:not(.header-tight) #atlas-btn {
   flex-direction: column;
   gap: 4px;
 }
-header.header-expanded #atlas-btn .header-nav-btn-icon {
+header.header-expanded:not(.header-tight) #atlas-btn .header-nav-btn-icon {
   position: static;
   inset: auto;
   opacity: 1;
 }
-header.header-expanded #atlas-btn .atlas-entry-logo { width: 20px; height: 20px; }
-header.header-expanded #atlas-btn .atlas-entry-wordmark { display: block; }
+header.header-expanded:not(.header-tight) #atlas-btn .atlas-entry-logo { width: 20px; height: 20px; }
+header.header-expanded:not(.header-tight) #atlas-btn .atlas-entry-wordmark { display: block; }
 
 #atlas-btn:hover {
   background: rgba(90, 176, 240, 0.08);
@@ -854,20 +896,20 @@ header.header-expanded #atlas-btn .atlas-entry-wordmark { display: block; }
   white-space: nowrap;
 }
 
-header:not(.header-expanded) .profile-nav-label {
+header:is(:not(.header-expanded), .header-tight) .profile-nav-label {
   display: none;
 }
 
-header:not(.header-expanded) .header-nav-btn {
+header:is(:not(.header-expanded), .header-tight) .header-nav-btn {
   padding: 0;
 }
 
-header:not(.header-expanded) .header-nav-btn-label {
+header:is(:not(.header-expanded), .header-tight) .header-nav-btn-label {
   opacity: 0;
   max-width: 0;
 }
 
-header:not(.header-expanded) .header-nav-btn-icon {
+header:is(:not(.header-expanded), .header-tight) .header-nav-btn-icon {
   opacity: 1;
 }
 
@@ -3380,7 +3422,7 @@ button[data-badge]:not([data-badge=""])[data-badge-pulse="false"]::after {
 }
 
 /* Collapsed header: buttons are small squares — shrink badge to a dot so it doesn't bury the icon */
-header:not(.header-expanded) .header-nav-btn[data-badge]:not([data-badge=""])::after {
+header:is(:not(.header-expanded), .header-tight) .header-nav-btn[data-badge]:not([data-badge=""])::after {
   content: '';
   width: 8px;
   height: 8px;
@@ -10659,6 +10701,7 @@ body[data-mobile="true"] #build-controls .back-button { white-space: normal; min
 @media (max-width: 767px) {
   /* Header compression */
   header { padding: 0 10px; gap: 8px; }
+  header.has-window-controls .header-scroll { margin-right: 128px; }
   .header-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
   .header-scroll::-webkit-scrollbar { display: none; }
   .header-content { min-width: max-content; }
@@ -11161,6 +11204,15 @@ body.b3d-intro #b3d-loading { visibility: hidden; }
 }
 .b3d-intro-warn svg { width: 100%; height: 100%; display: block; }
 
+/* The game files screen: a folder, gold like the tour's accents. */
+.b3d-intro-folder {
+  width: clamp(120px, 22vh, 200px);
+  height: clamp(120px, 22vh, 200px);
+  margin-bottom: 20px;
+  color: #f5c542;
+}
+.b3d-intro-folder svg { width: 100%; height: 100%; display: block; }
+
 .b3d-intro-title {
   margin: 0 0 12px 0;
   color: #f5c542;
@@ -11179,6 +11231,8 @@ body.b3d-intro #b3d-loading { visibility: hidden; }
 }
 .b3d-intro-text strong { color: #eee; font-weight: 700; }
 .b3d-intro-text:has(+ .b3d-intro-note) { margin-bottom: 14px; }
+.b3d-intro-text:has(+ .b3d-intro-hosting) { margin-bottom: 14px; }
+.b3d-intro-hosting { color: #c8aa6e; }
 .b3d-intro-note { color: #999; font-size: 15px; }
 
 .b3d-intro-foot {
@@ -11407,7 +11461,7 @@ body.builder-3d #b3d-topleft #view-toggle {
 
 /* The compact picker switch, bottom right with the view buttons: styled as the full mag
    toggle (.mag-controls .compare-toggle), gold track and knob, label unchanged. */
-#b3d-picker-toggle { white-space: nowrap; flex-shrink: 0; margin-right: 8px; }
+#b3d-picker-toggle, #b3d-gamefiles-toggle { white-space: nowrap; flex-shrink: 0; margin-right: 8px; }
 
 /* The sight picture keeps the view clear: no top left controls, no picker switch. The
    cluster only turns invisible, since the stats dock's default spot hangs below it. */
@@ -11417,6 +11471,12 @@ body.builder-3d.b3d-sight #b3d-picker-toggle { display: none; }
 #b3d-picker-toggle.active:hover { color: #888; }
 #b3d-picker-toggle.active .compare-toggle-track { background: #1e1800; border-color: #f5c542; }
 #b3d-picker-toggle.active .compare-toggle-knob { background: #f5c542; }
+/* The game files switch, beside it and the same. */
+body.builder-3d.b3d-sight #b3d-gamefiles-toggle { display: none; }
+#b3d-gamefiles-toggle.active { color: #555; }
+#b3d-gamefiles-toggle.active:hover { color: #888; }
+#b3d-gamefiles-toggle.active .compare-toggle-track { background: #1e1800; border-color: #f5c542; }
+#b3d-gamefiles-toggle.active .compare-toggle-knob { background: #f5c542; }
 
 #b3d-mode-toggle {
   display: flex;

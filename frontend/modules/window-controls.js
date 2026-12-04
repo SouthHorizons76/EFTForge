@@ -1,3 +1,4 @@
+/* global _measureHeaderScroll, _updateHeaderFades */
 /* ============================================================
    DESKTOP APP WINDOW CONTROLS
    Only active inside the packaged desktop app (see desktop-settings.js for
@@ -65,6 +66,45 @@
     const RESTORE_ICON =
         '<svg width="10" height="10" viewBox="0 0 10 10"><rect x="1" y="2.5" width="6.5" height="6.5" fill="none" stroke="currentColor" stroke-width="1.1"/><path d="M2.8 2.5V1h6.5v6.5H8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>';
 
+    // ---------------------------------------------------------------
+    // Keep the header's content clear of the caption buttons. What fits
+    // depends on the window, the page zoom, the language and which buttons
+    // are showing, so measure rather than guess a breakpoint: start from the
+    // full header and give things up one at a time until the nav ends before
+    // the buttons. The classes are styled next to .window-controls in styles.css.
+    // ---------------------------------------------------------------
+    const FIT_STEPS = ["header-tight", "header-no-clock", "header-no-title", "header-scrolls"];
+
+    function _fitHeader(header, nav, controls) {
+        const fits = () => nav.getBoundingClientRect().right <= controls.getBoundingClientRect().left + 1;
+        const scroll = header.querySelector(".header-scroll");
+        const at = scroll.scrollLeft;
+        scroll.scrollLeft = 0;
+        header.classList.remove(...FIT_STEPS);
+        for (const step of FIT_STEPS) {
+            if (fits()) break;
+            header.classList.add(step);
+        }
+        scroll.scrollLeft = at;
+        _measureHeaderScroll();
+        _updateHeaderFades();
+    }
+
+    function _initHeaderFit(header, controls) {
+        const nav = header.querySelector(".header-nav");
+        if (!nav) return;
+        // Once per frame, outside the observer's own callback: fitting resizes what we observe.
+        let queued = false;
+        const observer = new ResizeObserver(() => {
+            if (queued) return;
+            queued = true;
+            requestAnimationFrame(() => { queued = false; _fitHeader(header, nav, controls); });
+        });
+        for (const el of [header, nav, header.querySelector("#lang-switcher"), header.querySelector("#game-mode-switch")]) {
+            if (el) observer.observe(el);
+        }
+    }
+
     function _init() {
         const header = document.querySelector("header");
         if (!header) return;
@@ -87,6 +127,7 @@
             </button>
         `;
         header.appendChild(controls);
+        _initHeaderFit(header, controls);
 
         const maximizeBtn = controls.querySelector("#win-maximize-btn");
 
