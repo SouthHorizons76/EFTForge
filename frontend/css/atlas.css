@@ -72,6 +72,7 @@
 .atlas-status-success { --status: #4caf50; --status-text: #b5dfb7; --status-tint: rgba(76, 175, 80, 0.13); }
 .atlas-status-error   { --status: #e05252; --status-text: #f2b8b8; --status-tint: rgba(224, 82, 82, 0.15); }
 .atlas-status-text { overflow-wrap: anywhere; }
+.atlas-status-link { color: inherit; font-weight: 700; text-decoration: underline; }
 .atlas-status-close {
   position: absolute;
   right: 10px;
@@ -282,6 +283,28 @@
 }
 .atlas-page-btn:active { background: rgba(90, 176, 240, 0.15); }
 .atlas-page-btn.active { cursor: default; }
+/* the Docs button's badge (atlas-mode.js), as the site's buttons have it (styles.css, buttons
+   only); its place and its dot in a collapsed header come from there */
+.atlas-page-btn[data-badge]:not([data-badge=""])::after {
+  content: attr(data-badge);
+  position: absolute;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  background: #f5c542;
+  color: #1a1400;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  letter-spacing: 0.3px;
+  pointer-events: none;
+}
+/* with the Docs button, the mode switch runs into the page buttons sooner */
+@media (max-width: 1440px) {
+  .header-content:has([data-atlas-page="docs"]) .atlas-header-center { position: static; transform: none; margin-left: auto; }
+}
 
 /* ---------- the site's own components, in Atlas blue ---------- */
 
@@ -356,6 +379,7 @@
 }
 .atlas-key-label { color: #777; }
 .atlas-key-value { color: #ddd; }
+.atlas-key-docs { grid-column: 1 / -1; margin-top: 4px; color: var(--atlas-accent); }
 .atlas-key-error { font-size: 12px; line-height: 1.5; color: var(--atlas-removed); }
 .atlas-key-input { width: 100%; box-sizing: border-box; }
 .atlas-key-actions { display: flex; align-items: center; gap: 8px; }
@@ -478,6 +502,10 @@
   font-size: 12px;
 }
 .atlas-empty.error { color: var(--atlas-removed); }
+/* EFTForge's loading flash (utils.js startPanelLoading), kept to the panel that's loading */
+.atlas-page :has(> .panel-loading-overlay) { position: relative; }
+.atlas-page .panel-loading-overlay { position: absolute; }
+@media (prefers-reduced-motion: reduce) { .atlas-page .panel-loading-overlay { display: none; } }
 /* the players page's status line holding an error card, laid out as the change tracker's */
 #atlas-lookup-status.has-card { padding: 0; text-align: left; font-size: inherit; color: inherit; }
 #atlas-lookup-status.has-card .atlas-state { margin: 12px auto 0; max-width: 720px; }
@@ -1873,6 +1901,25 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .ga-cellicon { width: 56px; height: 64px; flex-shrink: 0; object-fit: contain; }
 
 
+/* While a profile loads (atlas-lookup.js renderSkeleton): gray blocks where its data goes, each with
+   EFTForge's panel loading flash (styles.css .panel-loading-overlay) sweeping over it. They
+   wait a moment before they show, so a quick answer never flashes them. The search card's buttons
+   keep their room, so the card doesn't grow once the profile is in. */
+.atlas-lookup.is-loading .atlas-lookup-actions { visibility: hidden; }
+.atlas-lookup.is-loading .ga-screen { animation: ga-skeleton-in 0.2s ease 0.15s backwards; }
+.ga-bone { position: relative; overflow: hidden; background: #2a2a2a; border-radius: 3px; }
+.ga-bone::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(180, 180, 180, 0) 0%, rgba(180, 180, 180, 0.2) 50%, rgba(180, 180, 180, 0) 100%);
+  transform: translateX(-100%);
+  animation: panelLoadingSweep 1.5s ease-out infinite;
+}
+.ga-bone-fill { position: absolute; inset: 14%; }
+@keyframes ga-skeleton-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ga-bone::after { animation: none; } }
+
 /* GEAR's board: the workbench's loadout slots, with the PMC behind them at the workbench's
    offset from the middle column (atlas-lookup.js BOARD_W, BOARD_H) */
 .atlas-lookup-board {
@@ -2362,4 +2409,73 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
   .atlas-st-overall-title { font-size: 18px; }
   .atlas-st-hero-title { font-size: 19px; letter-spacing: 2px; }
   .atlas-st-row { grid-template-columns: 1fr 80px 50px 90px; }
+}
+
+/* ---------- Guide for key holders (/atlas/docs) ----------
+   The guide's own markup (.card, .intro, .get, .c-red...) comes from the server as it is. */
+
+#atlas-docs-app { flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth; }
+.atlas-docs-body { max-width: 1180px; margin: 0 auto; padding: 24px 24px 60px; color: #d6d6d6; font-size: 14px; line-height: 1.6; }
+/* the title block of the guide's PDFs, to the same measures */
+.atlas-docs-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 8px 10px 12px;
+  border-bottom: 1px solid #222;
+  background: linear-gradient(to right, rgba(90, 176, 240, 0.08), transparent);
+  line-height: 1.55;
+}
+.atlas-docs-head h1 { margin: 0; font-size: 22pt; font-weight: 700; letter-spacing: 0.5px; line-height: inherit; color: #f2f2f2; }
+.atlas-docs-lockup { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.atlas-docs-wordmark { height: 22px; }
+.atlas-docs-logo { height: 44px; }
+.atlas-docs-date { margin: 8px 10px 18px; font-size: 13px; color: #8a929b; }
+.atlas-docs-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; }
+.atlas-docs-toc { position: sticky; top: 24px; display: flex; flex-direction: column; border-left: 1px solid #2a2a2a; }
+.atlas-docs-toc a { padding: 5px 14px; font-size: 13px; color: #8a929b; text-decoration: none; }
+.atlas-docs-toc a:hover { color: var(--atlas-accent); }
+.atlas-docs-toc a.active { margin-left: -1px; border-left: 2px solid var(--atlas-accent); color: var(--atlas-accent); background: rgba(90, 176, 240, 0.08); }
+/* the news about the guide stands apart from the guide itself: green, with a labeled line under it */
+.atlas-docs-toc a.news { margin-bottom: 10px; padding-bottom: 12px; border-bottom: 1px solid #2a2a2a; color: var(--atlas-added); }
+.atlas-docs-toc a.news.active { border-left-color: var(--atlas-added); background: rgba(90, 200, 110, 0.08); }
+.atlas-docs-divider { display: flex; align-items: center; gap: 14px; margin: 30px 0 20px; font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase; color: #8a929b; }
+.atlas-docs-divider::before, .atlas-docs-divider::after { content: ""; flex: 1; border-top: 1px solid #3a4048; }
+/* what changed since the last revision, in the change tracker's rows */
+.atlas-docs-diff { margin-top: 10px; }
+.atlas-docs-diff summary { margin-bottom: 6px; color: var(--atlas-accent); cursor: pointer; }
+.atlas-docs-diff .atlas-old .atlas-docs-word { background: #5a2323; color: #ffd0d0; }
+.atlas-docs-diff .atlas-new .atlas-docs-word { background: #24522a; color: #d3f5d5; }
+.atlas-docs-body .card { scroll-margin-top: 24px; margin-bottom: 16px; background: rgba(20, 20, 20, 0.88); border: 1px solid #2a2a2a; border-radius: 4px; overflow: hidden; }
+.atlas-docs-body .card h2 { margin: 0; padding: 10px 18px; font-size: 14px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--atlas-accent); background: #0e1822; border-bottom: 1px solid #16304a; }
+.atlas-docs-body .card .body { padding: 12px 18px 14px; overflow-x: auto; }
+.atlas-docs-body .card.news { border-color: #24522a; }
+.atlas-docs-body .card.news h2 { color: var(--atlas-added); background: #0e1c11; border-bottom-color: #24522a; }
+.atlas-docs-body .card.news li::marker, .atlas-docs-body .card.news summary { color: var(--atlas-added); }
+.atlas-docs-body .card.warn h2 { color: #f5c542; background: #221c0e; border-bottom-color: #4a3c16; }
+.atlas-docs-body .intro { margin-bottom: 16px; padding: 4px 0 4px 16px; border-left: 3px solid var(--atlas-accent); }
+.atlas-docs-body p { margin: 6px 0; }
+.atlas-docs-body b { color: #f2f2f2; }
+.atlas-docs-body ol, .atlas-docs-body ul { margin: 6px 0; padding-left: 22px; }
+.atlas-docs-body li { margin: 4px 0; }
+.atlas-docs-body li::marker { color: var(--atlas-accent); }
+.atlas-docs-body code { padding: 1px 5px; font-family: Consolas, monospace; font-size: 13px; background: #1b1f25; border: 1px solid #2c323a; border-radius: 3px; color: #e6e6e6; overflow-wrap: anywhere; }
+.atlas-docs-body pre { margin: 8px 0; padding: 10px 14px; font-family: Consolas, monospace; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; background: #0b0d10; border: 1px solid #2c323a; color: #e6e6e6; }
+.atlas-docs-body pre .k { color: var(--atlas-accent); }
+.atlas-docs-body table { width: 100%; margin: 6px 0 10px; border-collapse: collapse; }
+.atlas-docs-body th { padding: 6px 10px 6px 0; text-align: left; font-size: 12px; color: #8a929b; border-bottom: 1px solid #3a4048; }
+.atlas-docs-body td { padding: 7px 10px 7px 0; vertical-align: top; border-bottom: 1px solid #23272d; }
+.atlas-docs-body td.m { white-space: nowrap; }
+.atlas-docs-body .get { color: var(--atlas-added); font-weight: 700; }
+.atlas-docs-body .c-red { color: var(--atlas-removed); font-weight: 700; }
+.atlas-docs-body .c-yel { color: var(--atlas-changed); font-weight: 700; }
+.atlas-docs-body .c-gry { color: #9aa0a6; font-weight: 700; }
+.atlas-docs-body .caps { font-size: 12px; color: #8a929b; }
+@media (max-width: 900px) {
+  .atlas-docs-layout { display: block; }
+  .atlas-docs-toc { display: none; }
+  .atlas-docs-head { flex-wrap: wrap; }
+  .atlas-docs-body { padding: 16px 12px 40px; }
+  .atlas-docs-body td.m { white-space: normal; }
 }

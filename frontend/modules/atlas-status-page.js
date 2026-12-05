@@ -659,6 +659,8 @@ window.EFTForge.atlasStatusPage = (function () {
 
     async function load() {
         clearTimeout(_timer);
+        // EFTForge's loading flash, only until there's a status to show
+        const sweep = _data ? null : EFTForge.utils.startPanelLoading($('atlas-status-app'), 150);
         try {
             const res = await fetch(`${EFTForge.config?.API_BASE || ''}${API}`);
             if (!res.ok) throw new Error(String(res.status));
@@ -667,6 +669,7 @@ window.EFTForge.atlasStatusPage = (function () {
         } catch {
             _error = true;   // keep showing the last status we had, if any
         }
+        EFTForge.utils.stopPanelLoading(sweep);
         render();
         if (!document.hidden) _timer = window.setTimeout(load, REFRESH_MS);
     }

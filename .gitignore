@@ -14,6 +14,7 @@ backend/*.db
 # Runtime sync artifacts
 backend/stat_snapshot.json
 backend/atlas_keys.json
+backend/atlas_docs.json
 backend/lookup_limits.sqlite3*
 backend/player_index.sqlite3*
 backend/atlas_health.sqlite3*

@@ -17,6 +17,8 @@ window.EFTForge = window.EFTForge || {};
    The same poll lights the status light before the wordmark: green while everything
    works, orange while something is having problems, red while a mode is down. The
    wordmark, logo and light together are the link to /atlas/status.
+   Key holders and the admin also get a Docs button (/atlas/docs), badged while there's a
+   revision of the guide this browser hasn't opened.
 ============================================================ */
 
 window.EFTForge.atlasMode = (function () {
@@ -30,14 +32,16 @@ window.EFTForge.atlasMode = (function () {
     const STRINGS = {
         en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena',
               label: 'Game mode', soon: 'Coming soon',
-              changes: 'Changes', servers: 'Servers', players: 'Players',
+              changes: 'Changes', servers: 'Servers', players: 'Players', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
-              allModes: 'The status page covers every game mode' },
+              allModes: 'The status page covers every game mode',
+              docsModes: 'This guide covers every game mode' },
         zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
               label: '游戏模式', soon: '即将推出',
-              changes: '变动', servers: '服务器', players: '玩家',
+              changes: '变动', servers: '服务器', players: '玩家', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
-              allModes: '状态页面涵盖所有游戏模式' },
+              allModes: '状态页面涵盖所有游戏模式',
+              docsModes: '本说明涵盖所有游戏模式' },
     };
 
     const STATUS_STRINGS = {
@@ -137,6 +141,15 @@ window.EFTForge.atlasMode = (function () {
         });
     }
 
+    // A page's own strip under the header (the change tracker's, for a new guide revision), in
+    // both languages; null takes it away
+    /** @type {{ text: Record<string, string>, link: Record<string, string>, href: string, onDismiss: () => void } | null} */
+    let _notice = null;
+    function notice(value) {
+        _notice = value;
+        renderStatus();
+    }
+
     function renderStatus() {
         renderLed();
         if (!_strips) return;
@@ -159,6 +172,16 @@ window.EFTForge.atlasMode = (function () {
                 writeStorage(DISMISSED_STORAGE, JSON.stringify([...dismissed().filter(id => live.includes(id)), a.id]));
                 renderStatus();
             } : null));
+        }
+        if (_notice) {
+            const own = _notice;
+            const row = strip('info', `${own.text[lang()]} `, own.onDismiss);
+            const link = document.createElement('a');
+            link.className = 'atlas-status-link';
+            link.href = own.href;
+            link.textContent = own.link[lang()];
+            row.querySelector('.atlas-status-text')?.appendChild(link);
+            rows.push(row);
         }
         _strips.replaceChildren(...rows);
         _strips.hidden = rows.length === 0;
@@ -207,10 +230,70 @@ window.EFTForge.atlasMode = (function () {
         scheduleStatus();
     }
 
+    /* ---------- Docs button ---------- */
+
+    const DOCS_API = '/atlas/api/docs?latest=1';
+    const KEY_STORAGE = 'eftforge_atlas_key';   // atlas.js, the saved key itself
+    const WHITELISTED_STORAGE = 'eftforge_atlas_whitelisted';   // atlas.js, set while the server takes the saved key
+    const DOCS_SEEN_STORAGE = 'eftforge_atlas_docs_seen';   // the revision last opened (atlas-docs.js)
+    const DOCS_STATE_STORAGE = 'eftforge_atlas_docs_state';   // this tab's last answer
+
+    /** @type {{ rev: string, date: string } | null} */
+    let _docs = null;   // the guide's newest revision
+
+    // Only whether to show the way in: the guide itself is open to anyone with the link
+    function whitelisted() {
+        return Boolean(readStorage(KEY_STORAGE)) && readStorage(WHITELISTED_STORAGE) === '1';
+    }
+
+    function setDocs(docs) {
+        _docs = { rev: docs.rev, date: docs.date };
+        try { sessionStorage.setItem(DOCS_STATE_STORAGE, JSON.stringify(_docs)); } catch { /* asked again next page */ }
+        render();
+    }
+
+    // The guide's newest revision for key holders and the admin, null for everyone else
+    async function checkDocs() {
+        render();
+        if (!whitelisted()) return null;
+        try {
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${DOCS_API}`);
+            if (res.ok) setDocs(await res.json());
+        } catch { /* offline: keep what we knew */ }
+        return whitelisted() ? _docs : null;
+    }
+
+    function renderDocsButton() {
+        const nav = document.querySelector('.atlas-header-pages');
+        if (!nav) return;
+        let btn = /** @type {HTMLAnchorElement | null} */ (nav.querySelector('[data-atlas-page="docs"]'));
+        if (!_docs || !whitelisted()) {
+            if (btn) btn.remove();
+            return;
+        }
+        if (!btn) {
+            btn = document.createElement('a');
+            btn.className = 'header-nav-btn atlas-page-btn';
+            btn.href = '/atlas/docs';
+            btn.dataset.atlasPage = 'docs';
+            btn.innerHTML = '<span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"'
+                + ' xmlns="http://www.w3.org/2000/svg"><path d="M4 2.5h6.5L14 6v9.5H4z" stroke="currentColor" stroke-width="1.6"'
+                + ' stroke-linejoin="round"/><path d="M6.5 8.5h5M6.5 11.5h5" stroke="currentColor" stroke-width="1.4"'
+                + ' stroke-linecap="round"/></svg></span><span class="profile-nav-label"></span>';
+            btn.addEventListener('click', e => {
+                if (isPlain(e) && samePath('/atlas/docs')) e.preventDefault();
+            });
+            nav.appendChild(btn);
+        }
+        const unread = readStorage(DOCS_SEEN_STORAGE) !== _docs.rev;
+        btn.dataset.badge = unread ? STRINGS[lang()].docsNew : '';
+    }
+
     const samePath = href => href.replace(/\/+$/, '') === location.pathname.replace(/\/+$/, '');
 
     function render() {
         const s = /** @type {Record<string, string>} */ (STRINGS[lang()]);
+        renderDocsButton();
         const root = document.getElementById('atlas-mode-switch');
         if (root) {
             root.setAttribute('aria-label', s.label);
@@ -315,8 +398,12 @@ window.EFTForge.atlasMode = (function () {
         });
         const select = document.getElementById('lang-select');
         if (select) select.addEventListener('change', render);
+        // the last answer shows the Docs button at once
+        try { _docs = JSON.parse(sessionStorage.getItem(DOCS_STATE_STORAGE) || 'null'); } catch { /* none */ }
         startStatus();
         render();
+        // the change tracker asks once the server has answered for its key, the guide's page has it anyway
+        if (_opts.page !== 'changes' && _opts.page !== 'docs') checkDocs();
         return current;
     }
 
@@ -327,5 +414,5 @@ window.EFTForge.atlasMode = (function () {
         pick(mode);
     }
 
-    return { init, render, select, stored, TRACKERS, MODES };
+    return { init, render, select, stored, notice, checkDocs, setDocs, TRACKERS, MODES };
 })();

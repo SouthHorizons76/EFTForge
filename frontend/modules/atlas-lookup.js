@@ -445,7 +445,6 @@ window.EFTForge.atlasLookup = (function () {
 
     let _lang = 'en';
     let _last = null;              // the last profile shown, redrawn on a language switch
-    let _failed = null;            // what the last lookup that failed asked for, retried in another mode
     const _levels = new Map();     // account id -> level, from searches
     let _open = null;              // the open weapon: a board slot, or 'fav:<n>' for favorites[n]
     let _gearHidden = false;       // the board's slots faded out to show the character alone
@@ -590,7 +589,7 @@ window.EFTForge.atlasLookup = (function () {
 
     // An error's card: its title, its text, its icon, and whether another game mode might
     // have what this one didn't ('try': the player may be there; 'pick': this mode has no account)
-    function errorInfo(status, code, retryAfter = 60) {
+    function errorInfo(status, code, retryAfter = 60, asked = _mode) {
         const titles = /** @type {Record<string, string>} */ (t('errTitles'));
         const info = (kind, text, iconName = 'alert', modes = null) => ({ title: titles[kind], text, iconName, modes });
         // a name the game itself filters: well formed, but it won't search it
@@ -603,7 +602,7 @@ window.EFTForge.atlasLookup = (function () {
         if (code === 'not_found') return info('notFound', sentences(t('errNotFound'), t('tryOtherModes')), 'search', 'try');
         // the account exists but never played this mode
         if (code === 'no_profile') {
-            const mode = /** @type {Record<string, string>} */ (t('modes'))[_mode] || _mode;
+            const mode = /** @type {Record<string, string>} */ (t('modes'))[asked] || asked;
             return info('noProfile', sentences(/** @type {(m: string) => string} */ (t('errNoProfile'))(mode), t('tryOtherModes')), 'search', 'try');
         }
         if (code === 'mode') return info('mode', sentences(t('errMode'), t('pickOtherMode')), 'search', 'pick');
@@ -640,8 +639,7 @@ window.EFTForge.atlasLookup = (function () {
     // The error as the change tracker shows its own: a card with the icon and title in a red
     // band, what went wrong (with a hint to switch modes where another might have the player),
     // what was looked up, in which mode, and the answer's status
-    function showErrorCard(info, query, status) {
-        _failed = query;
+    function showErrorCard(info, query, status, asked = _mode) {
         const modes = /** @type {Record<string, string>} */ (t('modes'));
         const card = el('div', 'atlas-state error');
         const head = el('div', 'atlas-state-head');
@@ -653,7 +651,7 @@ window.EFTForge.atlasLookup = (function () {
         const facts = el('dl', 'atlas-state-facts');
         for (const [label, value] of [
             ...(query ? [[t('factQuery'), query]] : []),
-            [t('factMode'), modes[_mode] || _mode],
+            [t('factMode'), modes[asked] || asked],
             ...(status !== undefined ? [[t('factStatus'), status ? `HTTP ${status}` : t('noResponse')]] : []),
         ]) {
             facts.appendChild(el('dt', null, label));
@@ -1081,7 +1079,7 @@ window.EFTForge.atlasLookup = (function () {
     // viewer's allowance. A new profile puts the button back.
     function showBanCheck(data) {
         const out = tip(/** @type {HTMLElement} */ ($('atlas-lookup-ban')), t('banTip'));
-        const mode = _mode;
+        const mode = data.mode;
         const accountId = String(data.accountId);
         const nickname = String(data.nickname || '');
         const answers = {
@@ -1902,7 +1900,7 @@ window.EFTForge.atlasLookup = (function () {
         // PvP Season mode has a season, though the other modes' profiles carry the fields too
         const pass = data.battlePass;
         const rewards = data.seasonalRewards;
-        if ((data.mode || _mode) === 'season' && ((pass && pass.total) || (rewards && rewards.total))) {
+        if (data.mode === 'season' && ((pass && pass.total) || (rewards && rewards.total))) {
             const banner = put(panel, 'div', 'ga-pass', 27, 127 + boardH + 106, LEFT_W - 54, 112);
             const title = put(banner, 'div', 'ga-pass-title', 24, 0, 560, 112);
             title.appendChild(el('div', 'ga-pass-season', /** @type {(n: number) => string} */ (t('seasonLabel'))(SEASON.number)));
@@ -2087,13 +2085,14 @@ window.EFTForge.atlasLookup = (function () {
     // A player's name as a link to their lookup, as tarkov.dev links players: the page looks
     // them up in place (a new tab or window gets the address instead)
     function playerLink(name, accountId) {
+        const mode = _last ? _last.mode : _mode;   // the shown profile's
         if (!accountId || !/^[0-9]{1,12}$/.test(accountId)) return document.createTextNode(name);
         const link = /** @type {HTMLAnchorElement} */ (el('a', 'ga-fav-link', name));
-        link.href = profilePath(_mode, accountId);
+        link.href = profilePath(mode, accountId);
         link.addEventListener('click', e => {
             if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
             e.preventDefault();
-            openPlayer(accountId);
+            openPlayer(accountId, mode);
         });
         return link;
     }
@@ -2131,7 +2130,41 @@ window.EFTForge.atlasLookup = (function () {
         { key: 'season', live: true },
         { key: 'arena', live: true },
     ];
-    let _mode = 'season';   // the header's mode switch picks it (EFTForge.atlasMode, set up in init)
+    // The mode the next lookup is for: the header's mode switch picks it (EFTForge.atlasMode, set up
+    // in init). A profile on the page or still loading keeps the mode it was looked up in (data.mode)
+    let _mode = 'season';
+
+    // The game mode switch over the dashboard. Each mode needs its own account to look players up
+    // from, so only the ones in GAME_MODES marked live can be picked
+    function modeSwitch(stats, statsW, mode, accountId) {
+        put(stats, 'div', 'ga-stats-buttons', 0, 0, statsW, 50);
+        const modes = /** @type {Record<string, string>} */ (t('modes'));
+        // filling the band edge to edge, so its border is theirs (no double lines), each mode in
+        // its color as in the header's switch
+        const modeW = (statsW - 2) / GAME_MODES.length;
+        GAME_MODES.forEach(({ key, live }, i) => {
+            const state = key === mode ? ' is-selected' : live ? '' : ' is-disabled';
+            const last = i === GAME_MODES.length - 1 ? ' is-last' : '';
+            const btn = put(stats, 'div', 'ga-btn ga-mode-btn' + state + last, i * modeW, 0, modeW, 49);
+            btn.dataset.mode = key;
+            btn.appendChild(el('span', 'ga-btn-label', modes[key]));
+            if (key === mode || !live) return;
+            // looks this player up in that mode, and the header's switch follows (the header's own
+            // buttons never look anyone up)
+            const open = () => {
+                EFTForge.atlasMode.select(key);
+                view(accountId, '', key);
+            };
+            btn.setAttribute('role', 'button');
+            btn.tabIndex = 0;
+            btn.addEventListener('click', open);
+            btn.addEventListener('keydown', e => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                open();
+            });
+        });
+    }
 
     function profileSection(body, data) {
         leftPanel(body, data, 24, 0);
@@ -2139,34 +2172,11 @@ window.EFTForge.atlasLookup = (function () {
         const right = put(body, 'div', 'ga-right', rightX, 0, SCREEN_W - 24 - rightX);
         const statsW = SCREEN_W - 24 - rightX - 16;
 
-        // Statistics: the game mode switch over the dashboard. Each mode needs its own account
-        // to look players up from, so only the ones in GAME_MODES marked live can be picked
+        // Statistics: the game mode switch over the dashboard
         const stats = el('div', 'ga-stats');
         stats.style.width = `${statsW}px`;
         right.appendChild(stats);
-        put(stats, 'div', 'ga-stats-buttons', 0, 0, statsW, 50);
-        const modes = /** @type {Record<string, string>} */ (t('modes'));
-        // filling the band edge to edge, so its border is theirs (no double lines), each mode in
-        // its color as in the header's switch
-        const modeW = (statsW - 2) / GAME_MODES.length;
-        GAME_MODES.forEach(({ key, live }, i) => {
-            const state = key === _mode ? ' is-selected' : live ? '' : ' is-disabled';
-            const last = i === GAME_MODES.length - 1 ? ' is-last' : '';
-            const btn = put(stats, 'div', 'ga-btn ga-mode-btn' + state + last, i * modeW, 0, modeW, 49);
-            btn.dataset.mode = key;
-            btn.appendChild(el('span', 'ga-btn-label', modes[key]));
-            if (key === _mode || !live) return;
-            // the same as picking the mode in the header: both switches follow, and the
-            // player is looked up again in that mode
-            btn.setAttribute('role', 'button');
-            btn.tabIndex = 0;
-            btn.addEventListener('click', () => EFTForge.atlasMode.select(key));
-            btn.addEventListener('keydown', e => {
-                if (e.key !== 'Enter' && e.key !== ' ') return;
-                e.preventDefault();
-                EFTForge.atlasMode.select(key);
-            });
-        });
+        modeSwitch(stats, statsW, data.mode, String(data.accountId));
         const arena = isArena(data);
         const s = arena ? arenaDash(data) : dashStats(data.stats, 'overall');
         const labels = /** @type {Record<string, string>} */ (t(arena ? 'arenaDash' : 'dash'));
@@ -2253,7 +2263,7 @@ window.EFTForge.atlasLookup = (function () {
 
         // Selected modifiers: the bonuses on green, the drawbacks on red, an icon each. Seasonal
         // modifiers only exist in the PvP Season mode
-        if ((data.mode || _mode) !== 'season') return;
+        if (data.mode !== 'season') return;
         const own = (data.perks && data.perks.personal) || [];
         const mods = panel(panels, t('modifiers'), 'Achivement_icon');
         if (!own.length) mods.appendChild(el('div', 'ga-empty', t('noModifiers')));
@@ -2766,6 +2776,132 @@ window.EFTForge.atlasLookup = (function () {
         renderScreen(data);
     }
 
+    // A profile takes seconds to come, so its first section stands in for it meanwhile: the same
+    // cards at the same places, with gray blocks where the data goes, so nothing jumps once it's in
+    let _loading = '';   // the mode of the profile that's loading
+
+    function renderSkeleton() {
+        const screen = $('atlas-lookup-screen');
+        screen.replaceChildren();
+        const arena = _loading === 'arena';
+        const season = _loading === 'season';
+        const titles = /** @type {Record<string, string>} */ (t('tabs'));
+        const body = section(screen, 'tab_icon_overall', titles.overall);
+        const bone = (parent, x, y, w, h) => put(parent, 'div', 'ga-bone', x, y, w, h);
+
+        // The character panel (leftPanel)
+        const boardW = 840;
+        const boardH = Math.round(boardW * BOARD_H / BOARD_W);
+        const left = put(body, 'div', 'ga-left', 24, 0, LEFT_W, season ? 1245 : 127 + boardH + 22 + 60 + 21);
+        const barW = LEFT_W - 18;
+        const bar = put(left, 'div', 'ga-levelbar', 9, 11, barW, 100);
+        bone(bar, 12, 12, 76, 76);
+        bone(bar, 106, 24, 76, 52);
+        bone(bar, barW / 2 - 110, 20, 220, 24);
+        bone(bar, barW / 2 - 80, 56, 160, 24);
+        bone(bar, barW - 200, 18, 188, 64);
+        bone(left, 18, 139, 104, 104);
+        if (arena) bone(left, 30, 280, 80, 157);
+        const box = (label, y) => slotBox(left, 6, y, t(label), el('div', 'ga-bone ga-slotbox-img'), null);
+        if (!arena) {
+            box('ending', 260);
+            box('prestige', 411);
+        }
+        box('upperBody', 711);
+        box('lowerBody', 862);
+        const board = put(left, 'div', 'atlas-lookup-board', 146, 127, boardW, boardH);
+        const face = el('div', 'ga-headshot');
+        face.setAttribute('style', place(HEADSHOT.x, HEADSHOT.y, HEADSHOT.size, HEADSHOT.size));
+        face.appendChild(el('div', 'ga-bone ga-bone-fill'));
+        board.appendChild(face);
+        for (const spot of GEAR_LAYOUT) {
+            if (arena && ARENA_HIDDEN_SLOTS.includes(spot.slot)) continue;
+            // no slot name, so no empty slot art: we don't know yet that it's empty
+            const tile = boardSlot('', slotLabel(spot.slot), null, spot.x, spot.y, spot.w || SLOT, spot.h || SLOT, false);
+            tile.querySelector('.bw-slot-body')?.appendChild(el('div', 'ga-bone ga-bone-fill'));
+            board.appendChild(tile);
+        }
+        for (let i = 0; i < 5; i++) bone(left, 60 + i * 180, 127 + boardH + 32, 150, 36);
+        if (season) {
+            const pass = put(left, 'div', 'ga-pass', 27, 127 + boardH + 106, LEFT_W - 54, 112);
+            bone(pass, 24, 30, 320, 52);
+            bone(pass, LEFT_W - 470, 34, 150, 44);
+            bone(pass, LEFT_W - 230, 34, 150, 44);
+        }
+
+        // The dashboard and the panels under it (profileSection)
+        const rightX = 24 + LEFT_W + 16;
+        const right = put(body, 'div', 'ga-right', rightX, 0, SCREEN_W - 24 - rightX);
+        const statsW = SCREEN_W - 24 - rightX - 16;
+        const stats = el('div', 'ga-stats');
+        stats.style.width = `${statsW}px`;
+        right.appendChild(stats);
+        modeSwitch(stats, statsW, _loading, '');
+        const columns = arena ? 6 : 7;
+        const pitch = (statsW - 26) / columns;
+        for (let i = 0; i < columns; i++) {
+            const x = 13 + i * pitch + (pitch - 20) / 2 - 50;
+            bone(stats, x, 72, 100, 60);
+            bone(stats, x, 140, 100, 16);
+            bone(stats, x, 198, 100, 26);
+            bone(stats, x, 232, 100, 16);
+        }
+        const panels = el('div', 'ga-panels');
+        panels.style.width = `${statsW}px`;
+        right.appendChild(panels);
+        const ach = panel(panels, t(arena ? 'playerAchievements' : 'rareAchievements'), 'Achivement_icon');
+        const progress = el('div', 'ga-ach-progress');
+        progress.appendChild(at(el('div', 'ga-bone'), 0, 0, 480, 18));
+        const row = el('div', 'ga-ach-barrow');
+        progressBar(row, 0);
+        row.appendChild(at(el('div', 'ga-bone'), 0, 0, 150, 48));
+        progress.appendChild(row);
+        ach.appendChild(progress);
+        const tiles = (parent, cls, tile, count) => {
+            const list = el('div', cls);
+            for (let i = 0; i < count; i++) list.appendChild(el('div', `${tile} ga-bone`));
+            parent.appendChild(list);
+        };
+        tiles(ach, 'ga-badges', 'ga-badge', 9);
+        if (!arena) {
+            tiles(panel(panels, t('favWeapons'), 'Favorite_weapon'), 'ga-items', 'ga-item ga-item-link', 4);
+            tiles(panel(panels, t('favorites'), 'Favorite_item_achivement'), 'ga-items', 'ga-item', 4);
+            if (season) tiles(panel(panels, t('modifiers'), 'Achivement_icon'), 'ga-items', 'ga-item', 6);
+        }
+        fitScreen();
+    }
+
+    // "Looking up..." goes where the lookup time will be, so no line above the profile comes and goes
+    function showSkeleton(mode) {
+        const pop = weaponPopover();
+        if (pop) pop.remove();
+        _popoverData = null;
+        _open = null;
+        _loading = mode;
+        $('atlas-lookup-app').classList.add('is-loading');
+        $('atlas-lookup-screen').inert = true;
+        $('atlas-lookup-when').textContent = t('loading');
+        showStatus('', false);
+        closePastNames();
+        showResult(true);
+        renderSkeleton();
+    }
+
+    function hideSkeleton() {
+        if (!_loading) return;
+        _loading = '';
+        $('atlas-lookup-app').classList.remove('is-loading');
+        $('atlas-lookup-screen').inert = false;
+        $('atlas-lookup-when').textContent = '';
+        showResult(false);
+    }
+
+    // After a language or time zone switch
+    function redraw() {
+        if (_loading) showSkeleton(_loading);
+        else if (_last) renderResult(_last);
+    }
+
     function showStatus(text, isError) {
         const status = $('atlas-lookup-status');
         status.classList.remove('has-card');
@@ -2831,10 +2967,10 @@ window.EFTForge.atlasLookup = (function () {
         }
     }
 
-    function showError(res, query) {
+    function showError(res, query, mode) {
         const detail = res.body && res.body.detail;
         const wait = Number(detail && detail.retryAfter) || 60;
-        showErrorCard(errorInfo(res.status, detail && detail.error, wait), query, res.status);
+        showErrorCard(errorInfo(res.status, detail && detail.error, wait, mode), query, res.status, mode);
     }
 
     function showChoices(players) {
@@ -2875,10 +3011,10 @@ window.EFTForge.atlasLookup = (function () {
     // the current one (opening the page from an address, or Back and Forward)
     let _historyMode = 'push';
 
-    function syncAddress(accountId, how) {
-        const path = profilePath(_mode, accountId);
+    function syncAddress(accountId, how, mode) {
+        const path = profilePath(mode, accountId);
         if (location.pathname === path && !location.search) return;
-        const entry = { accountId: String(accountId), mode: _mode };
+        const entry = { accountId: String(accountId), mode };
         if (how === 'replace') history.replaceState(entry, '', path);
         else history.pushState(entry, '', path);
     }
@@ -2886,37 +3022,39 @@ window.EFTForge.atlasLookup = (function () {
     // expect: the nickname searched for, when the search came from the player index. A profile
     // under another name means the index is out of date for it; then nothing is drawn and the
     // promise holds true, so the caller can search the game itself
-    function view(accountId, expect = '') {
+    function view(accountId, expect = '', mode = _mode) {
         const how = _historyMode;
         _historyMode = 'push';
         const seq = ++_seq;
         let stale = false;
         return run(async () => {
-            showResult(false);
             $('atlas-lookup-choices').hidden = true;
-            showStatus(t('loading'), false);
-            const res = await getJSON(`${API}?accountId=${encodeURIComponent(accountId)}&mode=${encodeURIComponent(_mode)}`);
+            showSkeleton(mode);
+            const res = await getJSON(`${API}?accountId=${encodeURIComponent(accountId)}&mode=${encodeURIComponent(mode)}`);
+            // a newer lookup has the page now, its skeleton included
             if (seq !== _seq) return;
-            if (!res.ok) { showError(res, String(accountId)); return; }
+            hideSkeleton();
+            if (!res.ok) { showError(res, String(accountId), mode); return; }
             if (expect && String(res.body.nickname || '').toLowerCase() !== expect.toLowerCase()) {
                 stale = true;
                 return;
             }
             placeDrawings(res.body);
             showStatus('', false);
-            _failed = null;
             _last = res.body;
+            _last.mode = mode;
             // a new lookup always opens with the gear slots shown
             _gearHidden = false;
             _open = null;   // a new profile opens no weapon until one is clicked
-            syncAddress(accountId, how);
+            syncAddress(accountId, how, mode);
             renderResult(res.body);
         }).then(() => stale);
     }
 
     // live: skip the player index and ask the game's own search
-    async function lookup(text, live = false) {
+    async function lookup(text, live = false, mode = _mode) {
         const seq = ++_seq;
+        hideSkeleton();   // an older lookup's, still loading
         $('atlas-lookup-when').textContent = '';
         const kind = queryKind(text);
         if (!kind) {
@@ -2924,7 +3062,7 @@ window.EFTForge.atlasLookup = (function () {
             return;
         }
         if (kind === 'account') {
-            await view(text);
+            await view(text, '', mode);
             return;
         }
         let players = null;
@@ -2933,9 +3071,9 @@ window.EFTForge.atlasLookup = (function () {
             showResult(false);
             $('atlas-lookup-choices').hidden = true;
             showStatus(t('loading'), false);
-            const res = await getJSON(`${API}/search?nickname=${encodeURIComponent(text)}&mode=${encodeURIComponent(_mode)}${live ? '&live=1' : ''}`);
+            const res = await getJSON(`${API}/search?nickname=${encodeURIComponent(text)}&mode=${encodeURIComponent(mode)}${live ? '&live=1' : ''}`);
             if (seq !== _seq) return;
-            if (!res.ok) { showError(res, text); return; }
+            if (!res.ok) { showError(res, text, mode); return; }
             players = (res.body && res.body.players) || [];
             fromIndex = res.body.source === 'index';
         });
@@ -2945,13 +3083,12 @@ window.EFTForge.atlasLookup = (function () {
         if (!players.length) {
             const titles = /** @type {Record<string, string>} */ (t('errTitles'));
             showErrorCard({ title: titles.noMatch, text: sentences(t('errNoMatch'), t('tryOtherModes')),
-                iconName: 'search', modes: 'try' }, text);
+                iconName: 'search', modes: 'try' }, text, undefined, mode);
             return;
         }
-        _failed = null;
         if (players.length === 1) {
-            const stale = await view(players[0].accountId, fromIndex ? text : '');
-            if (stale) await lookup(text, true);
+            const stale = await view(players[0].accountId, fromIndex ? text : '', mode);
+            if (stale) await lookup(text, true, mode);
             return;
         }
         const found = /** @type {(n: number) => string} */ (t('found'));
@@ -3104,7 +3241,7 @@ window.EFTForge.atlasLookup = (function () {
         const who = String(data.nickname || data.accountId || 'player').replace(/[^A-Za-z0-9_.-]/g, '');
         const day = new Date().toISOString().slice(0, 10);
         const ext = blob.type === 'image/webp' ? 'webp' : 'png';
-        return `atlas-${who}-${_mode}-${day}.${ext}`;
+        return `atlas-${who}-${data.mode}-${day}.${ext}`;
     }
 
     async function saveImage() {
@@ -3158,12 +3295,13 @@ window.EFTForge.atlasLookup = (function () {
         });
         /** @type {HTMLInputElement} */ ($('atlas-lookup-account')).placeholder = t('query');
         $('atlas-tz-switch').setAttribute('aria-label', t('tzLabel'));
-        if (_last) renderResult(_last);
+        redraw();
     }
 
     // Look a player up by account ID from a link on the page: into the search box and the page
     // to the top (the profile goes into the address once it loads, so Back returns to the one before)
-    function openPlayer(accountId) {
+    function openPlayer(accountId, mode) {
+        if (mode) EFTForge.atlasMode.select(mode);
         const input = /** @type {HTMLInputElement} */ ($('atlas-lookup-account'));
         input.value = accountId;
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -3178,8 +3316,6 @@ window.EFTForge.atlasLookup = (function () {
         const params = new URLSearchParams(window.location.search);
         return { mode: null, id: (params.get('accountId') || params.get('nickname') || '').trim() };
     }
-    // An account ID Back or Forward is opening in another mode, looked up once the switch moves
-    let _pendingId = null;
 
     function init() {
         _lang = readStorage(LANG_STORAGE) === 'zh' ? 'zh' : 'en';
@@ -3215,12 +3351,7 @@ window.EFTForge.atlasLookup = (function () {
             const where = playerFromAddress();
             if (!where.id) return;
             _historyMode = 'replace';
-            if (where.mode && where.mode !== _mode) {
-                _pendingId = where.id;
-                EFTForge.atlasMode.select(where.mode);
-            } else {
-                openPlayer(where.id);
-            }
+            openPlayer(where.id, where.mode);
         });
         // Keep the game screen scaled to the page as the window changes
         if (typeof ResizeObserver === 'function') new ResizeObserver(() => fitScreen()).observe($('atlas-lookup-frame'));
@@ -3231,19 +3362,9 @@ window.EFTForge.atlasLookup = (function () {
             // a profile's address picks its mode over the remembered one
             current: named.mode || undefined,
             available: GAME_MODES.filter(m => m.live).map(m => m.key),
-            onSelect: mode => {
-                _mode = mode;
-                if (_pendingId) {
-                    const id = _pendingId;
-                    _pendingId = null;
-                    openPlayer(id);
-                    return;
-                }
-                // a lookup that just failed is tried again in the new mode; otherwise the same
-                // account is looked up in it (EFT's modes and Arena share account IDs)
-                if (_failed) lookup(_failed);
-                else if (_last && _last.accountId) view(String(_last.accountId));
-            },
+            // only for the next lookup: looking the last player up again here would spend the
+            // viewer's allowance when they're about to search for someone else
+            onSelect: mode => { _mode = mode; },
         }) || 'season';
         // UTC+8 or the viewer's own zone, shared with every Atlas page
         const syncZone = () => document.querySelectorAll('[data-atlas-tz]').forEach(b =>
@@ -3253,7 +3374,7 @@ window.EFTForge.atlasLookup = (function () {
             if (local === EFTForge.utils.atlasLocalTime()) return;
             EFTForge.utils.setAtlasLocalTime(local);
             syncZone();
-            if (_last) renderResult(_last);
+            redraw();
         }));
         syncZone();
         applyLanguage();

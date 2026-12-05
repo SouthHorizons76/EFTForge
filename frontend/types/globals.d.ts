@@ -30,6 +30,7 @@ interface EFTForgeNamespace {
     workbench?: any;
     api?: any;
     atlas?: any;
+    atlasDocs?: any;
     atlasLookup?: any;
     atlasMatching?: any;
     atlasMode?: any;

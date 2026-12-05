@@ -27,6 +27,10 @@ never lets anything be cached, so revoking a key stops its pulls on the very nex
 It only serves a set before it's public to a key with the EARLY scope, which the admin gives
 trusted sites (tarkov.dev, say); every other key only opens early sets on the Atlas page itself
 (to view or export there), and its pulls wait out the delay like the public.
+
+/atlas/api/docs is the guide for key holders, shown at /atlas/docs. It's open to anyone with the
+link; the page's header only links to it for key holders and the admin. Its text isn't in this
+repo: ATLAS_DOCS_FILE is written from outside, and we only serve it.
 """
 
 import hashlib
@@ -55,6 +59,7 @@ ATLAS_PVE_EXPORT_DIR = os.environ.get("ATLAS_PVE_EXPORT_DIR", "").strip()
 ATLAS_MATCHING_DIR = os.environ.get("ATLAS_MATCHING_DIR", "").strip()
 ATLAS_KEYS_FILE = os.environ.get("ATLAS_KEYS_FILE", os.path.join(RUNTIME_DIR, "atlas_keys.json"))
 ATLAS_PUBLIC_DELAY_HOURS = float(os.environ.get("ATLAS_PUBLIC_DELAY_HOURS", "12"))
+ATLAS_DOCS_FILE = os.path.join(RUNTIME_DIR, "atlas_docs.json")
 # Present: EFTForge's header shows its Atlas button. Absent (the default): the button stays
 # hidden, though /atlas itself still works for anyone with the link.
 ATLAS_ENTRY_FILE = os.path.join(RUNTIME_DIR, "atlas_entry_shown")
@@ -606,6 +611,28 @@ def atlas_feed_set_value(
     if not _VALUE_ID_RE.fullmatch(value_id):
         raise HTTPException(status_code=404, detail="Not found")
     return _serve(os.path.join(_export_dir(game), "sets", set_id, f"{value_id}.json"), False, game)
+
+
+# ---------------------------------------------------
+# The guide for key holders
+# ---------------------------------------------------
+
+
+@router.get("/atlas/api/docs")
+def atlas_docs(response: Response, latest: bool = False):
+    """The key holders' guide: {"rev", "date", "changes": {"en", "zh"}, "html": {"en", "zh"}}, and
+    "previous", the revision before it, which the page compares it with. latest=1 leaves out both
+    texts, for the header's Docs button and the notice that there's a new revision."""
+    try:
+        with open(ATLAS_DOCS_FILE, encoding="utf-8") as f:
+            docs = json.load(f)
+    except (FileNotFoundError, ValueError):
+        raise HTTPException(status_code=503, detail="The guide is not available")
+    if latest:
+        docs.pop("html", None)
+        docs.pop("previous", None)
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return docs
 
 
 # ---------------------------------------------------

@@ -760,9 +760,14 @@ window.EFTForge.atlasMatching = (function () {
        LOAD
     =========================== */
 
-    async function load() {
+    // EFTForge's loading flash plays for what the viewer asked for, not for a refresh in the background
+    let _sweep = null;
+    async function load(quiet = false) {
         const token = ++_loadToken;
         clearTimeout(_refreshTimer);
+        if (!quiet && !_sweep) {
+            _sweep = EFTForge.utils.startPanelLoading(document.querySelector(_data ? '.atlas-main' : '.atlas-layout'), 150);
+        }
         if (!_data) renderTable();
         try {
             const res = await fetch(`${EFTForge.config?.API_BASE || ''}${API}?hours=${_hours}`);
@@ -777,8 +782,10 @@ window.EFTForge.atlasMatching = (function () {
             if (token !== _loadToken) return;
             _error = true;   // keep showing the last numbers we had, if any
         }
+        EFTForge.utils.stopPanelLoading(_sweep);
+        _sweep = null;
         render();
-        _refreshTimer = setTimeout(load, REFRESH_MS);
+        _refreshTimer = setTimeout(() => load(true), REFRESH_MS);
     }
 
     function setLang(lang) {
@@ -836,7 +843,7 @@ window.EFTForge.atlasMatching = (function () {
         // back on the tab after a while: fetch now rather than wait for the timer
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && _data
-                && Date.now() - Date.parse(_data.server_time) > REFRESH_MS) load();
+                && Date.now() - Date.parse(_data.server_time) > REFRESH_MS) load(true);
         });
         load();
     }

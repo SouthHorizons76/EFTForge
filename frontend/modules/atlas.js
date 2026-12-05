@@ -20,6 +20,9 @@ window.EFTForge.atlas = (function () {
     // Each mode's change sets under its own prefix; PvP Season's are at the root
     const API  = GAME === 'eft' ? '/atlas/api' : `/atlas/api/${GAME}`;
     const KEY_STORAGE  = 'eftforge_atlas_key';   // one key for both games
+    const WHITELISTED_STORAGE = 'eftforge_atlas_whitelisted';   // the header's Docs button (atlas-mode.js)
+    const DOCS_SEEN_STORAGE = 'eftforge_atlas_docs_seen';   // the guide revision last opened (atlas-docs.js)
+    const DOCS_CLOSED_STORAGE = 'eftforge_atlas_docs_closed';   // the one whose notice was closed
     const LANG_STORAGE = 'eftforge_lang';   // shared with the rest of the site
     const ID_RE         = /^[0-9a-f]{24}$/;
     const LEADING_ID_RE = /^([0-9a-f]{24})(?: |$)/;   // "<id>" or a locale key like "<id> Name"
@@ -181,6 +184,7 @@ window.EFTForge.atlas = (function () {
             keyEnding:       'Key',
             keyWhitelist:    'Whitelist key',
             keyAdmin:        'Admin key',
+            keyDocs:         'Access key and API guide',
             errKey:          'This access key was not accepted. It may be wrong, expired or revoked.',
             errRate:         'Too many wrong keys. Try again in a few minutes.',
             errUnavailable:  'Atlas is not available right now.',
@@ -322,6 +326,7 @@ window.EFTForge.atlas = (function () {
             keyEnding:       '密钥',
             keyWhitelist:    '白名单密钥',
             keyAdmin:        '管理员密钥',
+            keyDocs:         '密钥与 API 使用说明',
             errKey:          '访问密钥无效，可能有误、已过期或已被撤销。',
             errRate:         '错误次数过多，请几分钟后再试。',
             errUnavailable:  'Atlas 暂不可用。',
@@ -864,6 +869,31 @@ window.EFTForge.atlas = (function () {
             info.appendChild(el('span', 'atlas-key-label', label));
             info.appendChild(el('span', 'atlas-key-value', value));
         }
+        const docs = /** @type {HTMLAnchorElement} */ (el('a', 'atlas-key-docs', t('keyDocs')));
+        docs.href = '/atlas/docs';
+        info.appendChild(docs);
+    }
+
+    // Tell key holders and the admin when the guide at /atlas/docs has a revision this browser
+    // hasn't opened (atlas-docs.js marks it read), until they open or close it
+    async function checkDocs() {
+        const docs = await EFTForge.atlasMode.checkDocs();   // also shows the header's Docs button
+        if (_breached || !docs) return;
+        const seen = readStorage(DOCS_SEEN_STORAGE);
+        if (seen === docs.rev || readStorage(DOCS_CLOSED_STORAGE) === docs.rev) return;
+        EFTForge.atlasMode.notice({
+            text: seen
+                ? { en: `The access key and API guide was updated on ${docs.date} (${docs.rev}).`,
+                    zh: `密钥与 API 使用说明已于 ${docs.date} 更新（${docs.rev}）。` }
+                : { en: 'The access key and API guide is now on this site, always up to date.',
+                    zh: '密钥与 API 使用说明现已上线本站，内容始终为最新版本。' },
+            link: { en: 'Read it', zh: '查看' },
+            href: '/atlas/docs',
+            onDismiss: () => {
+                writeStorage(DOCS_CLOSED_STORAGE, docs.rev);
+                EFTForge.atlasMode.notice(null);
+            },
+        });
     }
 
     function saveKey() {
@@ -1193,6 +1223,18 @@ window.EFTForge.atlas = (function () {
         if (EFTForge.tooltip && EFTForge.tooltip.refresh) EFTForge.tooltip.refresh(btn);
     }
 
+    // EFTForge's loading flash over the set view, one run from the index request to the set being
+    // in. It waits a moment, so a quick answer never flashes it.
+    let _sweep = null;
+    function sweepView(on) {
+        if (on) {
+            _sweep = _sweep || EFTForge.utils.startPanelLoading(document.querySelector('.atlas-main'), 150);
+        } else {
+            EFTForge.utils.stopPanelLoading(_sweep);
+            _sweep = null;
+        }
+    }
+
     async function selectSet(id) {
         if (_breached) return;
         _setId = id;
@@ -1205,11 +1247,13 @@ window.EFTForge.atlas = (function () {
         $('atlas-set-head').replaceChildren();
         const entry = _index && _index.sets.find(s => s.id === id);
         if (entry && entry.locked) {
+            sweepView(false);
             applyWatermark(null);
             showLockedSet(entry);
             return;
         }
         clearSetView();
+        sweepView(true);
         body.replaceChildren(el('div', 'atlas-empty', t('loading')));
         try {
             // an early access set renders only once its watermark is up; a public one has none
@@ -1235,6 +1279,8 @@ window.EFTForge.atlas = (function () {
             _set = null;
             showError(err, { title: t('setErrTitle'), text: t('errSet'), request: t('reqSet', id), retry: () => selectSet(id),
                              redraw: () => selectSet(id) });
+        } finally {
+            if (token === _loadToken) sweepView(false);
         }
     }
 
@@ -2212,6 +2258,7 @@ window.EFTForge.atlas = (function () {
     function breach() {
         _breached = true;
         _loadToken++;
+        sweepView(false);
         if (_wm) {
             _wm.observer.disconnect();
             clearInterval(_wm.timer);
@@ -2281,28 +2328,42 @@ window.EFTForge.atlas = (function () {
         _set = null;
         applyWatermark(null);
         renderAccess();
+        EFTForge.atlasMode.notice(null);
         $('atlas-set-list').replaceChildren(el('div', 'atlas-empty', t('loading')));
         $('atlas-set-head').replaceChildren();
         clearSetView();
+        sweepView(true);
+        const listSweep = EFTForge.utils.startPanelLoading(document.querySelector('.atlas-sidebar'), 150);
         try {
             _index = await getJSON(`${API}/index`);
         } catch (err) {
+            sweepView(false);
             $('atlas-set-list').replaceChildren();
             renderAccess(err && err.status);
+            if (err && err.status === 403) {
+                writeStorage(WHITELISTED_STORAGE, null);
+                EFTForge.atlasMode.render();
+            }
             const show = () => showError(err, { request: t('reqIndex'), retry: reload, redraw: show });
             show();
             return;
+        } finally {
+            EFTForge.utils.stopPanelLoading(listSweep);
         }
         if (_breached) return;
         const serverTime = Date.parse(_index.server_time);
         _clockOffset = Number.isFinite(serverTime) ? serverTime - Date.now() : 0;
         renderAccess();
+        // a wrong key would have been refused, so a saved one is the admin's or whitelisted
+        writeStorage(WHITELISTED_STORAGE, readStorage(KEY_STORAGE) ? '1' : null);
+        checkDocs();
         const wanted = location.hash.slice(1);
         const first = _index.sets.find(s => s.id === wanted)
             || _index.sets.find(s => !s.locked) || _index.sets[0];
         _setId = first ? first.id : null;
         if (first) await selectSet(first.id);
         else {
+            sweepView(false);
             renderSetList();
             const empty = () => showState({ iconName: 'empty', title: t('noSetsTitle'), lines: [t('noSetsText')], redraw: empty });
             empty();

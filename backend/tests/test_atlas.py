@@ -553,3 +553,20 @@ def test_feed_is_rate_limited_per_key(atlas, monkeypatch):
     assert e.value.status_code == 429 and int(e.value.headers["Retry-After"]) >= 1
     other = _new_key(atlas, name="other")["key"]
     atlas.atlas_feed_set("eft", "01d0002", _request(), x_atlas_key=other, authorization=None)
+
+
+def test_docs_are_open_and_latest_leaves_out_the_text(atlas, tmp_path, monkeypatch):
+    docs = {
+        "rev": "rev1",
+        "date": "2026-12-04",
+        "changes": {"en": ["a"]},
+        "html": {"en": "<p>hi</p>"},
+        "previous": None,
+    }
+    monkeypatch.setattr(atlas, "ATLAS_DOCS_FILE", str(tmp_path / "docs.json"))
+    with pytest.raises(HTTPException) as err:
+        atlas.atlas_docs(Response())
+    assert err.value.status_code == 503  # nothing written yet
+    (tmp_path / "docs.json").write_text(json.dumps(docs), encoding="utf-8")
+    assert atlas.atlas_docs(Response()) == docs
+    assert set(atlas.atlas_docs(Response(), latest=True)) == {"rev", "date", "changes"}
