@@ -410,6 +410,30 @@ window.EFTForge.atlas = (function () {
         return s.length > SEARCH_VALUE_CHARS ? s.slice(0, SEARCH_VALUE_CHARS) : s;
     }
 
+    // Every id string anywhere in a value (a spawn's TemplateId, a list of item ids), so
+    // the search finds the names the view shows beside them. Capped so a huge value
+    // can't stall the indexing.
+    function idsInValue(value, limit = 500) {
+        const found = new Set();
+        const stack = [value];
+        let seen = 0;
+        while (stack.length && seen < 20000 && found.size < limit) {
+            const v = stack.pop();
+            seen++;
+            if (typeof v === 'string') {
+                if (ID_RE.test(v)) found.add(v);
+            } else if (Array.isArray(v)) {
+                for (let i = v.length - 1; i >= 0; i--) stack.push(v[i]);
+            } else if (v && typeof v === 'object') {
+                for (const k of Object.keys(v)) {
+                    if (ID_RE.test(k)) found.add(k);
+                    stack.push(v[k]);
+                }
+            }
+        }
+        return found;
+    }
+
     // Flatten a set into one row per change. Each row knows which path segment it
     // groups under: the first one carrying an id (an item, trader, quest...), or the
     // first key under "data" when there is none.
@@ -433,7 +457,9 @@ window.EFTForge.atlas = (function () {
                     if (i && names[i]) words.push(names[i].en || '', names[i].ch || '');
                 }
                 for (const v of [change.old, change.new]) {
-                    if (typeof v === 'string' && ID_RE.test(v) && names[v]) words.push(names[v].en || '', names[v].ch || '');
+                    for (const i of idsInValue(v)) {
+                        if (names[i]) words.push(names[i].en || '', names[i].ch || '');
+                    }
                     words.push(clip(v));
                 }
                 rows.push({ file: f.file, fileIdx, change, at, id, search: words.join('\n').toLowerCase() });
