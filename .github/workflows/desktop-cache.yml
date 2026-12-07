@@ -25,6 +25,10 @@ on:
     - cron: "0 3 * * 1"
   workflow_dispatch:
 
+# The Actions cache doesn't go through GITHUB_TOKEN, so reading the repo is all we need.
+permissions:
+  contents: read
+
 jobs:
   warm-rust-cache:
     runs-on: windows-latest
