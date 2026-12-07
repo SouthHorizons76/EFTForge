@@ -1,6 +1,8 @@
 """Mirror a desktop release to Gitee for users in China.
 
 Steps:
+  0. Download the installer (+ .sig) from the GitHub release desktop-release.yml
+     published (or, with --local, take the local tauri build output).
   1. Create (or reuse) a release with the same tag on the Gitee mirror repo.
   2. Upload the NSIS installer (+ .sig) as release attachments - unless the
      installer is over Gitee's hard 100MB per-attachment limit, in which case
@@ -18,7 +20,7 @@ Steps:
   releases are pruned, since Gitee caps a repo's attachments at 1GB in total.
 
 Usage:
-    python desktop/scripts/mirror_to_gitee.py --tag app-v0.1.0 [--notes "..."] [--keep 2]
+    python desktop/scripts/mirror_to_gitee.py --tag app-v0.1.0 [--notes "..."] [--keep 2] [--local]
 Env:
     GITEE_TOKEN          personal access token (required)
     GITEE_OWNER          default: morph1ne
@@ -81,6 +83,35 @@ def find_bundle(version: str) -> tuple[str, str]:
     if not os.path.exists(sig):
         _die(f"missing {sig}")
     return exe, sig
+
+
+def download_github_bundle(tag: str, version: str) -> tuple[str, str]:
+    # Mirror the exact installer CI published, so Gitee and GitHub serve the
+    # same bytes and we don't need a local `tauri build` of every release.
+    release = requests.get(
+        f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/tags/{tag}", timeout=30
+    )
+    if release.status_code != 200:
+        _die(f"GitHub release {tag} not found ({release.status_code}) - has desktop-release.yml finished?")
+    assets = {a["name"]: a["browser_download_url"] for a in release.json().get("assets", [])}
+    exe_name = next((n for n in assets if n.endswith(f"_{version}_x64-setup.exe")), None)
+    if not exe_name or exe_name + ".sig" not in assets:
+        _die(f"GitHub release {tag} has no installer + .sig for version {version}")
+
+    out_dir = os.path.join(DESKTOP_DIR, "dist-mirror", tag)
+    os.makedirs(out_dir, exist_ok=True)
+    paths = []
+    for name in (exe_name, exe_name + ".sig"):
+        dest = os.path.join(out_dir, name)
+        print(f"Downloading {name} from GitHub...")
+        with requests.get(assets[name], stream=True, timeout=(30, 120)) as r:
+            r.raise_for_status()
+            with open(dest + ".part", "wb") as f:
+                for chunk in r.iter_content(UPLOAD_CHUNK_BYTES):
+                    f.write(chunk)
+        os.replace(dest + ".part", dest)
+        paths.append(dest)
+    return paths[0], paths[1]
 
 
 def ensure_release(tag: str, notes: str) -> int:
@@ -268,13 +299,15 @@ def main() -> None:
     parser.add_argument("--notes", default="")
     parser.add_argument("--keep", type=int, default=2,
                         help="earlier releases that keep their installer on Gitee (the rest are pruned); -1 prunes nothing")
+    parser.add_argument("--local", action="store_true",
+                        help="mirror the local tauri build output instead of the GitHub release's installer")
     args = parser.parse_args()
 
     if not TOKEN:
         _die("GITEE_TOKEN not set")
 
     version = args.tag.removeprefix("app-v").removeprefix("v")
-    exe, sig = find_bundle(version)
+    exe, sig = find_bundle(version) if args.local else download_github_bundle(args.tag, version)
     with open(sig, "r", encoding="utf-8") as f:
         signature = f.read().strip()
 

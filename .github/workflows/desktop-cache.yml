@@ -1,0 +1,62 @@
+# Keeps the desktop app's Rust build cache warm on main.
+#
+# Actions caches are scoped to the ref that saved them, and a tag can only
+# restore caches from its own ref or the default branch. Every app-v* tag is a
+# fresh ref, so a cache saved by one release is invisible to the next and the
+# release build compiled all ~300 crates from scratch every time. We save the
+# cache from main instead, where every tag can see it.
+#
+# The weekly run keeps it from being evicted (7 days unused) and picks up new
+# stable toolchains, which change the cache key.
+
+name: Desktop Cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "desktop/src-tauri/Cargo.toml"
+      - "desktop/src-tauri/Cargo.lock"
+      - "desktop/src-tauri/build.rs"
+      - "desktop/src-tauri/tauri.conf.json"
+      - "desktop/package-lock.json"
+      - ".github/workflows/desktop-cache.yml"
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+jobs:
+  warm-rust-cache:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+          shared-key: desktop-release
+
+      # tauri-build checks the sidecar and bundled resources exist, so give it
+      # empty stand-ins; we only want the dependency artifacts out of this build.
+      - name: Stage placeholder sidecar and resources
+        shell: bash
+        run: |
+          mkdir -p desktop/src-tauri/binaries desktop/src-tauri/resources
+          touch desktop/src-tauri/binaries/eftforge-backend-x86_64-pc-windows-msvc.exe
+          touch desktop/src-tauri/resources/tarkov.db
+
+      - name: Install Tauri CLI
+        working-directory: desktop
+        run: npm ci
+
+      # Same CLI, profile and features as the release build, so its cached
+      # dependencies match exactly; --no-bundle skips the installer and signing.
+      - name: Build Tauri app (no bundle)
+        working-directory: desktop
+        run: npx tauri build --no-bundle

@@ -93,19 +93,26 @@ GitHub Actions secrets as `TAURI_SIGNING_PRIVATE_KEY` (+ `_PASSWORD`).
 
 ## Releasing
 
-1. Bump `version` in `src-tauri/tauri.conf.json` (and `src-tauri/Cargo.toml`).
-2. Commit, then tag and push: `git tag app-v0.1.0 && git push origin app-v0.1.0`.
-3. `.github/workflows/desktop-release.yml` builds a fresh-snapshot installer
-   and publishes the GitHub release (secrets: `TAURI_SIGNING_PRIVATE_KEY`,
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`).
-4. Mirror to Gitee manually, from a machine with real Gitee connectivity
-   (GitHub-hosted runners throttle/stall on the installer upload - this is
-   *not* run in CI):
-   ```
-   $env:GITEE_TOKEN = "..."
-   python desktop/scripts/mirror_to_gitee.py --tag app-v0.1.0
-   ```
-   Gitee repos configurable via env in `scripts/mirror_to_gitee.py`.
+One command, from a clean `main` on a machine with real Gitee connectivity:
+```
+$env:GITEE_TOKEN = "..."
+python desktop/scripts/release.py [0.1.0] [--notes "..."]
+```
+With no version it releases `APP_VERSION` from `frontend/modules/config.js`, so
+the desktop app ships the version the site just did. It bumps the version in `tauri.conf.json`, `Cargo.toml` and `Cargo.lock`,
+commits, tags `app-v0.1.0`, pushes, waits for
+`.github/workflows/desktop-release.yml` to build the fresh-snapshot installer
+and publish the GitHub release (secrets: `TAURI_SIGNING_PRIVATE_KEY`,
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`), then mirrors that release to Gitee.
+If it stops partway, `--resume` picks up after the push.
+
+The Gitee step stays off CI because GitHub-hosted runners throttle/stall on the
+installer upload. `scripts/mirror_to_gitee.py --tag app-v0.1.0` runs it alone;
+it mirrors the GitHub release's own installer (`--local` takes the local
+build output instead). Gitee repos configurable via env in that script.
+
+`.github/workflows/desktop-cache.yml` keeps the release build's Rust cache warm
+on `main` (a tag can't reuse caches saved under another tag).
 
 Compatibility note: shipped apps keep talking to the live community API in
 connected mode - keep those endpoints backward compatible, or gate breaking
