@@ -7,7 +7,7 @@
     "typecheck": "tsc -p jsconfig.json"
   },
   "devDependencies": {
-    "eslint": "8.57.1",
+    "eslint": "10.16.0",
     "typescript": "7.0.2"
   }
 }
