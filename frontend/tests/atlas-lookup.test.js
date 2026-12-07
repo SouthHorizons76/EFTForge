@@ -39,7 +39,10 @@ test("errors from the upstream provider map to what the viewer can do", () => {
     assert.equal(m.errorInfo(404, "mode").modes, "pick");
     // an account that never played the mode
     assert.equal(m.errorInfo(404, "no_profile").title, "No profile in this game mode");
-    assert.match(m.errorInfo(404, "no_profile").text, /^That account has no profile in PVP S\./);
+    assert.match(m.errorInfo(404, "no_profile").text, /^That account has no profile in PVP\./);
+    // a mode whose servers have closed (a season that ended) points to the others
+    assert.equal(m.errorInfo(410, "closed").title, "Season ended");
+    assert.equal(m.errorInfo(410, "closed").modes, "pick");
     assert.equal(m.errorInfo(502, "backend").modes, null);
 });
 

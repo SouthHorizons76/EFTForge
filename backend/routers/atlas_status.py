@@ -49,7 +49,6 @@ STATUS_CACHE_CONTROL = "private, no-cache"
 STATUS_DETAILS_SECONDS = 30
 # the matching times come in about every 100 s; older than this they've stopped (atlas-matching.js)
 MATCHING_STALE_SECONDS = 900
-MODES = atlas_health.MODES
 # each mode's change tracker, as routers/atlas names its game
 TRACKER_GAMES = {"pve": atlas.PVE, "pvp": atlas.PVP, "season": atlas.EFT, "arena": atlas.ARENA}
 MESSAGE_MAX = 500
@@ -120,7 +119,7 @@ def trackers() -> list[dict]:
     """Each mode's change tracker: how many change sets it has and when the newest was detected.
     The public index lists every set's detected time already, early ones included."""
     out = []
-    for mode in MODES:
+    for mode in TRACKER_GAMES:  # a closed mode's tracker keeps its history
         try:
             sets = atlas._read_index(TRACKER_GAMES[mode])
         except HTTPException:
@@ -144,7 +143,7 @@ def overall(states: dict[str, str], announcements: list[dict], matching: dict | 
 
 def _states() -> dict[str, str]:
     if not lookups_on():
-        return {m: "unavailable" for m in MODES}
+        return {m: "unavailable" for m in atlas_health.MODES}
     return atlas_health.mode_states()
 
 
@@ -188,11 +187,13 @@ def details_payload(now: datetime | None = None) -> dict:
     matching = matching_state(now)
     on = lookups_on()
     report = atlas_health.report(now.timestamp()) if on else {"tracked_since": None, "modes": [], "incidents": []}
-    states = {m["mode"]: m["state"] for m in report["modes"]} if on else {m: "unavailable" for m in MODES}
+    states = {m["mode"]: m["state"] for m in report["modes"]} if on else {m: "unavailable" for m in atlas_health.MODES}
     return {
         "server_time": now.isoformat(timespec="seconds"),
         "overall": overall(states, rows, matching),
         "lookups": on,
+        # modes whose servers have closed, shown greyed out as Disabled
+        "closed": [m for m in atlas_health.ALL_MODES if m in atlas_health.CLOSED_MODES],
         "degraded_rule": {
             "minutes": atlas_health.RECENT_SECONDS // 60,
             "least": atlas_health.DEGRADED_MIN,
@@ -281,8 +282,8 @@ def admin_delete_atlas_announcement(announcement_id: str):
 @router.delete("/admin/atlas/outages/{mode}", dependencies=[Depends(require_admin)])
 def admin_clear_atlas_outage(mode: str):
     """Take a mode's red strip down by hand, for a mode that's back before any lookup has shown it."""
-    if mode not in MODES:
-        raise HTTPException(status_code=422, detail=f"mode must be one of {', '.join(MODES)}")
+    if mode not in atlas_health.MODES:
+        raise HTTPException(status_code=422, detail=f"mode must be one of {', '.join(atlas_health.MODES)}")
     if not atlas_health.mark_up(mode):
         raise HTTPException(status_code=404, detail="That mode has no outage.")
     return {"cleared": True, "mode": mode}

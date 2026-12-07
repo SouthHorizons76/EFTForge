@@ -29,7 +29,8 @@ window.EFTForge.atlasStatusPage = (function () {
             modes:       { pve: 'PvE', pvp: 'PvP', season: 'PvP Season', arena: 'Arena' },
             overall:     { operational: 'All systems operational', degraded: 'Some services are having problems',
                            down: 'A game mode is down', unknown: 'Status unavailable' },
-            states:      { operational: 'Operational', degraded: 'Degraded', down: 'Down', unavailable: 'Not available' },
+            states:      { operational: 'Operational', degraded: 'Degraded', down: 'Down', unavailable: 'Not available', disabled: 'Disabled' },
+            closedNote:  'The season has ended and its servers have closed, so its players aren\'t looked up.',
             updated:     time => `Updated ${time}`,
             trackedSince:time => `Tracking since ${time}`,
             autoRefresh: 'Refreshes every 30 seconds',
@@ -37,7 +38,6 @@ window.EFTForge.atlasStatusPage = (function () {
             reasonMatching: 'Server matching times have stopped updating',
             reasonNotice: 'A red notice is posted',
             lookupsTitle:'Player lookups',
-            lookupsNote: 'Each game mode is looked up on its own, so each has its own state.',
             lookupsOff:  'Player lookups are not available on this server.',
             downSince:   time => `Down since ${time}`,
             lastOk:      time => `Last successful lookup ${time}`,
@@ -113,7 +113,8 @@ window.EFTForge.atlasStatusPage = (function () {
             modes:       { pve: 'PvE', pvp: 'PvP', season: 'PvP 赛季', arena: '竞技场' },
             overall:     { operational: '所有服务运行正常', degraded: '部分服务出现问题',
                            down: '有游戏模式中断', unknown: '状态未知' },
-            states:      { operational: '正常', degraded: '异常', down: '中断', unavailable: '不可用' },
+            states:      { operational: '正常', degraded: '异常', down: '中断', unavailable: '不可用', disabled: '已停用' },
+            closedNote:  '本赛季已结束，服务器已关闭，不再查询该模式的玩家。',
             updated:     time => `更新于 ${time}`,
             trackedSince:time => `自 ${time} 开始记录`,
             autoRefresh: '每 30 秒自动刷新',
@@ -121,7 +122,6 @@ window.EFTForge.atlasStatusPage = (function () {
             reasonMatching: '服务器匹配时间已停止更新',
             reasonNotice: '有红色服务公告',
             lookupsTitle:'玩家查询',
-            lookupsNote: '每个游戏模式单独查询，因此每个模式有独立的状态。',
             lookupsOff:  '此服务器暂不提供玩家查询。',
             downSince:   time => `自 ${time} 起中断`,
             lastOk:      time => `最近一次成功查询：${time}`,
@@ -574,6 +574,17 @@ window.EFTForge.atlasStatusPage = (function () {
         return card;
     }
 
+    // A mode whose servers have closed (a season that ended): only its name and a grey Disabled
+    function renderClosed(mode) {
+        const s = S();
+        const card = el('article', 'atlas-st-mode atlas-st-card atlas-st-disabled');
+        card.dataset.mode = mode;
+        const head = el('div', 'atlas-st-mode-head');
+        head.append(el('span', 'atlas-st-mode-name', s.modes[mode] || mode), pill('disabled'));
+        card.append(head, el('div', 'atlas-st-mode-sub', t('closedNote')));
+        return card;
+    }
+
     function renderOther() {
         const list = el('div', 'atlas-st-card atlas-st-list');
         const item = (label, state, text) => {
@@ -622,11 +633,15 @@ window.EFTForge.atlasStatusPage = (function () {
             const modes = el('div', 'atlas-st-modes');
             if (_data.lookups) {
                 const byMode = new Map((_data.modes || []).map(m => [m.mode, m]));
-                MODES.filter(m => byMode.has(m)).forEach(m => modes.appendChild(renderMode(byMode.get(m))));
+                const closed = _data.closed || [];
+                MODES.forEach(m => {
+                    if (byMode.has(m)) modes.appendChild(renderMode(byMode.get(m)));
+                    else if (closed.includes(m)) modes.appendChild(renderClosed(m));
+                });
             } else {
                 modes.appendChild(el('div', 'atlas-st-card atlas-st-quiet', t('lookupsOff')));
             }
-            parts.push(section(t('lookupsTitle'), el('p', 'atlas-st-note', t('lookupsNote')), modes));
+            parts.push(section(t('lookupsTitle'), modes));
             const other = renderOther();
             if (other) parts.push(section(t('otherTitle'), other));
             parts.push(section(t('incidents'), renderIncidents()));

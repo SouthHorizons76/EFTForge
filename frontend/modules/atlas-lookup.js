@@ -228,6 +228,7 @@ window.EFTForge.atlasLookup = (function () {
             errUnavailable:'Player lookup isn\'t available right now. Try again later.',
             errNetwork:'Couldn\'t reach the server.',
             errMode:   'There\'s no account to look players up from in this game mode yet.',
+            errClosed: 'This season has ended and its servers have closed, so its players can\'t be looked up any more.',
             // after an error another game mode might not have
             tryOtherModes:'The player may play another game mode: switch the mode above and look them up again.',
             pickOtherMode:'Pick another game mode above.',
@@ -237,6 +238,7 @@ window.EFTForge.atlasLookup = (function () {
                 busy: 'Lookups busy', bad: 'Not a nickname or account ID', rate: 'Too many lookups',
                 session: 'Lookup unavailable for now', backend: 'Lookup refused', notFound: 'No profile found',
                 noMatch: 'No player found', mode: 'No account for this game mode', network: 'Server unreachable',
+                closed: 'Season ended',
                 noProfile: 'No profile in this game mode',
                 unavailable: 'Player lookup unavailable',
             },
@@ -418,6 +420,7 @@ window.EFTForge.atlasLookup = (function () {
             errUnavailable:'玩家查询暂时不可用，请稍后再试。',
             errNetwork:'无法连接服务器。',
             errMode:   '该游戏模式暂时没有可用于查询玩家的账号。',
+            errClosed: '本赛季已结束，服务器已关闭，无法再查询该模式的玩家。',
             tryOtherModes:'该玩家可能在其他游戏模式中游玩，可在上方切换游戏模式后重新查询。',
             pickOtherMode:'请在上方选择其他游戏模式。',
             errNoProfile: mode => `该账号在 ${mode} 模式下没有资料。`,
@@ -425,6 +428,7 @@ window.EFTForge.atlasLookup = (function () {
                 busy: '查询繁忙', bad: '无法识别的输入', rate: '查询过于频繁',
                 session: '暂时无法查询', backend: '查询被拒绝', notFound: '未找到资料',
                 noMatch: '未找到玩家', mode: '该模式暂无查询账号', network: '无法连接服务器',
+                closed: '赛季已结束',
                 noProfile: '该模式下没有资料',
                 unavailable: '玩家查询不可用',
             },
@@ -606,6 +610,8 @@ window.EFTForge.atlasLookup = (function () {
             return info('noProfile', sentences(/** @type {(m: string) => string} */ (t('errNoProfile'))(mode), t('tryOtherModes')), 'search', 'try');
         }
         if (code === 'mode') return info('mode', sentences(t('errMode'), t('pickOtherMode')), 'search', 'pick');
+        // the mode's servers have closed for good (a season that ended)
+        if (code === 'closed') return info('closed', sentences(t('errClosed'), t('pickOtherMode')), 'search', 'pick');
         if (status === 0) return info('network', t('errNetwork'));
         return info('unavailable', t('errUnavailable'));
     }
@@ -2123,16 +2129,19 @@ window.EFTForge.atlasLookup = (function () {
 
     // PROFILE: the other player profile window, as the live game draws it
     // The game modes a lookup can come from, in the switch's order. Each needs its own
-    // account upstream; one without gets the provider's "mode" error (errMode)
+    // account upstream; one without gets the provider's "mode" error (errMode). A closed one's
+    // servers are gone (the season ended), so it stays on the switch greyed out with that reason,
+    // and the server answers "closed" for it too (atlas_health.CLOSED_MODES). Reopen both for the
+    // next season
     const GAME_MODES = [
         { key: 'pve', live: true },
         { key: 'pvp', live: true },
-        { key: 'season', live: true },
+        { key: 'season', live: false, closed: true },
         { key: 'arena', live: true },
     ];
     // The mode the next lookup is for: the header's mode switch picks it (EFTForge.atlasMode, set up
     // in init). A profile on the page or still loading keeps the mode it was looked up in (data.mode)
-    let _mode = 'season';
+    let _mode = 'pvp';
 
     // The game mode switch over the dashboard. Each mode needs its own account to look players up
     // from, so only the ones in GAME_MODES marked live can be picked
@@ -2142,11 +2151,12 @@ window.EFTForge.atlasLookup = (function () {
         // filling the band edge to edge, so its border is theirs (no double lines), each mode in
         // its color as in the header's switch
         const modeW = (statsW - 2) / GAME_MODES.length;
-        GAME_MODES.forEach(({ key, live }, i) => {
+        GAME_MODES.forEach(({ key, live, closed }, i) => {
             const state = key === mode ? ' is-selected' : live ? '' : ' is-disabled';
             const last = i === GAME_MODES.length - 1 ? ' is-last' : '';
             const btn = put(stats, 'div', 'ga-btn ga-mode-btn' + state + last, i * modeW, 0, modeW, 49);
             btn.dataset.mode = key;
+            if (key !== mode && closed) btn.title = /** @type {Record<string, string>} */ (t('errTitles')).closed;
             btn.appendChild(el('span', 'ga-btn-label', modes[key]));
             if (key === mode || !live) return;
             // looks this player up in that mode, and the header's switch follows (the header's own
@@ -3362,10 +3372,11 @@ window.EFTForge.atlasLookup = (function () {
             // a profile's address picks its mode over the remembered one
             current: named.mode || undefined,
             available: GAME_MODES.filter(m => m.live).map(m => m.key),
+            closed: GAME_MODES.filter(m => m.closed).map(m => m.key),
             // only for the next lookup: looking the last player up again here would spend the
             // viewer's allowance when they're about to search for someone else
             onSelect: mode => { _mode = mode; },
-        }) || 'season';
+        }) || 'pvp';
         // UTC+8 or the viewer's own zone, shared with every Atlas page
         const syncZone = () => document.querySelectorAll('[data-atlas-tz]').forEach(b =>
             b.classList.toggle('active', (/** @type {HTMLElement} */ (b).dataset.atlasTz === 'local') === EFTForge.utils.atlasLocalTime()));

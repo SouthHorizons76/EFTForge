@@ -58,7 +58,8 @@ ATLAS_PVP_EXPORT_DIR = os.environ.get("ATLAS_PVP_EXPORT_DIR", "").strip()
 ATLAS_PVE_EXPORT_DIR = os.environ.get("ATLAS_PVE_EXPORT_DIR", "").strip()
 ATLAS_MATCHING_DIR = os.environ.get("ATLAS_MATCHING_DIR", "").strip()
 ATLAS_KEYS_FILE = os.environ.get("ATLAS_KEYS_FILE", os.path.join(RUNTIME_DIR, "atlas_keys.json"))
-ATLAS_PUBLIC_DELAY_HOURS = float(os.environ.get("ATLAS_PUBLIC_DELAY_HOURS", "12"))
+# 0: every set is public the moment it's detected, on the page and the feed alike
+ATLAS_PUBLIC_DELAY_HOURS = float(os.environ.get("ATLAS_PUBLIC_DELAY_HOURS", "0"))
 ATLAS_DOCS_FILE = os.path.join(RUNTIME_DIR, "atlas_docs.json")
 # Present: EFTForge's header shows its Atlas button. Absent (the default): the button stays
 # hidden, though /atlas itself still works for anyone with the link.

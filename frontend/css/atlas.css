@@ -2204,7 +2204,7 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
   color: #8a8f98;
 }
 .atlas-st-note { margin: 0; font-size: 12px; color: var(--atlas-muted); line-height: 1.5; }
-.atlas-st-rules { max-width: 900px; }
+.atlas-st-rules { max-width: 900px; margin: 0 auto; text-align: center; text-wrap: balance; }
 .atlas-st-quiet { padding: 14px 16px; font-size: 13px; color: #7d828a; }
 
 /* the big header: the brand's lockup scaled up (wordmark first, the logo twice its height,
@@ -2287,6 +2287,7 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-st-mode[data-mode="arena"]  { --mode-text: #63a1bf; }
 .atlas-st-mode.atlas-st-down { border-color: rgba(224, 82, 82, 0.5); }
 .atlas-st-mode.atlas-st-degraded { border-color: rgba(245, 166, 35, 0.45); }
+.atlas-st-mode.atlas-st-disabled .atlas-st-mode-name { color: #8a8f98; }
 .atlas-st-mode-sub { margin-top: -6px; font-size: 12px; color: #7d828a; }
 .atlas-st-down-text { color: var(--st-down); }
 

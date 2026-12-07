@@ -78,6 +78,8 @@ window._SLOT_PLACEHOLDER_MAP = _SLOT_PLACEHOLDER_MAP;
 // ============================================================
 
 window._AG_OVERRIDES = {
+    "5cc83b50d7f00c000e257555@5cc7015ae4a949001152b4c6": { col: 6, vrow: -2 },
+    "5cc83b5dd7f00c000f5f5edb@5cc7015ae4a949001152b4c6": { col: 8, vrow: -2 },
     "6981d72ed009ad83920da445@6981d72ed009ad83920da43a": { col: 7, vrow: 1, flexible: true },
     "6981f97f1d2e2070560b727c@6981f97f1d2e2070560b7277": { col: 5, vrow: 2, flexible: true },
     "6a146c81f77fa1814701c173@6a146c81f77fa1814701c172": { col: 6, vrow: 2, flexible: true },
@@ -974,8 +976,6 @@ window._AG_OVERRIDES = {
     "5cc8398ad7f00c000d3a6b5c@5cc700ede4a949033c734315": { col: 6, vrow: -1, flexible: true },
     "5cc83ac0d7f00c000e257554@5cc70102e4a949035e43ba74": { col: 6, vrow: -1, flexible: true },
     "5cc83acbd7f00c000f5f5eda@5cc70102e4a949035e43ba74": { col: 8, vrow: -1, flexible: true },
-    "5cc83b50d7f00c000e257555@5cc7015ae4a949001152b4c6": { col: 6, vrow: -2, flexible: true },
-    "5cc83b5dd7f00c000f5f5edb@5cc7015ae4a949001152b4c6": { col: 8, vrow: -2, flexible: true },
     "5cebed52d7f00c065a5ab311@5cc82796e24e8d000f5859a8": { col: 5, vrow: 1 },
     "5cf7acfcd7f00c1084477cf5@5cf7acfcd7f00c1084477cf2": { col: 8, vrow: -1, flexible: true },
     "5cf7acfcd7f00c1084477cf6@5cf7acfcd7f00c1084477cf2": { col: 6, vrow: -1, flexible: true },
@@ -1178,6 +1178,9 @@ async function collectAllVisibleSlots(rootNode) {
 function computeGridPositions(slotEntries) {
     const virtualPos = [];       // index -> { col, vrow, extras }
     const occupied   = new Set(); // "col,vrow" strings for collision detection
+    // The gun itself fills its row across three columns: never put a slot on top of it, so a
+    // slot pushed down from above skips past the gun instead of landing inside it
+    for (let c = _AG_GUN_COL; c < _AG_GUN_COL + 3; c++) occupied.add(`${c},0`);
 
     function placeAt(col, vrow) {
         const key = `${col},${vrow}`;

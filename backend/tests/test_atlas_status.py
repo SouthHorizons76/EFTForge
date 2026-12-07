@@ -23,6 +23,9 @@ def status(tmp_path, monkeypatch):
     monkeypatch.setattr(atlas_status, "ATLAS_ANNOUNCEMENTS_FILE", str(tmp_path / "atlas_announcements.json"))
     monkeypatch.setattr(atlas_health, "_DB_PATH", str(tmp_path / "atlas_health.sqlite3"))
     monkeypatch.setattr(atlas_health, "_schema_ready", False)
+    # every mode open, so the general rules are tested on each; the closed ones have their own tests
+    monkeypatch.setattr(atlas_health, "CLOSED_MODES", frozenset())
+    monkeypatch.setattr(atlas_health, "MODES", atlas_health.ALL_MODES)
     monkeypatch.setattr(atlas_lookup, "ATLAS_LOOKUP_URL", "http://127.0.0.1:8765")
     monkeypatch.setattr(player_index, "_DB_PATH", str(tmp_path / "player_index.sqlite3"))
     monkeypatch.setattr(player_index, "_schema_ready", False)
@@ -294,3 +297,22 @@ def test_details_include_matching_freshness_and_trackers(status, tmp_path, monke
     res = Response()
     status.atlas_status_details(res)
     assert res.headers["Cache-Control"] == "public, max-age=30"
+
+
+def test_a_closed_mode_is_left_out_and_its_outage_ended(status, monkeypatch):
+    from services import atlas_health
+
+    atlas_health.mark_down("season")
+    monkeypatch.setattr(atlas_health, "CLOSED_MODES", frozenset({"season"}))
+    monkeypatch.setattr(atlas_health, "MODES", ("pve", "pvp", "arena"))
+    monkeypatch.setattr(atlas_health, "_schema_ready", False)  # the next connection ends its outage
+    status.mode_answered("season", 503, "session")
+    body = _get(status)[1]
+    assert "season" not in body["modes"] and body["outages"] == [] and body["overall"] == "operational"
+    details = status.details_payload()
+    assert [m["mode"] for m in details["modes"]] == ["pve", "pvp", "arena"]
+    assert details["closed"] == ["season"]
+    assert details["incidents"] == []
+    con = atlas_health._connect()
+    assert con.execute("SELECT COUNT(*) FROM incidents WHERE ended IS NULL").fetchone()[0] == 0
+    con.close()

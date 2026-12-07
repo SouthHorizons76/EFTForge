@@ -31,13 +31,13 @@ window.EFTForge.atlasMode = (function () {
 
     const STRINGS = {
         en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena',
-              label: 'Game mode', soon: 'Coming soon',
+              label: 'Game mode', soon: 'Coming soon', closed: 'This season has ended',
               changes: 'Changes', servers: 'Servers', players: 'Players', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
               allModes: 'The status page covers every game mode',
               docsModes: 'This guide covers every game mode' },
         zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
-              label: '游戏模式', soon: '即将推出',
+              label: '游戏模式', soon: '即将推出', closed: '本赛季已结束',
               changes: '变动', servers: '服务器', players: '玩家', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
               allModes: '状态页面涵盖所有游戏模式',
@@ -65,8 +65,8 @@ window.EFTForge.atlasMode = (function () {
     const LED_STATES = ['operational', 'degraded', 'down'];
     const LED_GIVE_UP = 3;   // polls in a row that failed before the light says it doesn't know
 
-    /** @type {{ page: string, current: string | null, links: Record<string, string>, available: string[], onSelect: ((mode: string) => void) | null, locked: string }} */
-    let _opts = { page: '', current: null, links: {}, available: [], onSelect: null, locked: '' };
+    /** @type {{ page: string, current: string | null, links: Record<string, string>, available: string[], closed: string[], onSelect: ((mode: string) => void) | null, locked: string }} */
+    let _opts = { page: '', current: null, links: {}, available: [], closed: [], onSelect: null, locked: '' };
 
     function readStorage(key) {
         try { return localStorage.getItem(key); } catch { return null; }
@@ -312,7 +312,7 @@ window.EFTForge.atlasMode = (function () {
                 btn.tabIndex = usable ? 0 : -1;
                 if (usable) btn.removeAttribute('aria-disabled'); else btn.setAttribute('aria-disabled', 'true');
                 // why a mode can't be picked here, on hover
-                btn.title = _opts.locked ? s[_opts.locked] : !usable ? s.soon : '';
+                btn.title = _opts.locked ? s[_opts.locked] : !usable ? (_opts.closed.includes(mode) ? s.closed : s.soon) : '';
             });
         }
         document.querySelectorAll('[data-atlas-page]').forEach(node => {
@@ -345,10 +345,11 @@ window.EFTForge.atlasMode = (function () {
     /**
      * Sets the header up for this page.
      * @param {{ page?: string, current?: string | null, links?: Record<string, string>,
-     *           available?: string[], onSelect?: (mode: string) => void, locked?: string }} [options]
+     *           available?: string[], closed?: string[], onSelect?: (mode: string) => void, locked?: string }} [options]
      *   page: 'changes', 'servers' or 'players' lights that button up;
      *   current: the mode this page shows (a change tracker knows it from its path);
      *   left out, the remembered one if the page has it, else none;
+     *   closed: modes greyed out because their servers have closed (a season that ended), said on hover;
      *   locked: a page with nothing per mode greys every mode out, with this string's text as the reason.
      * @returns {string | null} the mode the switch starts on
      */
@@ -360,7 +361,7 @@ window.EFTForge.atlasMode = (function () {
             const mode = stored();
             current = links[mode] || available.includes(mode) ? mode : null;
         }
-        _opts = { page: options.page || '', current, links, available, onSelect: options.onSelect || null, locked: options.locked || '' };
+        _opts = { page: options.page || '', current, links, available, closed: options.closed || [], onSelect: options.onSelect || null, locked: options.locked || '' };
         // a page that shows one mode makes it the remembered one, so the next page opens on it
         if (current) writeStorage(MODE_STORAGE, current);
 

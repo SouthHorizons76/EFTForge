@@ -18,6 +18,9 @@ def lookup(monkeypatch, tmp_path):
     monkeypatch.setattr(atlas_lookup, "ATLAS_LOOKUP_URL", "http://127.0.0.1:8765")
     monkeypatch.setattr(atlas_health, "_DB_PATH", str(tmp_path / "atlas_health.sqlite3"))
     monkeypatch.setattr(atlas_health, "_schema_ready", False)
+    # every mode open, so the general rules are tested on each; the closed ones have their own tests
+    monkeypatch.setattr(atlas_health, "CLOSED_MODES", frozenset())
+    monkeypatch.setattr(atlas_health, "MODES", atlas_health.ALL_MODES)
     # an empty player index of its own, so a local dev copy never answers a test's search
     monkeypatch.setattr(player_index, "_DB_PATH", str(tmp_path / "player_index.sqlite3"))
     monkeypatch.setattr(player_index, "_schema_ready", False)
@@ -153,7 +156,7 @@ def test_search_is_forwarded(lookup, monkeypatch):
     found = {"nickname": "target_x", "players": [{"accountId": "1000001", "nickname": "Target_X"}]}
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: sent.append((path, params)) or (200, found))
     assert lookup.atlas_lookup_search(_req(), Response(), " target_x ") == {**found, "source": "live"}
-    assert sent == [("/search", {"nickname": "target_x", "mode": "season"})]
+    assert sent == [("/search", {"nickname": "target_x", "mode": "pvp"})]
 
 
 def test_bad_input_never_reaches_upstream(lookup, monkeypatch):
@@ -221,7 +224,7 @@ def test_a_repeat_comes_from_cache_and_costs_nothing(lookup, monkeypatch):
     assert sent == ["/search"]
     # marked as cached for the page, without marking the kept answer itself
     assert "cached" not in first and again == {**first, "cached": True}
-    assert "cached" not in lookup_guard.cached(("search", "season", "target_x"))
+    assert "cached" not in lookup_guard.cached(("search", "pvp", "target_x"))
 
 
 def test_busy_when_every_slot_is_taken(lookup, monkeypatch):
@@ -388,7 +391,7 @@ def test_the_mode_goes_upstream_and_unknown_modes_are_refused(lookup, monkeypatc
     )
     lookup.atlas_lookup_search(_req(), Response(), "Target_X")
     lookup.atlas_lookup_search(_req(), Response(), "Target_X", "arena")
-    assert [params["mode"] for _, params in sent] == ["season", "arena"]
+    assert [params["mode"] for _, params in sent] == ["pvp", "arena"]
     for bad in ("", "eft", "PVP", "season&x=1"):
         with pytest.raises(HTTPException) as e:
             lookup.atlas_lookup_search(_req(), Response(), "Target_X", bad)
@@ -966,8 +969,8 @@ def test_a_key_takes_an_answer_up_to_five_minutes_old(lookup, monkeypatch, atlas
     lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
     # three minutes on: too old for a page visitor, still fine for a key
     with lookup_guard._cache_lock:
-        at, body, size = lookup_guard._cache[("search", "season", "target_x")]
-        lookup_guard._cache[("search", "season", "target_x")] = (at - 180, body, size)
+        at, body, size = lookup_guard._cache[("search", "pvp", "target_x")]
+        lookup_guard._cache[("search", "pvp", "target_x")] = (at - 180, body, size)
     assert lookup.atlas_lookup_search(_keyed(key), Response(), "Target_X", live=True)["cached"] is True
     assert sent == ["/search"]
     lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
@@ -1006,7 +1009,7 @@ def test_lookups_for_the_same_player_at_once_share_one_request(lookup, monkeypat
 def test_a_waiter_tries_itself_when_the_first_was_turned_away_for_its_own_limit(lookup, monkeypatch):
     from services import lookup_guard
 
-    pending_key = ("search", "season", "target_x")
+    pending_key = ("search", "pvp", "target_x")
     leading, pending = lookup_guard.begin(pending_key)
     assert leading
     lookup_guard.finish(pending_key, pending, error=HTTPException(status_code=429, detail={"error": "rate"}))
@@ -1027,7 +1030,7 @@ def test_a_limited_mode_hands_out_the_last_answer_marked_stale(lookup, monkeypat
     found = {"players": [{"accountId": "1", "nickname": "Target_X"}]}
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: (200, found))
     lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
-    _age(("search", "season", "target_x"), 2 * 3600)  # far too old for anyone normally
+    _age(("search", "pvp", "target_x"), 2 * 3600)  # far too old for anyone normally
     for status, code in ((502, "backend"), (429, "rate")):  # the game refusing, the provider's budget full
         monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params, s=status, c=code: (s, {"error": c}))
         out = lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
@@ -1040,7 +1043,7 @@ def test_no_stale_answer_for_the_askers_own_limit_or_without_one(lookup, monkeyp
     found = {"players": []}
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: (200, found))
     lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
-    _age(("search", "season", "target_x"), 120)
+    _age(("search", "pvp", "target_x"), 120)
     monkeypatch.setattr(lookup_guard, "IP_WINDOWS", ((60, 0),))
     with pytest.raises(HTTPException) as e:
         lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
@@ -1057,9 +1060,9 @@ def test_a_key_takes_an_answer_up_to_ten_minutes_old(lookup, monkeypatch, atlas_
     sent = []
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: sent.append(path) or (200, {"players": []}))
     lookup.atlas_lookup_search(_req(), Response(), "Target_X", live=True)
-    _age(("search", "season", "target_x"), 9 * 60)
+    _age(("search", "pvp", "target_x"), 9 * 60)
     assert lookup.atlas_lookup_search(_keyed(key), Response(), "Target_X", live=True)["cached"] is True
-    _age(("search", "season", "target_x"), 2 * 60)  # now eleven minutes old
+    _age(("search", "pvp", "target_x"), 2 * 60)  # now eleven minutes old
     lookup.atlas_lookup_search(_keyed(key), Response(), "Target_X", live=True)
     assert sent == ["/search", "/search"]
 
@@ -1101,10 +1104,10 @@ def test_past_its_share_a_key_gets_the_last_answer_we_had(lookup, monkeypatch, a
     key, _ = atlas_key
     found = {"players": [{"accountId": "1", "nickname": "Popular"}]}
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: (200, found))
-    lookup.atlas_lookup_search(_req(), Response(), "Popular", "season", live=True)
-    _age(("search", "season", "popular"), 30 * 60)
+    lookup.atlas_lookup_search(_req(), Response(), "Popular", "pvp", live=True)
+    _age(("search", "pvp", "popular"), 30 * 60)
     monkeypatch.setattr(lookup_guard, "KEY_SHARE", 0)
-    out = lookup.atlas_lookup_search(_keyed(key), Response(), "Popular", "season", live=True)
+    out = lookup.atlas_lookup_search(_keyed(key), Response(), "Popular", "pvp", live=True)
     assert out["stale"] is True and out["players"] == found["players"]
 
 
@@ -1115,3 +1118,20 @@ def test_pve_gives_keys_a_bigger_share(lookup, monkeypatch, atlas_key):
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: (200, {"players": []}))
     for n in range(lookup_guard.KEY_SHARE + 3):
         lookup.atlas_lookup_search(_keyed(key), Response(), f"Name_{n}", "pve", live=True)
+
+
+def test_a_closed_mode_answers_closed_without_asking_the_provider(lookup, monkeypatch):
+    from services import atlas_health
+
+    monkeypatch.setattr(atlas_health, "CLOSED_MODES", frozenset({"season"}))
+    monkeypatch.setattr(atlas_health, "MODES", ("pve", "pvp", "arena"))
+    monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: pytest.fail("sent"))
+    calls = (
+        lambda: lookup.atlas_lookup_search(_req(), Response(), "Target_X", "season"),
+        lambda: lookup.atlas_lookup(_req(), Response(), account_id="123", db=None, mode="season"),
+        lambda: lookup.atlas_lookup_banned(_req(), Response(), account_id="123", mode="season"),
+    )
+    for call in calls:
+        with pytest.raises(HTTPException) as e:
+            call()
+        assert e.value.status_code == 410 and e.value.detail == {"error": "closed"}

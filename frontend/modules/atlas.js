@@ -98,7 +98,7 @@ window.EFTForge.atlas = (function () {
             tourWelcomeBody: "Atlas records every change to the game data, including the <strong>hidden changes</strong> that patch notes never mention. Here's a quick look around!",
             tourSetsTitle:   'Change Sets',
             tourSetsBody:    'Every batch of changes Atlas detects lands here, newest first, with its time, game version and size. Click one to open it.',
-            tourSetsNote:    h => `New sets open to everyone ${h} hours after they are detected. The bell turns the unread count on EFTForge's Atlas button on or off.`,
+            tourSetsNote:    h => `New sets open to everyone ${h ? `${h} hours after` : 'as soon as'} they are detected. The bell turns the unread count on EFTForge's Atlas button on or off.`,
             tourGamesTitle:  'Game Modes and Servers',
             tourGamesBody:   "Pick a game mode up top to see its changes: <strong>PvE</strong>, <strong>PvP</strong>, <strong>PvP S</strong> (PvP Season) or <strong>Arena</strong>. BSG took average matchmaking times out of the game launcher, so Atlas brought them back! You'll find them for every datacenter under <strong>Servers</strong>.",
             tourPlayersTitle: 'Player Lookup',
@@ -128,7 +128,9 @@ window.EFTForge.atlas = (function () {
             guideRawTitle:   'Raw diff and export',
             guideRawBody:    'The <strong>Raw diff</strong> view shows the whole set in the classic old and new layout. <strong>Export</strong> saves the set as a text file. If the code feels like a lot, upload that file to an AI assistant and ask it to sum up the changes in plain language.',
             guideAccessTitle: 'When sets go public',
-            guideAccessBody: h => `A new set opens to everyone ${h} hours after it is detected; until then it shows only its size and a countdown.`,
+            guideAccessBody: h => h
+                ? `A new set opens to everyone ${h} hours after it is detected; until then it shows only its size and a countdown.`
+                : 'A new set opens to everyone as soon as it is detected.',
             guidePlayersTitle: 'Look up a player',
             guidePlayersBody: "The <strong>Players</strong> button up top opens the player lookup. Search by nickname or account ID to see a player's profile in the game mode picked up top: level, loadout, statistics, skills and achievements. Click a weapon to see its attachments, and use <strong>Save image</strong> to keep the profile as a picture.",
             tzLabel:         'Time zone',
@@ -240,7 +242,7 @@ window.EFTForge.atlas = (function () {
             tourWelcomeBody: 'Atlas 记录游戏数据的每一处变动，包括更新公告从未提及的<strong>隐藏改动</strong>。带大家简单看看她能干什么！',
             tourSetsTitle:   '变动记录',
             tourSetsBody:    'Atlas 检测到的每一批变动都会出现在这里，最新的在最上面，并标明检测时间、游戏版本和变动数量。点击即可打开。',
-            tourSetsNote:    h => `新的变动记录会在检测到 ${h} 小时后向所有人公开。铃铛按钮可开关 EFTForge 页头 Atlas 按钮上的未读数量。`,
+            tourSetsNote:    h => `新的变动记录会在检测到${h ? ` ${h} 小时后` : '后立即'}向所有人公开。铃铛按钮可开关 EFTForge 页头 Atlas 按钮上的未读数量。`,
             tourGamesTitle:  '游戏模式与服务器',
             tourGamesBody:   '在顶部选择游戏模式，查看该模式的变动：<strong>PvE</strong>、<strong>PvP</strong>、<strong>PvP S</strong>（PvP 赛季）或<strong>竞技场</strong>。BSG 从游戏启动器中移除了平均匹配时间，所以 Atlas 把它们找了回来！你可以在<strong>服务器</strong>页面查看每个数据中心的平均匹配时间。',
             tourPlayersTitle: '玩家查询',
@@ -270,7 +272,9 @@ window.EFTForge.atlas = (function () {
             guideRawTitle:   '原始差异与导出',
             guideRawBody:    '<strong>原始差异</strong>视图以传统的新旧值格式显示整条变动记录。<strong>导出</strong>可将其保存为文本文件。如果觉得这些代码太难懂，可以把文件上传给 AI 助手，让它用通俗易懂的话帮你总结这次的变动。',
             guideAccessTitle: '何时公开',
-            guideAccessBody: h => `新的变动记录会在检测到 ${h} 小时后向所有人公开；在此之前只显示其大小和倒计时。`,
+            guideAccessBody: h => h
+                ? `新的变动记录会在检测到 ${h} 小时后向所有人公开；在此之前只显示其大小和倒计时。`
+                : '新的变动记录在检测到后立即向所有人公开。',
             guidePlayersTitle: '查询玩家',
             guidePlayersBody: '页头的<strong>玩家</strong>按钮可打开玩家查询。按昵称或账号 ID 搜索，即可查看玩家在上方所选游戏模式中的资料：等级、装备、统计数据、技能和成就。点击武器可查看其配件，<strong>保存图片</strong>可将资料保存为图片。',
             tzLabel:         '时区',
@@ -1908,7 +1912,8 @@ window.EFTForge.atlas = (function () {
     let _guide = null;
 
     function delayHours() {
-        return (_index && _index.delay_hours) || 12;
+        // 0 is a real delay (sets public at once), so only a missing index falls back
+        return _index && typeof _index.delay_hours === 'number' ? _index.delay_hours : 12;
     }
 
     // What a spotlight step points at.

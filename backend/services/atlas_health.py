@@ -27,7 +27,14 @@ from config import RUNTIME_DIR
 _logger = logging.getLogger(__name__)
 
 _DB_PATH = os.path.join(RUNTIME_DIR, "atlas_health.sqlite3")
-MODES = ("pve", "pvp", "season", "arena")
+ALL_MODES = ("pve", "pvp", "season", "arena")
+# Modes whose game servers have closed for good (a season that ended). Lookups for them answer
+# "closed" without asking the provider (routers/atlas_lookup), nothing is recorded for them, and
+# the status strip, light and page leave them out; an outage still open for one is ended. Take a
+# mode out of here when its servers open again (the next season).
+CLOSED_MODES = frozenset({"season"})
+# The modes looked up, tracked and shown
+MODES = tuple(m for m in ALL_MODES if m not in CLOSED_MODES)
 
 PROVIDER_KEEP_SECONDS = 26 * 3600
 HOURLY_KEEP_SECONDS = 31 * 86400
@@ -100,6 +107,9 @@ def _connect() -> sqlite3.Connection:
             )
             con.execute("CREATE INDEX IF NOT EXISTS incidents_mode ON incidents (mode, ended)")
             con.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('started', ?)", (str(time.time()),))
+            # a closed mode's outage is over: its servers are gone on purpose, not down
+            for mode in CLOSED_MODES:
+                con.execute(*_close_incident(mode, time.time()))
             _schema_ready = True
     return con
 

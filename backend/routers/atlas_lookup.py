@@ -25,8 +25,10 @@ the spec (what the character wears and carries) is kept on disk by its hash, so 
 names exactly one picture; each is drawn on first request (only those count against the IP's
 render allowance), then kept and cached like the drawings.
 
-Every lookup names a game mode (season, pvp, pve or arena; season by default), which the provider
+Every lookup names a game mode (season, pvp, pve or arena; pvp by default), which the provider
 answers from that mode's own account; Arena's profile has its own fields (arenaStats, battlePasses).
+A mode whose servers have closed (atlas_health.CLOSED_MODES, PvP Season between seasons) answers
+410 "closed" at once, without asking the provider or counting against anyone's allowance.
 
 /atlas/api/lookup/banned guesses whether an account is banned (ban_guess), so other sites
 don't each redo the guess with their own mistakes.
@@ -114,6 +116,7 @@ PUBLIC_ERRORS = {
     "unsearchable_name",
     "rate",
     "busy",
+    "closed",
 }
 
 
@@ -540,12 +543,14 @@ def _serve(request: Request, key: tuple, work):
 def _mode(mode: str) -> str:
     if mode not in LOOKUP_MODES:
         raise HTTPException(status_code=422, detail=f"mode must be one of {', '.join(LOOKUP_MODES)}")
+    if mode in atlas_health.CLOSED_MODES:
+        raise HTTPException(status_code=410, detail={"error": "closed"})
     return mode
 
 
 @router.get("/atlas/api/lookup/search")
 def atlas_lookup_search(
-    request: Request, response: Response, nickname: str = Query(...), mode: str = "season", live: bool = False
+    request: Request, response: Response, nickname: str = Query(...), mode: str = "pvp", live: bool = False
 ):
     """Players by nickname. A name tarkov.dev's player index knows (services/player_index) is
     answered from it, without asking the game and without counting against the allowance;
@@ -630,7 +635,7 @@ def ban_guess(account_id: str, mode: str) -> dict:
 
 @router.get("/atlas/api/lookup/banned")
 def atlas_lookup_banned(
-    request: Request, response: Response, account_id: str = Query(..., alias="accountId"), mode: str = "season"
+    request: Request, response: Response, account_id: str = Query(..., alias="accountId"), mode: str = "pvp"
 ):
     """The ban guess for other sites and the players page alike, so everyone gets the same
     answer with the same rules. Counts as one lookup against the asker's allowance."""
@@ -648,7 +653,7 @@ def atlas_lookup(
     response: Response,
     account_id: str = Query(..., alias="accountId"),
     db: Session = Depends(get_db),
-    mode: str = "season",
+    mode: str = "pvp",
     art: bool = True,
 ):
     """A player's profile. art=0 leaves out every Kitbash! drawing (gear renders, the character in
@@ -754,7 +759,7 @@ def atlas_lookup_art(name: str):
 def atlas_lookup_render_account(
     request: Request,
     account_id: str = Query(..., alias="accountId"),
-    mode: str = "season",
+    mode: str = "pvp",
     hand: str | None = None,
     pose: str = "default",
     db: Session = Depends(get_db),
