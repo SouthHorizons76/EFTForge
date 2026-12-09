@@ -93,7 +93,9 @@ interface FloatOptions { side?: FloatSide; align?: "start" | "center" | "end"; g
 interface SecondaryEvent { target: Element; origin: Element; x: number; y: number; source: "mouse" | "keyboard" | "touch"; }
 interface EFTForgeInteract {
     LONG_PRESS_MS: number;
+    DRAG_HOLD_MS: number;
     onSecondary(root: Element, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, removes?: ((target: Element, origin: Element) => HTMLElement | null) | null }): () => void;
+    pressDrag(e: PointerEvent, options?: { onMove?: ((e: PointerEvent) => void) | null, onEnd?: ((e: PointerEvent) => void) | null, onCancel?: (() => void) | null, hold?: number | null, tolerance?: number }): () => void;
     placeFloating(anchor: FloatAnchor, size: { width: number, height: number }, viewport: { width: number, height: number }, options?: FloatOptions): { left: number, top: number, side: FloatSide };
     place(el: HTMLElement, anchor: Element | FloatAnchor, options?: FloatOptions): { left: number, top: number, side: FloatSide };
     floatingMode(): "sheet" | "popover";

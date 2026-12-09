@@ -472,6 +472,24 @@ window.EFTForge.arenaShop = (function () {
         _renderRight();
     }
 
+    // Where the alternatives stack under the shop (a narrow panel), a picked card's would be
+    // out of sight, so scroll down to them. Only the scroller they're in moves.
+    function _revealAlt() {
+        const alt = /** @type {HTMLElement | null} */ (_right && _right.querySelector('.arena-shop-alt'));
+        const grid = /** @type {HTMLElement | null} */ (_right && _right.querySelector('.arena-shop-grid'));
+        if (!alt || !grid || alt.getBoundingClientRect().top < grid.getBoundingClientRect().bottom) return;
+        let scroller = alt.parentElement;
+        while (scroller && scroller !== document.body) {
+            const overflow = getComputedStyle(scroller).overflowY;
+            if ((overflow === 'auto' || overflow === 'scroll') && scroller.scrollHeight > scroller.clientHeight) break;
+            scroller = scroller.parentElement;
+        }
+        if (!scroller || scroller === document.body) return;
+        // Clear of the side page's sticky back bar
+        const top = scroller.scrollTop + alt.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 52;
+        scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+
     function _redraw() {
         if (_left && _left.isConnected) _renderLeft();
         if (_right && _right.isConnected) _renderRight();
@@ -768,6 +786,7 @@ window.EFTForge.arenaShop = (function () {
                 const index = Number(card.dataset.index);
                 _active = _active && _active.type === type && _active.index === index ? null : { type: type, index: index };
                 _redraw();
+                if (_active) _revealAlt();
             });
             // A card dragged onto another of its category trades places with it, as in the game
             if (!card.classList.contains('is-empty')) card.addEventListener('pointerdown', function (e) { _hoverHide(); _pressCard(e, card); });
@@ -853,12 +872,13 @@ window.EFTForge.arenaShop = (function () {
     // {id, from, x0, y0, started, ghost, over, card}: `card` is the shop card being moved, null
     // for an item from the list
     let _drag = null;
+    let _release = null;   // stops following the press (interact.js pressDrag)
 
     function _press(e, row) {
         if (e.button !== 0 || !_active) return;
         _drag = { id: row.dataset.id, from: Object.assign({}, _active), x0: e.clientX, y0: e.clientY, started: false, ghost: null, over: null, card: null,
             picture: (/** @type {HTMLImageElement | null} */ (row.querySelector('.arena-shop-alt-img')) || { src: '' }).src };
-        _listen();
+        _listen(e);
     }
 
     function _pressCard(e, card) {
@@ -867,12 +887,21 @@ window.EFTForge.arenaShop = (function () {
         const id = _lineup(from.type, _store.side)[from.index];
         if (!id) return;
         _drag = { id: id, from: from, x0: e.clientX, y0: e.clientY, started: false, ghost: null, over: null, card: card, picture: '' };
-        _listen();
+        _listen(e);
     }
 
-    function _listen() {
-        window.addEventListener('pointermove', _dragMove);
-        window.addEventListener('pointerup', _dragEnd);
+    // A swipe across the shop stays a scroll, and a press the browser takes over drops nothing;
+    // see interact.js pressDrag
+    function _listen(e) {
+        if (_release) _release();
+        _release = EFTForge.interact.pressDrag(e, {
+            onMove: _dragMove,
+            onEnd: _dragEnd,
+            onCancel: function () {
+                if (_drag) _drag.over = null;
+                _dragEnd();
+            },
+        });
     }
 
     // The ghost: a moved card is the card itself at its size, a list item its picture
@@ -974,8 +1003,8 @@ window.EFTForge.arenaShop = (function () {
     }
 
     function _dragEnd() {
-        window.removeEventListener('pointermove', _dragMove);
-        window.removeEventListener('pointerup', _dragEnd);
+        if (_release) _release();
+        _release = null;
         const drag = _drag;
         _drag = null;
         if (!drag || !drag.started) return;

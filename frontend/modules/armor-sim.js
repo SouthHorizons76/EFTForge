@@ -318,8 +318,8 @@ window.EFTForge.armorSim = (function () {
             <div class="stats-section bw-loadout-section">
                 <div class="section-title">${_esc(_t('armorSim.section.loadout'))}
                     <span class="tree-press-hint">${_esc(_t('armorSim.longPressHint'))}</span></div>
+                <button type="button" class="modal-btn full-width bw-mobile-only bw-show-btn" id="as-show-results"${_lastResult ? '' : ' hidden'}>${_esc(_t('armorSim.showResults'))}</button>
                 ${_loadoutHtml()}
-                <button type="button" class="modal-btn full-width bw-mobile-only" id="as-show-results"${_lastResult ? '' : ' hidden'}>${_esc(_t('armorSim.showResults'))}</button>
             </div>`;
 
         ['as-enemy', 'as-area', 'as-exit'].forEach(function (id) {
@@ -422,7 +422,7 @@ window.EFTForge.armorSim = (function () {
             EFTForge.workbench.refreshPicker();
         });
         // Phones keep the results in the drawer, which nothing else here opens
-        _el('as-show-results').addEventListener('click', function () { EFTForge.shell.openSide(); });
+        _el('as-show-results').addEventListener('click', function () { EFTForge.workbench.showResults(); });
         _wireSlots(left);
         _updateHints();
     }

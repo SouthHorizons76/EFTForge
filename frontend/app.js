@@ -13,6 +13,16 @@ let _headerAnimating    = false;
 // instead of snapping straight to fully visible.
 const HEADER_FADE_DISTANCE = 40;
 let _headerMaxScroll = 0;
+// The header menu (see HEADER MENU below): [selector, the drawer section it goes in], and each
+// moved element's marker comment in the bar
+const HEADER_MENU_PARTS = [
+    ["#game-mode-switch", ".header-drawer-mode"],
+    ["#lang-switcher", ".header-drawer-settings"],
+    ["#ui-size-switcher", ".header-drawer-settings"],
+    [".header-nav", ".header-drawer-nav"],
+    ["#tarkov-clock", ".header-drawer-clock"],
+];
+const _headerMenuSpots = new Map();
 
 // Strip the cache-busting _v param added by the update checker so it doesn't
 // linger in the address bar after a forced reload.
@@ -58,14 +68,13 @@ initBetaHeader();
 // always know which build they are on and never mistake it for the live site
 async function initBetaHeader() {
     if (!EFTForge.config.IS_BETA) return;
-    const tagline = document.querySelector(".header-tagline");
-    if (tagline) tagline.textContent = "BETA BETA BETA";
+    // The menu's drawer carries the wordmark and tagline too
+    document.querySelectorAll(".header-tagline, .header-drawer-tagline").forEach(el => { el.textContent = "BETA BETA BETA"; });
     try {
         const res = await fetch(`${EFTForge.config.API_BASE}/beta-info`);
         if (!res.ok) return;
         const { commit } = await res.json();
-        const title = document.querySelector(".header-title-group h2");
-        if (commit && title) title.textContent = commit;
+        if (commit) document.querySelectorAll(".header-title-group h2, .header-drawer-wordmark").forEach(el => { el.textContent = commit; });
     } catch { /* the wordmark stays when the beta can't say */ }
 }
 
@@ -261,7 +270,9 @@ function _headerSelect(custom) {
     trigger.addEventListener("click", () => {
         requestAnimationFrame(() => {
             if (!custom.classList.contains("open")) return;
-            if (EFTForge.shell.viewport().width <= 767 || document.querySelector("header").classList.contains("header-scrolls")) {
+            // In the menu's drawer too, whose scrolling body would clip a list hung below it
+            if (EFTForge.shell.viewport().width <= 767 || document.querySelector("header").classList.contains("header-scrolls") ||
+                custom.closest("#header-drawer")) {
                 const rect = trigger.getBoundingClientRect();
                 list.style.position = "fixed";
                 list.style.top      = (rect.bottom + 4) + "px";
@@ -295,12 +306,97 @@ function fillUiSizeOptions() {
 =========================== */
 
 // What fades out and back in while the header expands or collapses: everything on its right
+// that's in the bar (in the menu's drawer they stay put)
 function _headerFadeEls() {
     return /** @type {HTMLElement[]} */ ([
         document.querySelector(".header-nav"),
         document.getElementById("lang-switcher"),
         document.getElementById("ui-size-switcher"),
-    ].filter(Boolean));
+        document.getElementById("header-menu-btn"),
+    ].filter(el => el && el.closest("header")));
+}
+
+/* ===========================
+   HEADER MENU
+   A bar too narrow for everything in it keeps the logo and the game mode switch, and a
+   hamburger button opens a drawer with the rest: the pickers, the nav buttons and the clock.
+   They're the bar's own elements moved into the drawer, so their handlers, badges and
+   translations carry on as they are, and they move back once the bar has room again.
+=========================== */
+
+
+function _headerMenuMoveOut() {
+    const drawer = document.getElementById("header-drawer");
+    if (!drawer) return;
+    for (const [selector, section] of HEADER_MENU_PARTS) {
+        const el = document.querySelector(selector);
+        const box = drawer.querySelector(section);
+        if (!el || !box || box.contains(el)) continue;
+        let spot = _headerMenuSpots.get(el);
+        if (!spot) {
+            spot = document.createComment(" header menu: " + selector + " ");
+            _headerMenuSpots.set(el, spot);
+        }
+        el.before(spot);
+        box.appendChild(el);
+    }
+    document.querySelector("header")?.classList.add("header-menu");
+}
+
+function _headerMenuMoveBack() {
+    for (const [el, spot] of _headerMenuSpots) {
+        if (spot.parentNode) {
+            spot.replaceWith(el);
+        }
+    }
+    document.querySelector("header")?.classList.remove("header-menu");
+}
+
+function _headerMenuOpen() {
+    return document.body.classList.contains("header-drawer-open");
+}
+
+function _setHeaderMenuOpen(open) {
+    document.body.classList.toggle("header-drawer-open", open);
+    document.getElementById("header-drawer")?.setAttribute("aria-hidden", String(!open));
+    document.getElementById("header-menu-btn")?.setAttribute("aria-expanded", String(open));
+}
+
+// Put everything back in the bar, see whether it fits, and move it out again if it doesn't.
+// It all happens before the browser paints, so the bar never flickers.
+function _syncHeaderMenu() {
+    const header = document.querySelector("header");
+    const scroll = header?.querySelector(".header-scroll");
+    const content = header?.querySelector(".header-content");
+    // The desktop app's titlebar fits its header itself (window-controls.js _fitHeader)
+    if (!header || !scroll || !content || header.classList.contains("has-window-controls")) return;
+    const wasMenu = header.classList.contains("header-menu");
+    if (wasMenu) _headerMenuMoveBack();
+    if (content.scrollWidth > scroll.clientWidth + 1) {
+        _headerMenuMoveOut();
+    } else if (wasMenu) {
+        _setHeaderMenuOpen(false);
+    }
+}
+
+function initHeaderMenu() {
+    const btn = document.getElementById("header-menu-btn");
+    const drawer = document.getElementById("header-drawer");
+    if (!btn || !drawer) return;
+    btn.addEventListener("click", () => _setHeaderMenuOpen(!_headerMenuOpen()));
+    document.getElementById("header-drawer-close")?.addEventListener("click", () => _setHeaderMenuOpen(false));
+    document.getElementById("header-drawer-backdrop")?.addEventListener("click", () => _setHeaderMenuOpen(false));
+    // A nav button opens its page or dialog and the game mode switch changes the whole page, so
+    // the menu gets out of the way; the pickers stay
+    drawer.addEventListener("click", e => {
+        if (/** @type {Element} */ (e.target).closest?.(".header-nav-btn, [data-game-mode]")) _setHeaderMenuOpen(false);
+    });
+    const version = document.getElementById("header-drawer-version");
+    if (version) version.textContent = `${EFTForge.config.APP_VERSION} - ${EFTForge.config.APP_BUILD_DATE.slice(0, 10)}`;
+    document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && _headerMenuOpen()) _setHeaderMenuOpen(false);
+    });
+    _syncHeaderMenu();
 }
 
 function _setHeaderExpanded(expanded) {
@@ -319,6 +415,8 @@ function _setHeaderExpanded(expanded) {
     // Step 2: after fade completes, snap state, then fade back in
     setTimeout(() => {
         header.classList.toggle("header-expanded", expanded);
+        // The expanded bar's labels may not fit where the collapsed one's icons did
+        _syncHeaderFit();
         requestAnimationFrame(() => requestAnimationFrame(() => {
             fading.forEach(el => { el.style.opacity = ""; });
             setTimeout(() => { _headerAnimating = false; }, 150);
@@ -336,6 +434,7 @@ function _syncHeaderExpand() {
     const isGunSelect = container.classList.contains("no-gun");
     // A narrow screen always stays collapsed
     document.querySelector("header").classList.toggle("header-expanded", isGunSelect && !EFTForge.shell.isNarrow());
+    _syncHeaderFit();
     const ws = document.getElementById("weapon-selector");
     _headerLastScroll = ws ? ws.scrollTop : 0;
 }
@@ -425,6 +524,12 @@ function _syncHeaderOverflow() {
     header.classList.toggle("header-scrolls", content.scrollWidth > scroll.clientWidth + 1);
 }
 
+// The menu first; whatever still doesn't fit (a very long translation) scrolls
+function _syncHeaderFit() {
+    _syncHeaderMenu();
+    _syncHeaderOverflow();
+}
+
 function initHeaderFades() {
     const scroll = document.querySelector(".header-scroll");
     if (!scroll) return;
@@ -436,7 +541,7 @@ function initHeaderFades() {
         if (overflowRAF) return;
         overflowRAF = requestAnimationFrame(() => {
             overflowRAF = null;
-            _syncHeaderOverflow();
+            _syncHeaderFit();
             _measureHeaderScroll();
             _updateHeaderFades();
         });
@@ -446,6 +551,7 @@ function initHeaderFades() {
         ro.observe(scroll);
         document.querySelectorAll(".header-content > *, .header-nav > *").forEach(el => ro.observe(el));
     }
+    initHeaderMenu();
     _syncHeaderOverflow();
     scroll.addEventListener("scroll", () => {
         // A scroll event at all proves there's overflow, so a cached extent of 0
@@ -484,9 +590,18 @@ function initPanelResizer() {
     const MIN_LEFT      = 660;
     const MIN_RIGHT     = 720;
 
+    // A touch screen gets no divider: its minimums (660 left, 720 right) don't fit a phone held
+    // sideways, so a touch snapped the panels past the screen. The stylesheet gives the left panel
+    // a share of the width there instead, and the saved width is left for the mouse.
+    const fixedWidth = () => EFTForge.shell.input().coarse;
+
     // The saved width, if the window has room for it. The narrow layout's stylesheet overrides
     // the width, and we come back here when the screen turns wide again.
     const applySavedWidth = () => {
+        if (fixedWidth()) {
+            leftPanel.style.width = "";
+            return;
+        }
         const savedRaw = parseInt(localStorage.getItem("eftforge_panel_width"));
         const maxInit  = container.offsetWidth - MIN_RIGHT - resizer.offsetWidth;
         const initWidth = (savedRaw >= MIN_LEFT && savedRaw <= maxInit) ? savedRaw : DEFAULT_WIDTH;
@@ -497,8 +612,8 @@ function initPanelResizer() {
         }
     };
     applySavedWidth();
-    EFTForge.shell.onChange(({ layoutChanged }) => {
-        if (layoutChanged && !EFTForge.shell.isNarrow() && !EFTForge.builder3d?.isActive()) applySavedWidth();
+    EFTForge.shell.onChange(({ layoutChanged, inputChanged }) => {
+        if ((layoutChanged || inputChanged) && !EFTForge.shell.isNarrow() && !EFTForge.builder3d?.isActive()) applySavedWidth();
     });
 
     let dragging = false;
@@ -506,7 +621,7 @@ function initPanelResizer() {
 
     // Pointer events with capture, so a finger on a tablet drags it as a mouse does
     resizer.addEventListener("pointerdown", e => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || fixedWidth()) return;
         dragging = true;
         startX   = e.clientX;
         startW   = leftPanel.offsetWidth;
@@ -537,7 +652,7 @@ function initPanelResizer() {
 
     let resizeAnimFrame = null;
     window.addEventListener("resize", () => {
-        if (EFTForge.shell.isNarrow()) return;
+        if (EFTForge.shell.isNarrow() || fixedWidth()) return;
         if (dragging) return;
         cancelAnimationFrame(resizeAnimFrame);
         resizeAnimFrame = requestAnimationFrame(() => {
@@ -850,6 +965,34 @@ function initShellLayout() {
         syncLayoutLabels();
         _syncHeaderExpand();
     });
+    _initIconFollow();
+    // The narrow layout clips the main container to the screen, but a script scrolling something
+    // into view can still scroll it, sliding the page off sideways into a blank screen
+    const container = document.getElementById("main-container");
+    container?.addEventListener("scroll", () => {
+        if (!EFTForge.shell.isNarrow()) return;
+        if (container.scrollLeft || container.scrollTop) container.scrollTo(0, 0);
+    });
+}
+
+// Whatever scrolls sideways tells the item tables inside it how far (--follow-x), so each row's
+// icon and short name stay in view at the left edge (see the CSS). One listener for the whole
+// page catches every scroller, the side panel, the workbench's table boxes and the ammo table
+// included, and the value lives on the scroller, so a table rebuilt mid scroll lines up at once.
+// A scroller nested in one that's also scrolled sideways follows only its own.
+function _initIconFollow() {
+    /** @type {WeakMap<Element, number>} */
+    const last = new WeakMap();
+    document.addEventListener("scroll", (e) => {
+        const el = e.target;
+        if (!(el instanceof HTMLElement)) return;
+        const x = Math.max(0, Math.round(el.scrollLeft));
+        if ((last.get(el) ?? 0) === x) return;
+        last.set(el, x);
+        if (x > 0) el.style.setProperty("--follow-x", x + "px");
+        else el.style.removeProperty("--follow-x");
+        el.classList.toggle("follow-scrolled-x", x > 0);
+    }, { capture: true, passive: true });
 }
 
 // The build controls take their short labels where there's no room for the long ones
@@ -1351,6 +1494,12 @@ function applyStaticTranslations() {
     syncLayoutLabels();
     fillUiSizeOptions();
     updateViewToggleLabels();
+    const menuLabel = t("header.menu");
+    document.getElementById("header-menu-btn")?.setAttribute("aria-label", menuLabel);
+    document.getElementById("header-drawer")?.setAttribute("aria-label", menuLabel);
+    document.getElementById("header-drawer-close")?.setAttribute("aria-label", t("header.menuClose"));
+    // Labels change width with the language
+    _syncHeaderFit();
 
     // Right panel placeholder text
     const placeholderMain = document.getElementById("placeholder-main");

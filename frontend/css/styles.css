@@ -961,6 +961,149 @@ header:is(:not(.header-expanded), .header-tight) .header-nav-btn-icon {
   opacity: 1;
 }
 
+/* =========================
+   HEADER MENU (app.js _syncHeaderMenu)
+   A bar too narrow for everything keeps the logo and game mode switch; the hamburger
+   opens a drawer, sliding in like the side page, with the pickers, nav and clock moved in.
+========================= */
+
+#header-menu-btn {
+  display: none;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  width: 44px;
+  margin-left: auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-left: 1px solid #2a2a2a;
+  border-right: 1px solid #2a2a2a;
+  color: #aaa;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, opacity 0.15s ease;
+}
+header.header-menu #header-menu-btn { display: flex; }
+@media (hover: hover) {
+  #header-menu-btn:hover { background: rgba(245, 197, 66, 0.08); color: #f5c542; }
+}
+#header-menu-btn:active,
+body.header-drawer-open #header-menu-btn { background: rgba(245, 197, 66, 0.15); color: #f5c542; }
+/* Anything in the menu with a badge shows as a dot on the button */
+body:has(#header-drawer .header-nav-btn[data-badge]:not([data-badge=""])) #header-menu-btn::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f5c542;
+  pointer-events: none;
+}
+
+#header-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.28s ease, visibility 0s linear 0.28s;
+}
+body.header-drawer-open #header-drawer-backdrop {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.28s ease, visibility 0s;
+}
+#header-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  width: min(300px, 85vw);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) 0;
+  background: #151515;
+  border-left: 1px solid #2a2a2a;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s;
+}
+body.header-drawer-open #header-drawer {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
+}
+/* In the menu's place the bar has room for the wordmark again, even where it's usually hidden */
+header.header-menu .header-title-group { display: flex; }
+
+.header-drawer-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 12px 16px;
+  border-bottom: 1px solid #2a2a2a;
+}
+/* The full lockup, as the About dialog has it: logo, wordmark, slogan */
+.header-drawer-brand { display: flex; align-items: center; gap: 10px; min-width: 0; user-select: none; }
+.header-drawer-logo { width: 44px; height: 44px; object-fit: contain; flex-shrink: 0; opacity: 0.9; pointer-events: none; }
+.header-drawer-brand-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.header-drawer-wordmark { color: #f5c542; font-size: 20px; font-weight: 700; letter-spacing: 2px; line-height: 1; }
+.header-drawer-tagline { color: #777; font-size: 11px; font-style: italic; letter-spacing: 0.5px; line-height: 1; white-space: nowrap; }
+/* The game mode switch across the top of the menu */
+#header-drawer .game-mode-switch { margin: 12px 16px 0; }
+#header-drawer .game-mode-switch .toggle-btn { flex: 1; padding: 8px 12px; font-size: 13px; }
+#header-drawer-close {
+  width: 44px;
+  height: 44px;
+  background: none;
+  border: none;
+  color: #aaa;
+  font-size: 16px;
+  cursor: pointer;
+}
+#header-drawer-close:active { color: #f5c542; }
+.header-drawer-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.header-drawer-settings { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #2a2a2a; }
+.header-drawer-settings:empty,
+.header-drawer-clock:empty { display: none; }
+#header-drawer #lang-switcher,
+#header-drawer #ui-size-switcher { margin-left: 0; opacity: 1 !important; }
+/* The two pickers share the row, each as wide as half of it */
+.header-drawer-settings { flex-wrap: nowrap; }
+#header-drawer #lang-switcher,
+#header-drawer #ui-size-switcher { flex: 1 1 0; min-width: 0; }
+#header-drawer #lang-switcher .custom-select-wrapper,
+#header-drawer #ui-size-switcher .custom-select-wrapper { flex: 1; min-width: 0; }
+#header-drawer #lang-switcher .custom-select-trigger,
+#header-drawer #ui-size-switcher .custom-select-trigger { width: 100%; box-sizing: border-box; padding-top: 8px; padding-bottom: 8px; }
+/* The nav as a list: icon and label on every row */
+#header-drawer .header-nav { flex-direction: column; align-self: auto; border: 0; opacity: 1 !important; }
+#header-drawer .header-nav-btn {
+  justify-content: flex-start;
+  gap: 14px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-right: 0;
+  border-bottom: 1px solid #222;
+  font-size: 13px;
+}
+#header-drawer .header-nav-btn-icon { position: static; inset: auto; flex: none; width: 20px; opacity: 1; }
+#header-drawer .header-nav-btn-label { max-width: none; opacity: 1; }
+#header-drawer .profile-nav-inner { flex-direction: row; gap: 14px; }
+#header-drawer .profile-nav-label { display: block; max-width: none; font-size: 13px; }
+#header-drawer .header-nav-btn[data-badge]:not([data-badge=""])::after { top: 50%; right: 16px; transform: translateY(-50%); }
+#header-drawer .custom-select-list { z-index: 1002; }
+.header-drawer-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-top: 1px solid #2a2a2a; }
+#header-drawer #tarkov-clock { display: flex !important; padding: 0; border-left: 0; }
+.header-drawer-version { color: #555; font-size: 12px; letter-spacing: 1px; user-select: none; }
+
 #tarkov-clock {
   display: flex;
   align-items: center;
@@ -4438,7 +4581,11 @@ html[data-layout="wide"] body #view-toggle #b3d-mode-toggle .toggle-btn {
 #slots[data-view="grid"] .attachment-grid-wrapper {
     display: flex;
     flex-direction: column;
-    align-items: center;
+    /* safe: a grid still wider than the panel once shrunk (attachment-grid.js _fitGridToPanel)
+       scrolls sideways here, where plain centering would push its left edge out of reach */
+    align-items: safe center;
+    /* The wrapper spans the panel, so the grid knows how much room it has */
+    align-self: stretch;
 }
 
 .attachment-grid {
@@ -8545,12 +8692,57 @@ html[data-layout="narrow"] body #ballistics-right .bw-chart-table .bw-sticky-lab
 .bw-chart-table .ammo-data-row:hover .bw-sticky-col { background: #252525; }
 .bw-sticky-label { position: sticky; left: 8px; }
 
+/* Any item table that scrolls sideways (the builder's attachment table, the workbench's picker,
+   layer, shot and compare tables, the ammo table, the optimizer's manifest) keeps each row's
+   icon, with its short name, at the left edge, so a row far to the right still says what it is.
+   app.js sets --follow-x on whatever scrolls sideways to its scrollLeft, and the icon moves back
+   by as much. A transform, not sticky, since a sticky icon can't leave its own name cell. Tables
+   that pin whole columns themselves (.bw-sticky-col) and combo rows' icon strips are left be.
+   The ammo table with every caliber merged puts a caliber column first, so its icon column is
+   named as well. */
+:is(td:first-child:not(.combo-name-cell), td.ammo-col-icon):not(.bw-sticky-col) :is(.attachment-icon-wrapper, .ammo-icon-wrapper) {
+  transform: translateX(var(--follow-x, 0px));
+}
+.follow-scrolled-x :is(td:first-child:not(.combo-name-cell), td.ammo-col-icon):not(.bw-sticky-col) :is(.attachment-icon-wrapper, .ammo-icon-wrapper) {
+  z-index: 1;
+  background: var(--follow-bg, #111);
+  box-shadow: 1px 0 0 #333;
+}
+#ammo-overlay { --follow-bg: #1a1a1a; }
+/* Tables in a sideways box of their own whose first column is plain text (the shot number, the
+   distance, the round) pin that column instead */
+.bw-table-scroll .bw-table :is(th, td):first-child,
+.bw-scope-readout .bw-table :is(th, td):first-child { position: sticky; left: 0; z-index: 1; }
+/* Only sideways: their box is what scrolls, so the narrow layout's top offset (under the side
+   page's back bar) would push the heading down into the rows */
+html body .bw-table-scroll .bw-table th:first-child,
+html body .bw-scope-readout .bw-table th:first-child { top: auto; }
+.follow-scrolled-x.bw-table-scroll .bw-table :is(th, td):first-child,
+.follow-scrolled-x.bw-scope-readout .bw-table :is(th, td):first-child {
+  background: var(--follow-bg, #111);
+  box-shadow: inset -1px 0 0 #333;
+}
+.bw-scope-readout { --follow-bg: #161616; }
+
 .bw-mobile-only { display: none; }
 html[data-layout="narrow"] body .bw-mobile-only { display: block; }
+/* Above the loadout's body, so it's in reach without scrolling past the slots */
+#as-show-results { margin-bottom: 10px; }
+/* See results and Show table lead to what the tool is for, so they wear the gold of the back
+   button and the optimizer's open button */
+.modal-btn.bw-show-btn {
+  background: #1e1800;
+  border-color: #f5c542;
+  color: #f5c542;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+@media (hover: hover) { .modal-btn.bw-show-btn:hover { background: #f5c542; color: #111; } }
+.modal-btn.bw-show-btn:active { background: #f5c542; color: #111; transform: scale(0.97); }
 html[data-layout="narrow"] body .bw-controls,
 html[data-layout="narrow"] body .bw-nav { margin-right: 0; }
 html[data-layout="narrow"] body .bw-picker .att-table-close-btn { display: block; }
-html[data-layout="narrow"] body .bw-table .slot-shortname { display: none; }
 html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 140px; }
 
 /* The stats panel's "vs armor" button, next to the ammo picker. It wears the
@@ -10420,6 +10612,22 @@ html[data-layout="narrow"] body .optimizer-explore-merged-body {
 /* Portrait: whole panel scrolls as one column; landscape: individual grid cells scroll */
 html[data-layout="narrow"] body .left-panel { width: 100% !important; overflow-y: auto; overflow-x: hidden; }
 html[data-layout="narrow"] body .panel-resizer { display: none !important; }
+/* No divider under a finger (app.js initPanelResizer): the left panel takes a share of the width,
+   and the divider's spot is only a grey line between the two, nothing to grab */
+html[data-input="touch"] body .panel-resizer {
+  flex-basis: 16px;
+  /* The mouse's divider stops short of the bottom; the line runs the whole height */
+  margin-bottom: 0;
+  align-self: stretch;
+  pointer-events: none;
+  cursor: default;
+  border: 0;
+  background: linear-gradient(#2a2a2a, #2a2a2a) center / 1px 100% no-repeat;
+}
+html[data-input="touch"] body .panel-resizer > *,
+html[data-input="touch"] body .panel-resizer::before,
+html[data-input="touch"] body .panel-resizer::after { display: none; }
+html[data-layout="wide"][data-input="touch"] body .left-panel { width: clamp(360px, 45%, 660px); }
 
 /* Profile exists to attribute published builds and comments, neither of which a narrow screen offers yet */
 html[data-layout="narrow"] body #profile-nav-btn { display: none; }
@@ -10542,23 +10750,30 @@ html[data-layout="narrow"] body #side-back {
   border-bottom: 1px solid #222;
   box-sizing: border-box;
 }
+/* The way back off the side page, in the gold of the optimizer's open button so it's found at a glance */
 #side-back-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: var(--hit);
-  padding: 0 12px 0 0;
-  border: 0;
-  background: transparent;
-  color: #ccc;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid #f5c542;
+  border-radius: 4px;
+  background-color: #1e1800;
+  color: #f5c542;
   font: inherit;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: 1px;
   text-transform: uppercase;
   cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
-#side-back-btn:active { color: #f5c542; }
+/* A finger's hit area stays --hit tall around the slimmer button */
+#side-back-btn::before { content: ""; position: absolute; inset: calc((32px - var(--hit)) / 2) 0; }
+@media (hover: hover) { #side-back-btn:hover { background-color: #f5c542; color: #111; } }
+#side-back-btn:active { background-color: #f5c542; color: #111; transform: scale(0.95); transition: transform 0.08s ease; }
 
 /* Scrollbars: the OS draws its own transient ones under a finger */
 html[data-input="touch"] body .right-panel,
@@ -10626,7 +10841,8 @@ html[data-layout="narrow"] body #public-builds-list,
 html[data-layout="narrow"] body #my-community-list { grid-template-columns: 1fr; }
 
 /* Bigger targets: these paddings are tuned for the narrow layout, where phones land */
-html[data-layout="narrow"] body .tree-slot-inner { padding: 5px 8px; font-size: 13px; }
+/* List rows only: a grid cell's inner wrapper fills its cell edge to edge with the icon */
+html[data-layout="narrow"] body .tree-slot:not(.ag-cell) .tree-slot-inner { padding: 5px 8px; font-size: 13px; }
 .tree-press-hint { display: none; }
 html[data-input="touch"] body .tree-press-hint {
   display: inline;
@@ -10660,7 +10876,7 @@ html[data-layout="narrow"] body #toast-container { right: 12px; bottom: 12px; }
 
 /* Tree: reduced indentation */
 html[data-layout="narrow"] body .tree-children { margin-left: 12px; padding-left: 8px; }
-html[data-layout="narrow"] body .tree-slot-name { font-size: 13px; }
+html[data-layout="narrow"] body .tree-slot:not(.ag-cell) .tree-slot-name { font-size: 13px; }
 
 /* Community builds: keep 2 columns, scaled-down cards */
 html[data-layout="narrow"] body #public-builds-list,
@@ -10690,13 +10906,12 @@ html[data-layout="narrow"] body .attachment-table.hide-col-ergo td:nth-child(7) 
 /* Compact name cell: drop vote buttons, shrink icon, tighten layout */
 html[data-layout="narrow"] body .att-rating { display: none; }
 html[data-layout="narrow"] body .attachment-icon,
-html[data-layout="narrow"] body .attachment-icon-wrapper { width: 32px; height: 32px; }
+html[data-layout="narrow"] body .attachment-icon-wrapper { width: 40px; height: 40px; }
 html[data-layout="narrow"] body .attachment-name-wrapper { gap: 6px; }
 html[data-layout="narrow"] body .attachment-table td { padding: 5px 5px; }
-html[data-layout="narrow"] body .attachment-table tbody tr { height: 46px; }
+html[data-layout="narrow"] body .attachment-table tbody tr { height: 50px; }
 html[data-layout="narrow"] body .att-table-close-btn { display: none; }
 
-/* Mobile: attachment table horizontal scroll handled by right-panel */
 
 /* Mobile: attachment table header */
 html[data-layout="narrow"] body .att-table-header { flex-wrap: wrap; gap: 8px; }
@@ -10708,8 +10923,6 @@ html[data-layout="narrow"] body .combo-view-btns { flex: 1; }
 html[data-layout="narrow"] body .combo-view-btns .toggle-btn { flex: 1; padding: 6px 4px; }
 html[data-layout="narrow"] body .price-mode-btns { flex: 1; }
 html[data-layout="narrow"] body .price-mode-btns .toggle-btn { flex: 1; padding: 6px 4px; }
-/* Mobile: hide short name badge on attachment icons in table */
-html[data-layout="narrow"] body .attachment-table .slot-shortname { display: none; }
 /* Mobile: combo name cell needs minimum width to show icons; table scrolls to cover stats */
 html[data-layout="narrow"] body .attachment-table td.combo-name-cell { min-width: 200px; }
 /* iOS zooms into a text field under 16px when it's focused, and the page then stays zoomed */
@@ -10722,6 +10935,7 @@ html[data-input="touch"] body .combo-icon-scroll::-webkit-scrollbar { display: n
 
 /* Not offered on a narrow screen yet (phase 4 of the mobile plan brings each back) */
 html[data-layout="narrow"] body .saved-build-btn.publish-btn { display: none; }
+/* A narrow screen always shows the grid (attachment-grid.js), so there's no view to switch */
 html[data-layout="narrow"] body #view-grid-btn,
 html[data-layout="narrow"] body #view-list-btn { display: none !important; }
 html[data-layout="narrow"] body #graph-view-btn { display: none !important; }
@@ -13306,13 +13520,27 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
 .arena-shop-alt-row .arena-shop-card-price { font-size: 12px; }
 .arena-shop-bar-min { position: absolute; top: 0; bottom: 0; width: 2px; background: #888; pointer-events: none; }
 
-/* A narrow right panel: the alternatives go under the shop, two columns of categories */
+/* A narrow right panel: the desktop's four columns don't wrap into anything readable, so the
+   shop reads top to bottom instead. The three gear slots share one row, each weapon category
+   takes the full width with its cards in a grid, cheapest first as the columns run, and the
+   alternatives go under it all (a card picked scrolls down to them, arena-shop.js). */
 @container (max-width: 760px) {
+  .arena-shop-title { margin-bottom: 10px; font-size: 18px; }
   .arena-shop-body { grid-template-columns: minmax(0, 1fr); }
   .arena-shop-alt { position: static; }
   .arena-shop-body > .arena-shop-alt { height: auto; min-height: 120px; }
   .arena-shop-alt > .arena-shop-alt-list { max-height: 70vh; }
-  .arena-shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* The alternatives as a grid the size of the shop's own cards, not the desktop side column's
+     one full width gun a row */
+  .arena-shop-alt-list.is-guns { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .arena-shop-alt-list:not(.is-guns) { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  /* stretch: the desktop grid's align-items: start would shrink every category to its content */
+  .arena-shop-grid { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  .arena-shop-col { display: contents; }
+  .arena-shop-col.is-gear { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .arena-shop-col.is-gear .arena-shop-cat-head { padding: 4px 6px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .arena-shop-col.is-gear .arena-shop-card-name { font-size: 11px; }
+  .arena-shop-col:not(.is-gear) .arena-shop-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 
 @media (max-width: 768px) {

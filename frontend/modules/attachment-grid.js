@@ -1590,6 +1590,29 @@ function _buildGridDOM(slotEntries, positions, gunRow, totalRows, container) {
     container.appendChild(wrapper);
 }
 
+// A panel narrower than the grid (a tablet, a phone held sideways, a narrow screen) shrinks the
+// grid to fit, down to AG_MIN_FIT; past that it scrolls sideways in its wrapper. We watch the
+// build panel so a rotation or a resize fits it again.
+const AG_MIN_FIT = 0.6;
+let _gridFitObserver = null;
+
+function _fitGridToPanel() {
+    const grid = document.getElementById("attachment-grid");
+    const wrapper = /** @type {HTMLElement | null} */ (grid?.closest(".attachment-grid-wrapper"));
+    if (!grid || !wrapper) return;
+    grid.style.zoom = "";
+    const room = wrapper.clientWidth;
+    const need = grid.offsetWidth;
+    if (room && need > room) grid.style.zoom = String(Math.max(AG_MIN_FIT, room / need));
+    if (!_gridFitObserver && typeof ResizeObserver === "function") {
+        const slots = document.getElementById("slots");
+        if (slots) {
+            _gridFitObserver = new ResizeObserver(() => _fitGridToPanel());
+            _gridFitObserver.observe(slots);
+        }
+    }
+}
+
 // ============================================================
 // MAIN ENTRY POINT
 // ============================================================
@@ -1646,6 +1669,7 @@ async function renderAttachmentGrid(preserveScroll = true) {
     // Phase 3: build and insert grid DOM
     _disposeGridMarquee?.();
     _buildGridDOM(slotEntries, positions, gunRow, totalRows, treeBox);
+    _fitGridToPanel();
     _disposeGridMarquee = _initMarqueeText(treeBox, { hoverOnly: true, hoverTarget: ".ag-cell, .ag-gun-cell" });
     syncRequiredNotice();
 
@@ -1679,6 +1703,7 @@ async function _exportBuildImage() {
         const slotEntries = await collectAllVisibleSlots(EFTForge.state.buildTree);
         const { positions, gunRow, totalRows } = computeGridPositions(slotEntries);
         _buildGridDOM(slotEntries, positions, gunRow, totalRows, treeBox);
+        _fitGridToPanel();
         gridEl = treeBox.querySelector("#attachment-grid");
     }
     if (!gridEl) return;
@@ -2122,7 +2147,6 @@ function _animateWorkbench() {
 }
 
 function showGridView() {
-    if (EFTForge.shell.isNarrow()) return;
     if (EFTForge.state.gridView) return;
     EFTForge.state.gridView = true;
     try { localStorage.setItem("eftforge_grid_view", "1"); } catch (_) {}
@@ -2136,6 +2160,8 @@ function showGridView() {
 window.showGridView = showGridView;
 
 function showListView() {
+    // A narrow screen always shows the grid: the list spends a whole row on every slot
+    if (EFTForge.shell.isNarrow()) return;
     if (!EFTForge.state.gridView) return;
     EFTForge.state.gridView = false;
     try { localStorage.setItem("eftforge_grid_view", "0"); } catch (_) {}
@@ -2156,10 +2182,11 @@ function _updateTreeViewToggle() {
 }
 window._updateTreeViewToggle = _updateTreeViewToggle;
 
-// The grid needs the wide layout's room for now, so a narrow screen always shows the list.
-// Otherwise it's the saved preference, grid for first-time visitors.
+// A narrow screen always shows the grid, since the list spends a whole row on every slot and
+// leaves little of the build in view. Otherwise it's the saved preference, grid for first-time
+// visitors.
 function _gridViewWanted() {
-    if (EFTForge.shell.isNarrow()) return false;
+    if (EFTForge.shell.isNarrow()) return true;
     try { return localStorage.getItem("eftforge_grid_view") !== "0"; } catch (_) { return true; }
 }
 EFTForge.state.gridView = _gridViewWanted();
@@ -2169,7 +2196,12 @@ EFTForge.state.gridView = _gridViewWanted();
 EFTForge.shell.onChange(({ layoutChanged }) => {
     if (!layoutChanged) return;
     const want = _gridViewWanted();
-    if (want === EFTForge.state.gridView) return;
+    if (want === EFTForge.state.gridView) {
+        // The table's header picture depends on the layout in the grid view (the built gun on a
+        // narrow screen, the slot's part on a wide one)
+        if (want && typeof updateAttTableHeaderImg === "function") updateAttTableHeaderImg();
+        return;
+    }
     EFTForge.state.gridView = want;
     const slotsEl = document.getElementById("slots");
     if (!want && slotsEl) delete slotsEl.dataset.view;

@@ -267,7 +267,10 @@ function _findSlotPath(root, targetParentNode, targetSlotId) {
 let _slotLoadSeq = 0;
 
 function _buildHeaderImgHtml(parentNode, slot, gunImg) {
-    if (EFTForge.state.gridView) {
+    // The wide grid view shows the slot's part here, since the grid beside it shows the gun. On a
+    // narrow screen the table is a page of its own, so it keeps the built gun as in the list view
+    // (build-preview.js _bpHeaderShowsGun says the same).
+    if (EFTForge.state.gridView && !EFTForge.shell.isNarrow()) {
         const installedItem = parentNode?.children?.[slot.id]?.item;
         if (installedItem?.icon_link) {
             return `<div class="att-table-icon-preview"><img class="att-table-gun-img" src="${escapeHtml(installedItem.icon_link)}" alt="" /><div class="slot-shortname">${shortNameHtml(installedItem.short_name)}</div></div>`;
@@ -278,7 +281,7 @@ function _buildHeaderImgHtml(parentNode, slot, gunImg) {
         }
         return "";
     }
-    // In list view, prefer the generated composite image if one exists
+    // Prefer the generated composite image if one exists
     const listSrc     = window._bpGetLastImageUrl?.() || gunImg;
     const listOpacity = window._bpIsInflight?.() ? ' style="opacity:0.35"' : '';
     return listSrc ? `<div class="bp-gun-img-wrap"><img class="att-table-gun-img" src="${escapeHtml(listSrc)}"${listOpacity} alt="" />${_bpWorkingLogoHtml()}</div>` : "";

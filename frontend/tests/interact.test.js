@@ -48,12 +48,24 @@ function load() {
         clearTimeout: (id) => timers.delete(id),
     });
     ctx.window = ctx;
+    // The window's own listeners, for what follows a press across the page
+    const winListeners = [];
+    ctx.addEventListener = (type, fn, opts = {}) => winListeners.push({ type, fn, passive: opts.passive });
+    ctx.removeEventListener = (type, fn) => {
+        const i = winListeners.findIndex(l => l.type === type && l.fn === fn);
+        if (i !== -1) winListeners.splice(i, 1);
+    };
+    const winFire = (type, props = {}) => {
+        const event = { type, pointerId: 1, cancelable: true, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...props };
+        for (const l of [...winListeners]) if (l.type === type) l.fn(event);
+        return event;
+    };
     vm.runInContext(source, ctx);
     const advance = (ms) => {
         clock += ms;
         for (const [id, t] of [...timers]) if (t.at <= clock) { timers.delete(id); t.fn(); }
     };
-    return { interact: ctx.window.EFTForge.interact, advance, timerCount: () => timers.size };
+    return { interact: ctx.window.EFTForge.interact, advance, timerCount: () => timers.size, winFire, winListeners };
 }
 
 function fire(root, type, target, props = {}) {
@@ -249,6 +261,71 @@ test("removes returning null means nothing is tinted", () => {
     assert.equal(row.classList.contains("ix-removing"), false);
     advance(interact.LONG_PRESS_MS);
     assert.equal(calls, 1);
+});
+
+function drag(interact, pointerType, opts = {}) {
+    const log = [];
+    const stop = interact.pressDrag({ pointerId: 1, pointerType, clientX: 0, clientY: 0, currentTarget: null }, {
+        onMove: (e) => log.push(["move", e.clientX]),
+        onEnd: () => log.push(["end"]),
+        onCancel: () => log.push(["cancel"]),
+        ...opts,
+    });
+    return { log, stop };
+}
+
+test("pressDrag: a mouse drags at once and ends on release", () => {
+    const { interact, winFire, winListeners } = load();
+    const { log } = drag(interact, "mouse");
+    winFire("pointermove", { clientX: 30, clientY: 0 });
+    winFire("pointerup", { clientX: 30, clientY: 0 });
+    assert.deepEqual(log, [["move", 30], ["end"]]);
+    assert.equal(winListeners.length, 0);
+});
+
+test("pressDrag: a swipe before the finger rests is a scroll, cancelled and left to the browser", () => {
+    const { interact, advance, winFire, winListeners } = load();
+    const { log } = drag(interact, "touch");
+    advance(100);
+    const touch = winFire("touchmove");
+    assert.equal(touch.defaultPrevented, false);
+    winFire("pointermove", { clientX: 0, clientY: 40 });
+    assert.deepEqual(log, [["cancel"]]);
+    assert.equal(winListeners.length, 0);
+    winFire("pointerup");
+    assert.deepEqual(log, [["cancel"]]);
+});
+
+test("pressDrag: a finger that rests first drags, and the page stops scrolling under it", () => {
+    const { interact, advance, winFire } = load();
+    const { log } = drag(interact, "touch");
+    winFire("pointermove", { clientX: 3, clientY: 0 });
+    advance(interact.DRAG_HOLD_MS);
+    assert.equal(winFire("touchmove").defaultPrevented, true);
+    winFire("pointermove", { clientX: 50, clientY: 0 });
+    winFire("pointerup");
+    assert.deepEqual(log, [["move", 50], ["end"]]);
+});
+
+test("pressDrag: a press the browser takes over is cancelled, and other pointers are ignored", () => {
+    const { interact, advance, winFire, winListeners } = load();
+    const { log } = drag(interact, "touch", { hold: 0 });
+    winFire("pointermove", { pointerId: 2, clientX: 80, clientY: 0 });
+    winFire("pointermove", { clientX: 20, clientY: 0 });
+    winFire("pointercancel");
+    advance(1000);
+    assert.deepEqual(log, [["move", 20], ["cancel"]]);
+    assert.equal(winListeners.length, 0);
+});
+
+test("pressDrag: stopping it calls nothing", () => {
+    const { interact, winFire, winListeners } = load();
+    const { log, stop } = drag(interact, "mouse");
+    stop();
+    winFire("pointermove", { clientX: 30, clientY: 0 });
+    winFire("pointerup");
+    assert.deepEqual(log, []);
+    assert.equal(winListeners.length, 0);
 });
 
 test("placeFloating keeps the preferred side when it fits", () => {

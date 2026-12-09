@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/images/EFTForge32x32.png">
 
-<link rel="stylesheet" href="./css/styles.css?v=ad78f2807e">
+<link rel="stylesheet" href="./css/styles.css?v=d48f26feff">
 <link rel="stylesheet" href="./css/seasons.css?v=588b62706d">
 <script src="modules/page-swipe.js?v=61fd66f22b"></script>
 <!-- Before <body>, so <html data-layout> is right for the first paint -->
@@ -118,11 +118,39 @@ var _hmt = _hmt || [];
         <span class="header-nav-btn-label"><img class="atlas-entry-wordmark" src="./assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false"></span>
       </button>
     </nav>
+    <!-- Shown when the bar is too narrow for everything above: opens #header-drawer -->
+    <button id="header-menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="header-drawer">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><line x1="3" y1="5.5" x2="17" y2="5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="3" y1="14.5" x2="17" y2="14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
   </div>
   </div>
   <div class="header-fade header-fade-left"></div>
   <div class="header-fade header-fade-right"></div>
 </header>
+<!-- The header's menu, for a bar too narrow for all of it (app.js _syncHeaderMenu): the bar's own
+     game mode switch, pickers, nav buttons and clock move in here while it's in use -->
+<div id="header-drawer-backdrop"></div>
+<aside id="header-drawer" aria-hidden="true" aria-label="Menu">
+  <div class="header-drawer-head">
+    <div class="header-drawer-brand">
+      <img class="header-drawer-logo" src="./assets/images/EFTForge1080x1080.png" alt="" draggable="false" />
+      <div class="header-drawer-brand-text">
+        <span class="header-drawer-wordmark">EFTForge</span>
+        <span class="header-drawer-tagline">Forge Your Meta</span>
+      </div>
+    </div>
+    <button id="header-drawer-close" type="button" aria-label="Close">&#x2715;</button>
+  </div>
+  <div class="header-drawer-body">
+    <div class="header-drawer-mode"></div>
+    <div class="header-drawer-settings"></div>
+    <div class="header-drawer-nav"></div>
+    <div class="header-drawer-foot">
+      <div class="header-drawer-clock"></div>
+      <div id="header-drawer-version" class="header-drawer-version"></div>
+    </div>
+  </div>
+</aside>
 <div id="tab-bar">
   <div id="tab-bar-scroll" role="tablist" aria-label="Open builds"></div>
   <div class="tab-bar-fade tab-bar-fade-left"></div>
@@ -225,6 +253,7 @@ var _hmt = _hmt || [];
                 <div class="section-title" id="ammo-nav-title">CALIBER QUICK SELECTION</div>
                 <input type="text" id="ammo-search" class="search-input" placeholder="Filter ammo...">
                 <div id="ammo-caliber-nav"></div>
+                <button type="button" class="modal-btn full-width bw-mobile-only bw-show-btn" id="ammo-show-table" onclick="EFTForge.workbench.showResults()">Show table</button>
             </div>
             <div class="stats-section bw-notes-section">
                 <div class="ammo-notes" id="ammo-notes"></div>
@@ -418,12 +447,12 @@ var _hmt = _hmt || [];
 
 <div id="toast-container"></div>
 <!-- Cache-busting: the ?v= params below (and on styles.css at line 22) are content hashes, run frontend/release_prep.py before deploying -->
-<script src="modules/config.js?v=67f60df6c2"></script>
+<script src="modules/config.js?v=38e9df7fbb"></script>
 <script src="modules/state.js?v=03d5ff8867"></script>
-<script src="modules/lang.js?v=746b02ef2e"></script>
+<script src="modules/lang.js?v=7227a5361f"></script>
 <script src="modules/arena.js?v=6df91551bf"></script>
 <script src="modules/utils.js?v=07bfa8d876"></script>
-<script src="modules/interact.js?v=2a71377e75"></script>
+<script src="modules/interact.js?v=3eda3c2c5f"></script>
 <script src="modules/media-viewer.js?v=cf890c9d21"></script>
 <script src="modules/calculations.js?v=719ee33adf"></script>
 <div id="eft-tooltip"></div>
@@ -431,10 +460,10 @@ var _hmt = _hmt || [];
 <script src="modules/gun-list.js?v=2173f2dca6"></script>
 <script src="modules/stats-panel.js?v=ea28737e62"></script>
 <script src="modules/tree.js?v=ef1f3b25d2"></script>
-<script src="modules/attachment-grid.js?v=8324c873e8"></script>
+<script src="modules/attachment-grid.js?v=0259e19749"></script>
 <script src="modules/attachment-grid-devtool.js?v=0e9a05a64b"></script><!-- dev only -->
-<script src="modules/build-preview.js?v=f6192c81a6"></script>
-<script src="modules/slot-selector.js?v=aa6c815433"></script>
+<script src="modules/build-preview.js?v=6e6d1d0f05"></script>
+<script src="modules/slot-selector.js?v=7b0985cd28"></script>
 <script src="modules/graph.js?v=297730e3e8"></script>
 <script src="data/build-code-catalog-v1.js"></script>
 <script src="modules/build-manager.js?v=0fb700f119"></script>
@@ -448,21 +477,21 @@ var _hmt = _hmt || [];
 <script src="modules/builder-3d-panels.js?v=7d31e86452"></script>
 <script src="modules/profile.js?v=df93d26be0"></script>
 <script src="modules/screenshot-devtool.js?v=ff864eafc1"></script><!-- dev only -->
-<script src="app.js?v=4cd3834fad"></script>
+<script src="app.js?v=becc62621d"></script>
 <script src="lzstring.min.js?v=95f4d1cbf0"></script>
 <script src="marked.min.js?v=742ee84b0d"></script>
 <script src="modules/news.js?v=9ef53a9745"></script>
 <script src="modules/leaderboard.js?v=6b44e5233b"></script>
 <script src="modules/tracker.js?v=495b8b33a0"></script>
-<script src="modules/ammo-table.js?v=13fae6aa2c"></script>
+<script src="modules/ammo-table.js?v=d3cff3b695"></script>
 <script src="modules/ballistics-charts.js?v=dd01744910"></script>
 <script src="modules/ballistics-engine.js?v=05f931d062"></script>
-<script src="modules/armor-sim.js?v=54a8583709"></script>
-<script src="modules/ballistics-tools.js?v=ffadb93fb2"></script>
-<script src="modules/ballistics-workbench.js?v=ab3d7f3643"></script>
+<script src="modules/armor-sim.js?v=ff89d1915a"></script>
+<script src="modules/ballistics-tools.js?v=a5d37fdaf3"></script>
+<script src="modules/ballistics-workbench.js?v=16a9f402bc"></script>
 <script src="data/arena-rig-layouts.js?v=6d7f41f8e3"></script>
-<script src="modules/arena-shop.js?v=71b2840a59"></script>
-<script src="modules/arena-loadout.js?v=c19f60e2be"></script>
+<script src="modules/arena-shop.js?v=ddb713eb52"></script>
+<script src="modules/arena-loadout.js?v=38cd9c9c6e"></script>
 <script src="modules/arena-community.js?v=1beb120a70"></script>
 <script src="modules/tracker-devtool.js?v=da80365624"></script><!-- dev only -->
 <script src="modules/perf-metrics.js?v=8a3f7bd8b1"></script>

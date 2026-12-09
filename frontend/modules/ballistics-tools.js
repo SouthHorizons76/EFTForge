@@ -21,6 +21,9 @@ window.EFTForge.ballisticsTools = (function () {
 
     let _chartKind = 'body';
     let _chartCaliber = '';
+    // On a narrow screen a caliber chip is a one time jump: the caliber the table shows until
+    // Show table, kept apart from the saved filter so no chip stays lit for it
+    let _chartJump = '';
     let _chartLevel = 0;        // 0 = shots for a 50% kill chance, 1 = for 90%
     let _chartSearch = '';      // the caliber panel's ammo filter, as typed
 
@@ -98,6 +101,7 @@ window.EFTForge.ballisticsTools = (function () {
         const chart = saved.chart || {};
         _chartKind = typeof chart.kind === 'string' ? chart.kind : 'body';
         _chartCaliber = typeof chart.caliber === 'string' ? chart.caliber : '';
+        _chartJump = '';
         _chartLevel = chart.level === 1 ? 1 : 0;
         Object.assign(_flightSettings, _defaultFlight(), saved.flight || {});
         const compare = Array.isArray(_flightSettings.compare) ? _flightSettings.compare : [];
@@ -209,7 +213,8 @@ window.EFTForge.ballisticsTools = (function () {
         let html = '<div class="stats-section"><div class="section-title">' + _esc(_t('workbench.tool.chart')) + '</div>' +
             _toggleRow('data-chart-kind', CHART_KINDS, _chartKind, function (k) { return _t('chart.kind.' + k); }) +
             _toggleRow('data-chart-level', [0, 1], _chartLevel, function (l) { return _t(l === 0 ? 'armorSim.col.stk50' : 'armorSim.col.stk90'); }) +
-            '<div class="bw-note">' + _esc(_t('chart.intro')) + '</div></div>' +
+            '<div class="bw-note">' + _esc(_t('chart.intro')) + '</div>' +
+            '<button type="button" class="modal-btn full-width bw-mobile-only bw-show-btn" id="bw-chart-show-table">' + _esc(_t('workbench.showTable')) + '</button></div>' +
             '<div class="stats-section"><div class="section-title">' + _esc(_t('ammo.nav.title')) + '</div>' +
             '<input type="text" class="search-input" id="bw-chart-search" placeholder="' + _esc(_t('ammo.searchPlaceholder')) + '" value="' + _esc(_chartSearch) + '">' +
             '<div class="ammo-cal-grid">' +
@@ -230,6 +235,14 @@ window.EFTForge.ballisticsTools = (function () {
             _renderChartTable();
         });
 
+        // Show table brings back the whole chart (or the saved filter) after a chip's jump
+        /** @type {HTMLElement} */ (left.querySelector('#bw-chart-show-table')).addEventListener('click', function () {
+            if (_chartJump) {
+                _chartJump = '';
+                _renderChartTable();
+            }
+            EFTForge.workbench.showResults();
+        });
         left.querySelectorAll('[data-chart-kind]').forEach(function (btn) {
             btn.addEventListener('click', function () { _chartKind = /** @type {HTMLElement} */ (btn).dataset.chartKind; _renderChart(); });
         });
@@ -238,8 +251,16 @@ window.EFTForge.ballisticsTools = (function () {
         });
         left.querySelectorAll('[data-chart-caliber]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                _chartCaliber = /** @type {HTMLElement} */ (btn).dataset.chartCaliber;
-                _renderChart();
+                const caliber = /** @type {HTMLElement} */ (btn).dataset.chartCaliber;
+                // The wide layout keeps the chip as a standing filter, lit and saved with the tab
+                if (!EFTForge.shell.isNarrow()) {
+                    _chartJump = '';
+                    _chartCaliber = caliber;
+                    _renderChart();
+                    return;
+                }
+                _chartJump = caliber;
+                _renderChartTable();
                 EFTForge.shell.openSide();
             });
         });
@@ -251,6 +272,7 @@ window.EFTForge.ballisticsTools = (function () {
         _disposeChartMarquee?.();
         _disposeChartMarquee = null;
         const chart = _data.chart;
+        const caliberShown = _chartJump || _chartCaliber;
         const setups = chart.setups.map(function (setup, index) { return Object.assign({ index: index }, setup); })
             .filter(function (setup) { return setup.kind === _chartKind; });
         setups.sort(function (a, b) {
@@ -258,7 +280,7 @@ window.EFTForge.ballisticsTools = (function () {
         });
 
         let html = '<div class="att-table-header"><h3>' + _esc(_t('workbench.tool.chart')) + ' <strong>' +
-            _esc(_t('chart.kind.' + _chartKind)) + (_chartCaliber ? ' · ' + _esc(_calName(_chartCaliber)) : '') + '</strong></h3></div>' +
+            _esc(_t('chart.kind.' + _chartKind)) + (caliberShown ? ' · ' + _esc(_calName(caliberShown)) : '') + '</strong></h3></div>' +
             '<div class="bw-note">' + _esc(_tFmt('chart.computed', { when: (chart.computed_at || '').slice(0, 10) })) + '</div>';
         // No sideways scroller of its own: the panel scrolls, so the header sticks like the ammo table's
         html += '<table class="ammo-table bw-chart-table"><thead><tr>' +
@@ -282,11 +304,11 @@ window.EFTForge.ballisticsTools = (function () {
         let lastCaliber = null;
         let shown = 0;
         chart.ammo.forEach(function (row, ammoIndex) {
-            if (_chartCaliber && row.caliber !== _chartCaliber) return;
+            if (caliberShown && row.caliber !== caliberShown) return;
             const ammo = _data.ammoById[row.id];
             if (search && !(ammo && ammo.name.toLowerCase().includes(search))) return;
             shown++;
-            if (!_chartCaliber && row.caliber !== lastCaliber) {
+            if (!caliberShown && row.caliber !== lastCaliber) {
                 lastCaliber = row.caliber;
                 html += '<tr class="ammo-caliber-row"><td class="ammo-caliber-label" colspan="' + columns + '"><span class="bw-sticky-label">' + _esc(_calName(row.caliber)) + '</span></td></tr>';
             }
@@ -416,7 +438,7 @@ window.EFTForge.ballisticsTools = (function () {
                 ${_zeroChoiceHtml()}
                 ${snap && snap.serial !== _flightUsedSnapshot ? '<button type="button" class="modal-btn full-width bw-use-build" id="dt-use-build">' +
                     _esc(_tFmt('flight.useBuild', { gun: snap.label })) + '<span class="bw-use-build-sub">' + _esc(_t('flight.useBuildSub')) + '</span></button>' : ''}
-                <button type="button" class="modal-btn full-width bw-mobile-only" id="dt-show-results">${_esc(_t('armorSim.showResults'))}</button>
+                <button type="button" class="modal-btn full-width bw-mobile-only bw-show-btn" id="dt-show-results">${_esc(_t('armorSim.showResults'))}</button>
             </div>
             <div class="stats-section bw-notes-section"><div class="bw-note">${_esc(_t('flight.intro'))}</div></div>`;
 
@@ -471,7 +493,7 @@ window.EFTForge.ballisticsTools = (function () {
             _flightUseBuild();
             _renderFlightLeft();
         });
-        _el('dt-show-results').addEventListener('click', function () { EFTForge.shell.openSide(); });
+        _el('dt-show-results').addEventListener('click', function () { EFTForge.workbench.showResults(); });
     }
 
     // Without a weapon the round can only zero itself; with one, the player picks which round

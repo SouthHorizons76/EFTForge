@@ -3342,9 +3342,10 @@ window.EFTForge.arenaLoadout = (function () {
             if (!_splittable(info)) return;
             split = true;
         }
+        if (_drag && _drag.release) _drag.release();
         _drag = Object.assign({ x0: e.clientX, y0: e.clientY, started: false, r: 0, split: split }, info);
-        window.addEventListener('pointermove', _dragMove);
-        window.addEventListener('pointerup', _dragEnd);
+        // A swipe across the list or the board stays a scroll; see interact.js pressDrag
+        _drag.release = EFTForge.interact.pressDrag(e, { onMove: _dragMove, onEnd: _dragEnd, onCancel: _dragCancel });
         window.addEventListener('keydown', _dragKey);
         window.addEventListener('keyup', _dragKey);
     }
@@ -3674,9 +3675,15 @@ window.EFTForge.arenaLoadout = (function () {
         return key === 'Scabbard' || !_gearConflict(row.id, key);
     }
 
+    // A press the browser took over for a scroll, or that turned out to be one: put back
+    // anything the drag had lifted and drop nothing
+    function _dragCancel() {
+        if (_drag) _drag.over = null;
+        _dragEnd();
+    }
+
     function _dragEnd() {
-        window.removeEventListener('pointermove', _dragMove);
-        window.removeEventListener('pointerup', _dragEnd);
+        if (_drag && _drag.release) _drag.release();
         window.removeEventListener('keydown', _dragKey);
         window.removeEventListener('keyup', _dragKey);
         const drag = _drag;

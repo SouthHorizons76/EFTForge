@@ -257,6 +257,13 @@ window.EFTForge.workbench = (function () {
         if (search && !EFTForge.shell.input().coarse) search.focus();
     }
 
+    // The tool's own results or table on the side page: a slot's picker left open from earlier
+    // would otherwise be what the side page shows
+    function showResults() {
+        closePicker(true);
+        EFTForge.shell.openSide();
+    }
+
     // Redraw the open picker in place, keeping its search and sort (an install, prices arriving)
     function refreshPicker() {
         if (_picker) _renderPicker();
@@ -633,6 +640,7 @@ window.EFTForge.workbench = (function () {
         tabId: tabId,
         openPicker: openPicker,
         closePicker: closePicker,
+        showResults: showResults,
         refreshPicker: refreshPicker,
         pickerKey: pickerKey,
         flashSlot: flashSlot,

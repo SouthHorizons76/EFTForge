@@ -19,6 +19,9 @@ window.EFTForge = window.EFTForge || {};
     // A contextmenu this soon after a mouse press (a right click, a Mac's Ctrl click, a pen's
     // barrel button) came from that press, not from the keyboard
     const CLICK_ECHO_MS = 1000;
+    // A finger has to rest this long on something the page scrolls through before moving it
+    // drags it, so a swipe across a list stays a scroll
+    const DRAG_HOLD_MS = 250;
 
     const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -218,9 +221,79 @@ window.EFTForge = window.EFTForge || {};
         return EFTForge.shell.isNarrow() ? "sheet" : "popover";
     }
 
+    // Follow one press that may turn into a drag, from its pointerdown: onMove gets every move
+    // the drag may use (the caller keeps its own start threshold), onEnd the release, onCancel
+    // a press that won't be a drag after all. A mouse or pen moves at once. A finger on
+    // something the page can scroll through (anything without touch-action: none) has to rest
+    // `hold` ms first: moving sooner is a scroll, so the press is cancelled and the browser
+    // scrolls, and once it has rested the page stops scrolling under it. A press the browser
+    // takes over (pointercancel) is cancelled too, so no drag is ever left half done. Returns
+    // a function that stops following it without calling anything.
+    function pressDrag(e, { onMove = null, onEnd = null, onCancel = null, hold = null, tolerance = MOVE_TOLERANCE_PX } = {}) {
+        const id = e.pointerId;
+        const x0 = e.clientX;
+        const y0 = e.clientY;
+        const touch = e.pointerType === "touch";
+        if (hold == null) {
+            const el = e.currentTarget;
+            const pinned = typeof getComputedStyle === "function" && typeof Element !== "undefined" && el instanceof Element &&
+                getComputedStyle(el).touchAction === "none";
+            hold = pinned ? 0 : DRAG_HOLD_MS;
+        }
+        let armed = !touch || hold <= 0;
+        let timer = null;
+        const mine = (ev) => id == null || ev.pointerId == null || ev.pointerId === id;
+
+        function stop() {
+            if (timer) clearTimeout(timer);
+            timer = null;
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+            window.removeEventListener("pointercancel", cancel);
+            window.removeEventListener("touchmove", block);
+        }
+        function move(ev) {
+            if (!mine(ev)) return;
+            if (!armed) {
+                if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > tolerance) cancel(ev);
+                return;
+            }
+            if (onMove) onMove(ev);
+        }
+        function up(ev) {
+            if (!mine(ev)) return;
+            stop();
+            if (onEnd) onEnd(ev);
+        }
+        function cancel(ev) {
+            if (ev && !mine(ev)) return;
+            stop();
+            if (onCancel) onCancel();
+        }
+        // Once a finger has claimed the item, its moves drag it instead of scrolling the page
+        function block(ev) {
+            if (armed && ev.cancelable) ev.preventDefault();
+        }
+
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", cancel);
+        if (touch) window.addEventListener("touchmove", block, { passive: false });
+        if (!armed) {
+            timer = setTimeout(() => {
+                timer = null;
+                armed = true;
+                try { if (typeof navigator !== "undefined") navigator.vibrate?.(8); } catch (_) {}
+            }, hold);
+        }
+        return stop;
+    }
+
     EFTForge.interact = {
         LONG_PRESS_MS,
+        DRAG_HOLD_MS,
         onSecondary,
+        pressDrag,
         placeFloating,
         place,
         floatingMode,

@@ -355,7 +355,11 @@ window.EFTForge.ammoTable = (function () {
         const td = document.createElement('td');
         td.colSpan = cols.length;
         td.className = 'ammo-caliber-label';
-        td.textContent = anchor;
+        // The caliber's name stays in view while the table scrolls sideways
+        const label = document.createElement('span');
+        label.className = 'bw-sticky-label';
+        label.textContent = anchor;
+        td.appendChild(label);
         hr.appendChild(td);
         tbody.appendChild(hr);
 
@@ -642,13 +646,31 @@ window.EFTForge.ammoTable = (function () {
                     }
                     const target = document.getElementById('ammo-cal-' + _safeId(cal));
                     if (!target) return;
-                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    // On a narrow screen the table is on the side page, so bring that up first
+                    EFTForge.workbench?.showResults();
+                    _scrollToCaliber(target);
                     _flashWhenSettled(target);
                 });
                 grid.appendChild(chip);
             });
         });
         container.appendChild(grid);
+    }
+
+    // Scroll only the table's own scroller to the caliber's heading. scrollIntoView would also
+    // scroll every clipped box above it, and with the side page shut that slides the whole
+    // screen sideways into nothing.
+    function _scrollToCaliber(row) {
+        let scroller = row.parentElement;
+        while (scroller && scroller !== document.body) {
+            const overflow = getComputedStyle(scroller).overflowY;
+            if ((overflow === 'auto' || overflow === 'scroll') && scroller.scrollHeight > scroller.clientHeight) break;
+            scroller = scroller.parentElement;
+        }
+        if (!scroller || scroller === document.body) return;
+        const margin = parseFloat(getComputedStyle(row).scrollMarginTop) || 0;
+        const top = scroller.scrollTop + row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - margin;
+        scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
     }
 
     let _flashCleanup = null;
@@ -739,6 +761,8 @@ window.EFTForge.ammoTable = (function () {
         if (searchEl) searchEl.placeholder = _t('ammo.searchPlaceholder');
         const navTitle = document.getElementById('ammo-nav-title');
         if (navTitle) navTitle.textContent = _t('ammo.nav.title');
+        const showTable = document.getElementById('ammo-show-table');
+        if (showTable) showTable.textContent = _t('workbench.showTable');
         document.querySelectorAll('.ammo-merge-label').forEach(function (el) { el.textContent = _t('ammo.mergeCalibers'); });
         _buildDenotationNotes();
         _buildDisclaimer();

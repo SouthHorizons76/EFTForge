@@ -133,7 +133,14 @@ window.toggleImgGen = toggleImgGen;
 
 // --- Helpers -------------------------------------------------
 
-// In list view the gun img lives in the attachment table header, not the grid gun cell.
+// The attachment table's header shows the gun with its build drawn on it in the list view, and
+// in the grid view on a narrow screen too: there the table is a page of its own, away from the
+// grid's gun cell. The wide grid view's header shows the slot's part instead.
+function _bpHeaderShowsGun() {
+    return !EFTForge.state.gridView || EFTForge.shell.isNarrow();
+}
+
+// The gun img in the attachment table header, where _bpHeaderShowsGun() says it's there
 /** @returns {HTMLImageElement | null} */
 function _bpGetListViewImg() {
     return document.querySelector(".att-table-header .att-table-gun-img");
@@ -427,8 +434,9 @@ function _bpApplyImageUrl(url) {
             gunCellImg.style.filter   = "";
             gunCellImg.referrerPolicy = "";
         }
-    } else {
-        // List view: target the gun img in the attachment table header
+    }
+    if (_bpHeaderShowsGun()) {
+        // The gun img in the attachment table header
         const tableImg = _bpGetListViewImg();
         if (tableImg) {
             tableImg.src            = url || fallback;
@@ -464,7 +472,8 @@ function _bpApplyStatic(staticUrl, isCommunityCard = false) {
             gunCellImg.style.filter   = "";
             gunCellImg.referrerPolicy = referrerPolicy;
         }
-    } else {
+    }
+    if (_bpHeaderShowsGun()) {
         const tableImg = _bpGetListViewImg();
         if (tableImg) {
             tableImg.src            = staticUrl || "";
@@ -489,7 +498,8 @@ function _bpSetLoading(isLoading) {
             gunCellImg.style.opacity = isLoading ? "0.35" : "";
             gunCellImg.style.filter  = isLoading ? "brightness(0.85)" : "";
         }
-    } else {
+    }
+    if (_bpHeaderShowsGun()) {
         const tableImg = _bpGetListViewImg();
         if (tableImg) tableImg.style.opacity = isLoading ? "0.35" : "1";
     }
@@ -582,10 +592,11 @@ async function _bpGenerate(snapshot, revision) {
         _bpLastAmmoKey = ammoKey;
         _bpLastGunId = gunId;
         _bpApplyImageUrl(data.image_url);
-        const targetImg = EFTForge.state.gridView
-            ? /** @type {HTMLImageElement | null} */ (document.querySelector(".ag-gun-cell img")) : _bpGetListViewImg();
+        const gridImg = EFTForge.state.gridView
+            ? /** @type {HTMLImageElement | null} */ (document.querySelector(".ag-gun-cell img")) : null;
         await Promise.all([
-            _bpWaitForImgLoad(targetImg),
+            _bpWaitForImgLoad(gridImg),
+            _bpWaitForImgLoad(_bpHeaderShowsGun() ? _bpGetListViewImg() : null),
             _bpWaitForImgLoad(/** @type {HTMLImageElement | null} */ (document.getElementById("gun-display-image"))),
         ]);
     } catch (err) {
@@ -720,7 +731,8 @@ function resetBuildPreview({ awaitImage = false } = {}) {
                             gunCellImg.style.filter   = _bpInflight ? "brightness(0.85)" : "";
                             gunCellImg.referrerPolicy = _bpLastIsCommunityCard ? "no-referrer" : "";
                         }
-                    } else {
+                    }
+                    if (_bpHeaderShowsGun()) {
                         // Re-stamp the table header gun img - updateAttTableHeaderImg()
                         // resets it to the factory image src every render.
                         const tableImg = _bpGetListViewImg();
