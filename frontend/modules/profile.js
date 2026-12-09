@@ -55,7 +55,7 @@ function _buildCropModal(img, onConfirm, onCancel) {
 
     const t = EFTForge.lang.t;
 
-    const CANVAS_SIZE = Math.min(320, window.innerWidth - 56);
+    const CANVAS_SIZE = Math.min(320, EFTForge.shell.viewport().width - 56);
     const CIRCLE_R    = Math.floor(CANVAS_SIZE * 0.42);
     const MIN_SCALE   = Math.max((CIRCLE_R * 2) / img.naturalWidth, (CIRCLE_R * 2) / img.naturalHeight);
 

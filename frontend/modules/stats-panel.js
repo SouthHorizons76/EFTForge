@@ -875,16 +875,17 @@ function _positionHiddenStatsPanel(panel, btn) {
   const margin = 10;
   const width = panel.offsetWidth || 380;
   const rect = btn.getBoundingClientRect();
+  const view = EFTForge.shell.viewport();
 
   let left = rect.right + margin;
-  if (left + width + margin > window.innerWidth) {
+  if (left + width + margin > view.width) {
     left = Math.max(margin, rect.left - width - margin);
   }
-  const top = Math.max(margin, Math.min(rect.top, window.innerHeight - margin - 100));
+  const top = Math.max(margin, Math.min(rect.top, view.height - margin - 100));
 
   panel.style.left = left + "px";
   panel.style.top = top + "px";
-  panel.style.maxHeight = (window.innerHeight - top - margin) + "px";
+  panel.style.maxHeight = (view.height - top - margin) + "px";
 }
 
 function _removeHiddenStatsPanel() {

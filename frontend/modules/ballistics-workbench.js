@@ -419,12 +419,13 @@ window.EFTForge.workbench = (function () {
             p.onPick(row);
             if (_picker === p) _renderPicker();
         });
-        tr.addEventListener('contextmenu', function (event) {
-            event.preventDefault();
-            if (row.id !== p.currentId() || !p.onRemove) return;
+        // Right click (or a long press) on the chosen row takes it out
+        const removable = function () { return row.id === p.currentId() && !!p.onRemove; };
+        EFTForge.interact.onSecondary(tr, function () {
+            if (!removable()) return;
             p.onRemove(row);
             if (_picker === p) _renderPicker();
-        });
+        }, { removes: function () { return removable() ? tr : null; } });
     }
 
     // The header shows what's in the slot now, or the slot's art, like the grid view's table

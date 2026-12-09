@@ -1646,7 +1646,7 @@ function renderAttachmentRows(items) {
           ${_smokeCellHtml(blItem)}
       `;
 
-      ghostRow.addEventListener("mouseenter", () => {
+      EFTForge.interact.onHover(ghostRow, { enter: () => {
           if (!_statBarEls || !_statBarEls.ergoFill?.isConnected) _cacheStatBarEls();
           if (!_statBarEls) return;
           const { ergoFill, ergoVal, rvFill, rvVal, rhFill, rhVal, accFill, accVal } = _statBarEls;
@@ -1669,9 +1669,7 @@ function renderAttachmentRows(items) {
               if (accFill) accFill.style.width = Math.min(bl.simAccuracyMoa / 10, 1) * 100 + "%";
               if (accVal)  accVal.textContent = bl.simAccuracyMoa.toFixed(2) + " MOA";
           }
-      });
-
-      ghostRow.addEventListener("mouseleave", () => {
+      }, leave: () => {
           if (!_statBarEls) return;
           const { ergoFill, ergoVal, rvFill, rvVal, rhFill, rhVal, accFill, accVal } = _statBarEls;
           [ergoFill, rvFill, rhFill, accFill].forEach(fill => {
@@ -1683,7 +1681,7 @@ function renderAttachmentRows(items) {
           if (rvVal)   rvVal.textContent   = bl.simRecoilV !== null ? Math.round(bl.simRecoilV) : "-";
           if (rhVal)   rhVal.textContent   = bl.simRecoilH !== null ? Math.round(bl.simRecoilH) : "-";
           if (accVal)  accVal.textContent  = bl.simAccuracyMoa !== null ? bl.simAccuracyMoa.toFixed(2) + " MOA" : "-";
-      });
+      } });
 
       fragment.appendChild(ghostRow);
   }
@@ -1820,12 +1818,13 @@ function renderAttachmentRows(items) {
         ${_smokeCellHtml(item)}
     `;
 
-    row.addEventListener("mouseenter", () => {
-        if (entry.hasConflict) return;
-        _showHoverDeltas(entry);
+    EFTForge.interact.onHover(row, {
+        enter: () => {
+            if (entry.hasConflict) return;
+            _showHoverDeltas(entry);
+        },
+        leave: () => _clearHoverDeltas(),
     });
-
-    row.addEventListener("mouseleave", () => _clearHoverDeltas());
 
     row.addEventListener("click", () => {
 
@@ -2628,7 +2627,7 @@ function _buildComboRow(entry) {
         let _elGen = 0;
         const _sleep = ms => new Promise(r => setTimeout(r, ms));
 
-        row.addEventListener("mouseenter", () => {
+        EFTForge.interact.onHover(row, { enter: () => {
             _elGen++;
             const myGen = _elGen;
             requestAnimationFrame(async () => {
@@ -2674,14 +2673,12 @@ function _buildComboRow(entry) {
 
                 runCycle();
             });
-        });
-
-        row.addEventListener("mouseleave", () => {
+        }, leave: () => {
             _elGen++;
             _comboMarquee.style.transition = "none";
             _comboMarquee.style.transform  = "translateX(0)";
             _comboMarquee.style.opacity    = "1";
-        });
+        } });
     }
 
     if (childItems.length > 0) {
@@ -2724,7 +2721,7 @@ function _buildComboRow(entry) {
         }
     }
 
-    row.addEventListener("mouseenter", () => {
+    EFTForge.interact.onHover(row, { enter: () => {
         if (!_statBarEls || !_statBarEls.ergoFill?.isConnected) _cacheStatBarEls();
         if (!_statBarEls) return;
         const { ergoFill, ergoVal, rvFill, rvVal, rhFill, rhVal } = _statBarEls;
@@ -2806,9 +2803,7 @@ function _buildComboRow(entry) {
             }
         }
         _setExtraStats(displayWeight, displayTrueErgo);
-    });
-
-    row.addEventListener("mouseleave", () => {
+    }, leave: () => {
         if (!_statBarEls || !_statBarEls.ergoFill?.isConnected) _cacheStatBarEls();
         [_statBarEls?.ergoFill, _statBarEls?.rvFill, _statBarEls?.rhFill, _statBarEls?.accFill].forEach(fill => {
             if (!fill) return;
@@ -2816,7 +2811,7 @@ function _buildComboRow(entry) {
             if (dEl) _animateDeltaBarOut(dEl);
         });
         _restoreStatBarsToCurrent();
-    });
+    } });
 
     row.addEventListener("click", async () => {
         if (entry.conflict) {

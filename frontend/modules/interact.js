@@ -215,6 +215,51 @@ window.EFTForge = window.EFTForge || {};
         };
     }
 
+    // Whether a pointer event can hover: a mouse or a pen. A finger's tap sends hover events
+    // too (and the browser's mouse events after it), which would open a preview over whatever
+    // the tap opened, with nothing to close it but another tap somewhere else.
+    function hovers(e) {
+        return !!e && e.pointerType !== "touch";
+    }
+
+    // Hover over an element with a mouse or a pen, never a finger (see hovers). enter, move and
+    // leave each get the pointer event and the hovered element. With selector, one listener on
+    // root serves every matching descendant, ones added later included, and moving between a
+    // match's own children is neither a leave nor an enter. Returns the function that unhooks it.
+    function onHover(root, { enter = null, move = null, leave = null }, { selector = null } = {}) {
+        const abort = new AbortController();
+        const opts = { signal: abort.signal };
+        if (!selector) {
+            root.addEventListener("pointerenter", (e) => { if (hovers(e) && enter) enter(e, root); }, opts);
+            if (move) root.addEventListener("pointermove", (e) => { if (hovers(e)) move(e, root); }, opts);
+            root.addEventListener("pointerleave", (e) => { if (hovers(e) && leave) leave(e, root); }, opts);
+            return () => abort.abort();
+        }
+
+        let current = null;
+        function switchTo(e, hit) {
+            if (hit === current) return;
+            const was = current;
+            current = hit;
+            if (was && leave) leave(e, was);
+            if (hit && enter) enter(e, hit);
+        }
+        root.addEventListener("pointerover", (e) => {
+            if (hovers(e)) switchTo(e, _resolve(root, e.target, selector));
+        }, opts);
+        if (move) root.addEventListener("pointermove", (e) => { if (hovers(e) && current) move(e, current); }, opts);
+        // Leaving root altogether has no pointerover inside it to follow
+        root.addEventListener("pointerout", (e) => {
+            if (!hovers(e) || !current) return;
+            const to = e.relatedTarget;
+            if (!to || typeof root.contains !== "function" || !root.contains(to)) switchTo(e, null);
+        }, opts);
+        return () => {
+            current = null;
+            abort.abort();
+        };
+    }
+
     // Where a floating box of size goes next to anchor inside viewport. anchor is a rect
     // ({ left, top, right, bottom }) or a point ({ x, y }). side is the preferred side,
     // align the box's alignment along it. We try side, then its opposite, then whichever has
@@ -267,6 +312,43 @@ window.EFTForge = window.EFTForge || {};
         left = Math.max(margin, Math.min(left, viewport.width - size.width - margin));
         top = Math.max(margin, Math.min(top, viewport.height - size.height - margin));
         return { left, top, side: chosen };
+    }
+
+    // Where a box of size goes by a cursor at point: below and right of it, flipped above or
+    // to the left where it would run out of the viewport, then kept inside the margin (its top
+    // left corner first, for a box bigger than the viewport). Pure, for the tooltip and the
+    // hover cards that follow the mouse.
+    /**
+     * @param {{ x: number, y: number }} point
+     * @param {{ width: number, height: number }} size
+     * @param {{ width: number, height: number }} viewport
+     * @param {{ offsetX?: number, offsetY?: number, margin?: number }} [options]
+     * @returns {{ left: number, top: number }}
+     */
+    function cursorSpot(point, size, viewport, { offsetX = 14, offsetY = 18, margin = 8 } = {}) {
+        let left = point.x + offsetX;
+        if (left + size.width > viewport.width - margin) left = point.x - size.width - offsetX;
+        let top = point.y + offsetY;
+        if (top + size.height > viewport.height - margin) top = point.y - size.height - offsetY;
+        left = Math.max(margin, Math.min(left, viewport.width - size.width - margin));
+        top = Math.max(margin, Math.min(top, viewport.height - size.height - margin));
+        return { left, top };
+    }
+
+    // Move el (position: fixed, laid out) by the cursor at x, y with cursorSpot. size skips
+    // measuring it, for a caller that follows every pointer move and measured it once.
+    /**
+     * @param {HTMLElement} el
+     * @param {number} x
+     * @param {number} y
+     * @param {{ offsetX?: number, offsetY?: number, margin?: number, size?: { width: number, height: number } | null }} [options]
+     */
+    function placeAtCursor(el, x, y, { size = null, ...options } = {}) {
+        const box = size || { width: el.offsetWidth, height: el.offsetHeight };
+        const spot = cursorSpot({ x, y }, box, EFTForge.shell.viewport(), options);
+        el.style.left = spot.left + "px";
+        el.style.top = spot.top + "px";
+        return spot;
     }
 
     // Measure el and move it next to anchor (an element, a rect or a point) with
@@ -367,6 +449,10 @@ window.EFTForge = window.EFTForge || {};
         placeFloating,
         place,
         floatingMode,
+        cursorSpot,
+        placeAtCursor,
         onLongPress,
+        hovers,
+        onHover,
     };
 })();

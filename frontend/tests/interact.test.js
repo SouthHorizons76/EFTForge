@@ -344,6 +344,59 @@ test("onLongPress: skip leaves the press, and its click, alone", () => {
     assert.deepEqual(seen, [true, true]);
 });
 
+test("onHover: a mouse or a pen hovers, a finger's tap never does", () => {
+    const { interact } = load();
+    const root = new FakeEl();
+    const log = [];
+    interact.onHover(root, {
+        enter: (e, el) => log.push(["enter", e.pointerType, el === root]),
+        move: (e) => log.push(["move", e.pointerType]),
+        leave: (e) => log.push(["leave", e.pointerType]),
+    });
+
+    for (const type of ["pointerenter", "pointermove", "pointerleave"]) fire(root, type, root, touch());
+    assert.deepEqual(log, []);
+
+    fire(root, "pointerenter", root, { pointerType: "mouse" });
+    fire(root, "pointermove", root, { pointerType: "pen" });
+    fire(root, "pointerleave", root, { pointerType: "mouse" });
+    assert.deepEqual(log, [["enter", "mouse", true], ["move", "pen"], ["leave", "mouse"]]);
+});
+
+test("onHover with a selector: one enter and leave per match, children and gaps included", () => {
+    const { interact } = load();
+    const root = new FakeEl();
+    const a = new FakeEl("row", root);
+    const aChild = new FakeEl("icon", a);
+    const b = new FakeEl("row", root);
+    const gap = new FakeEl("gap", root);
+    const log = [];
+    const unhook = interact.onHover(root, {
+        enter: (_e, el) => log.push(["enter", el === a ? "a" : "b"]),
+        move: (_e, el) => log.push(["move", el === a ? "a" : "b"]),
+        leave: (_e, el) => log.push(["leave", el === a ? "a" : "b"]),
+    }, { selector: ".row" });
+    const mouse = (props = {}) => ({ pointerType: "mouse", ...props });
+
+    fire(root, "pointerover", a, mouse());
+    fire(root, "pointerover", aChild, mouse());
+    fire(root, "pointermove", aChild, mouse());
+    fire(root, "pointerover", b, mouse());
+    fire(root, "pointerover", gap, mouse());
+    fire(root, "pointermove", gap, mouse());
+    fire(root, "pointerover", b, mouse());
+    // A finger passing through changes nothing
+    fire(root, "pointerover", a, touch());
+    fire(root, "pointerout", b, touch());
+    // Out of the root altogether
+    fire(root, "pointerout", b, mouse({ relatedTarget: null }));
+    assert.deepEqual(log, [["enter", "a"], ["move", "a"], ["leave", "a"], ["enter", "b"], ["leave", "b"], ["enter", "b"], ["leave", "b"]]);
+
+    unhook();
+    fire(root, "pointerover", a, mouse());
+    assert.equal(log.length, 7);
+});
+
 test("pressDrag: a mouse drags at once and ends on release", () => {
     const { interact, winFire, winListeners } = load();
     const { log } = drag(interact, "mouse");
@@ -426,4 +479,15 @@ test("placeFloating takes a point, and aligns along the side", () => {
     assert.deepEqual({ ...interact.placeFloating({ x: 500, y: 300 }, { width: 100, height: 50 }, vp, { gap: 0 }) }, { left: 500, top: 300, side: "bottom" });
     assert.deepEqual({ ...interact.placeFloating({ left: 400, top: 100, right: 500, bottom: 120 }, { width: 60, height: 50 }, vp, { align: "center" }) }, { left: 420, top: 126, side: "bottom" });
     assert.deepEqual({ ...interact.placeFloating({ left: 400, top: 100, right: 500, bottom: 120 }, { width: 60, height: 50 }, vp, { align: "end" }) }, { left: 440, top: 126, side: "bottom" });
+});
+
+test("cursorSpot sits below right of the cursor, flips near the edges, and stays inside", () => {
+    const { interact } = load();
+    const view = { width: 1000, height: 800 };
+    const size = { width: 200, height: 100 };
+    assert.deepEqual({ ...interact.cursorSpot({ x: 100, y: 100 }, size, view) }, { left: 114, top: 118 });
+    assert.deepEqual({ ...interact.cursorSpot({ x: 900, y: 750 }, size, view) }, { left: 686, top: 632 });
+    // Too tall for either side: inside the margin, its top edge first
+    assert.deepEqual({ ...interact.cursorSpot({ x: 100, y: 400 }, { width: 200, height: 900 }, view) }, { left: 114, top: 8 });
+    assert.deepEqual({ ...interact.cursorSpot({ x: 0, y: 0 }, size, view, { offsetX: 0, offsetY: 0, margin: 4 }) }, { left: 4, top: 4 });
 });

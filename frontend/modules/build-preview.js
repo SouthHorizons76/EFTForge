@@ -334,8 +334,9 @@ document.querySelectorAll(".bp-display-wrap").forEach(wrap => {
 
 // Hover tooltip for the logo, filled in on hover so it follows the current
 // language without re-rendering every copy of the logo. We register before
-// app.js's tooltip handler, so the text is in place by the time it reads it.
-document.addEventListener("mouseover", e => {
+// utils.js's tooltip handler, so the text is in place by the time it reads it, and a
+// finger's pointerover (before its long press) fills it in too.
+document.addEventListener("pointerover", e => {
     const logo = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.(".kb-working-logo"));
     if (logo) logo.dataset.tooltip = EFTForge.lang.t("bp.kitbashWorking");
 });
@@ -391,20 +392,21 @@ function _bpToggleLogoSettle(logo) {
     });
 }
 
-// The toggle is re-rendered with the tree, so listen on the document. Moves
-// between the toggle's own children are not an enter or a leave.
-document.addEventListener("mouseover", e => {
-    const btn = /** @type {Element} */ (e.target).closest?.(".bp-imggen-toggle");
-    if (!btn || btn.contains(/** @type {Node | null} */ (e.relatedTarget)) || btn.classList.contains("bp-imggen-globally-disabled")) return;
-    const logo = btn.querySelector(".kb-toggle-logo");
-    if (logo) _bpToggleLogoJump(logo);
-});
-document.addEventListener("mouseout", e => {
-    const btn = /** @type {Element} */ (e.target).closest?.(".bp-imggen-toggle");
-    if (!btn || btn.contains(/** @type {Node | null} */ (e.relatedTarget))) return;
-    const logo = btn.querySelector(".kb-toggle-logo");
-    if (logo) _bpToggleLogoSettle(logo);
-});
+// The toggle is re-rendered with the tree, so listen on the document. interact.js
+// loads after us.
+document.addEventListener("DOMContentLoaded", () => {
+    EFTForge.interact.onHover(document, {
+        enter: (_e, btn) => {
+            if (btn.classList.contains("bp-imggen-globally-disabled")) return;
+            const logo = btn.querySelector(".kb-toggle-logo");
+            if (logo) _bpToggleLogoJump(logo);
+        },
+        leave: (_e, btn) => {
+            const logo = btn.querySelector(".kb-toggle-logo");
+            if (logo) _bpToggleLogoSettle(logo);
+        },
+    }, { selector: ".bp-imggen-toggle" });
+}, { once: true });
 
 // Re-stamp the placeholder after successful generation and tree renders.
 function _bpSetPlaceholder(url) {

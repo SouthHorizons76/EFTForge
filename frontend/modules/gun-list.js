@@ -137,6 +137,7 @@ async function _ensureGunInitCached(gun) {
 }
 let _gunProximityHandler = null;
 let _gunProximityLeaveHandler = null;
+let _gunProximityUnhook = null;
 let _rafPending = false;
 let _gunResizeObserver = null;
 let _hoveredTiltCard = null;
@@ -161,8 +162,8 @@ function attachGunCardProximityEffect() {
   if (!container) return;
 
   if (_gunProximityHandler) {
-    container.removeEventListener("mousemove", _gunProximityHandler);
-    container.removeEventListener("mouseleave", _gunProximityLeaveHandler);
+    if (_gunProximityUnhook) _gunProximityUnhook();
+    _gunProximityUnhook = null;
     container.removeEventListener("scroll", _updateGunCardRects);
   }
 
@@ -276,8 +277,8 @@ function attachGunCardProximityEffect() {
     }
   };
 
-  container.addEventListener("mousemove", _gunProximityHandler);
-  container.addEventListener("mouseleave", _gunProximityLeaveHandler);
+  // A finger's tap would light and tilt the card it lands on and leave it that way
+  _gunProximityUnhook = EFTForge.interact.onHover(container, { move: _gunProximityHandler, leave: _gunProximityLeaveHandler });
   container.addEventListener("scroll", _updateGunCardRects, { passive: true });
 
   if (!_gunResizeObserver) {

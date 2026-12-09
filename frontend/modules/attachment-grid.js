@@ -1577,22 +1577,23 @@ function _buildGridDOM(slotEntries, positions, gunRow, totalRows, container, { r
     // Uses data-parent-cell-uid (set per-cell above) so identical installed items
     // are correctly distinguished - no item-ID ambiguity.
     let _pulseOverlay = null;
-    wrapper.addEventListener("mouseover", e => {
-        const cell = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".ag-cell"));
+    const _clearPulse = () => {
         if (_pulseOverlay) { _pulseOverlay.remove(); _pulseOverlay = null; }
-        if (!cell) return;
-        const parentCellUid = cell.dataset.parentCellUid;
-        if (!parentCellUid) return;
-        const parentCell = wrapper.querySelector(`.ag-cell[data-cell-uid="${parentCellUid}"]`);
-        if (parentCell) {
-            _pulseOverlay = document.createElement("div");
-            _pulseOverlay.className = "ag-pulse-overlay";
-            parentCell.appendChild(_pulseOverlay);
-        }
-    });
-    wrapper.addEventListener("mouseleave", () => {
-        if (_pulseOverlay) { _pulseOverlay.remove(); _pulseOverlay = null; }
-    });
+    };
+    EFTForge.interact.onHover(wrapper, {
+        enter: (_e, cell) => {
+            _clearPulse();
+            const parentCellUid = cell.dataset.parentCellUid;
+            if (!parentCellUid) return;
+            const parentCell = wrapper.querySelector(`.ag-cell[data-cell-uid="${parentCellUid}"]`);
+            if (parentCell) {
+                _pulseOverlay = document.createElement("div");
+                _pulseOverlay.className = "ag-pulse-overlay";
+                parentCell.appendChild(_pulseOverlay);
+            }
+        },
+        leave: _clearPulse,
+    }, { selector: ".ag-cell" });
 
     container.appendChild(wrapper);
 }

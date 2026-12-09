@@ -966,15 +966,7 @@ function _tpEnsureTooltipEl() {
 
 function _tpPosition(cx, cy) {
     if (!_tpTooltipEl) return;
-    const margin = 8, offX = 14, offY = 18;
-    const vw = window.innerWidth, vh = window.innerHeight;
-    const w = _tpTooltipEl.offsetWidth, h = _tpTooltipEl.offsetHeight;
-    let left = cx + offX;
-    if (left + w > vw - margin) left = cx - w - offX;
-    let top = cy + offY;
-    if (top + h > vh - margin) top = cy - h - offY;
-    _tpTooltipEl.style.left = Math.max(margin, left) + "px";
-    _tpTooltipEl.style.top  = Math.max(margin, top) + "px";
+    EFTForge.interact.placeAtCursor(_tpTooltipEl, cx, cy);
 }
 
 function _tpHide() {
@@ -1832,15 +1824,30 @@ function renderTabBar() {
             // Middle-click's native pan/autoscroll gesture arms on mousedown, before
             // auxclick ever fires (that only fires after mouseup) - preventing default
             // there is too late, the browser has already entered autoscroll mode.
-            if (e.button === 1) { e.preventDefault(); return; }
-            if (e.button !== 0 || /** @type {Element} */ (e.target).closest(".tab-chip-close")) return;
-            _td = { phase: "pending", tab, chip, scroll, startX: e.clientX, startY: e.clientY };
+            if (e.button === 1) e.preventDefault();
+        });
+        chip.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0 || e.isPrimary === false || /** @type {Element} */ (e.target).closest(".tab-chip-close")) return;
+            if (_td && _td.release) _td.release();
+            const pending = { phase: "pending", tab, chip, scroll, startX: e.clientX, startY: e.clientY, release: null };
+            _td = pending;
+            // A swipe along the bar stays a scroll; a finger that rests first picks the tab up
+            pending.release = EFTForge.interact.pressDrag(e, {
+                onMove: _tdMove,
+                onEnd: _tdUp,
+                onCancel: () => { if (_td === pending) _td = null; },
+            });
         });
         chip.addEventListener("auxclick", (e) => {
             if (e.button === 1) { e.preventDefault(); closeTab(tab.id); }
         });
         // Right click, the context menu key or a long press
-        EFTForge.interact.onSecondary(chip, ({ x, y }) => _showTabContextMenu(x, y, tab));
+        EFTForge.interact.onSecondary(chip, ({ x, y }) => {
+            if (_td && _td.phase === "active") return;
+            // A press held long enough for the menu isn't going to drag the tab too
+            if (_td) { _td.release?.(); _td = null; }
+            _showTabContextMenu(x, y, tab);
+        });
         chip.querySelector(".tab-chip-close")?.addEventListener("click", (e) => {
             e.stopPropagation();
             _trackXCloseClick(e);
@@ -2046,9 +2053,8 @@ function _scrollTabIntoView(tabId) {
    axis only (its transform never gets a Y component, so it can't leave the
    rail), the other chips in its pinned/unpinned group slide via CSS
    transform to open a gap at the spot it would land in, and the bar
-   auto-scrolls when the drag nears an overflowing edge. Built on plain
-   mousedown/mousemove/mouseup (like the panel resizer in app.js) rather than
-   native HTML5 drag/drop, since native drag/drop only offers a free-floating
+   auto-scrolls when the drag nears an overflowing edge. Built on pointer
+   events through interact.pressDrag rather than native HTML5 drag/drop, since native drag/drop only offers a free-floating
    ghost image with no control over its axis or the layout of siblings.
 =========================== */
 
@@ -2126,6 +2132,7 @@ function _tdBeginDrag(pending, e) {
         idx: startIdx,
         lastClientX: e.clientX,
         autoScrollRAF: null,
+        release: pending.release,
         // Measured once here rather than every mousemove and every auto-scroll
         // frame. Neither can change during a drag: the bar is position:fixed so
         // its viewport rect is stable, and dragging only applies transforms,
@@ -2231,7 +2238,7 @@ function _tdEndDrag() {
     renderTabBar();
 }
 
-document.addEventListener("mousemove", (e) => {
+function _tdMove(e) {
     if (!_td) return;
     if (_td.phase === "pending") {
         if (Math.hypot(e.clientX - _td.startX, e.clientY - _td.startY) < TD_THRESHOLD) return;
@@ -2240,12 +2247,13 @@ document.addEventListener("mousemove", (e) => {
     }
     _td.lastClientX = e.clientX;
     _tdUpdatePosition();
-}, { passive: true });
-document.addEventListener("mouseup", () => {
+}
+
+function _tdUp() {
     if (!_td) return;
     if (_td.phase === "active") { _tdSwallowNextClick(); _tdEndDrag(); }
     else _td = null;
-});
+}
 
 // Failsafe against a stuck-open tooltip. The chip-level mouseenter/mouseleave
 // pair (and renderTabBar()'s "keep it open across a re-render" reconnect) covers
@@ -2257,8 +2265,8 @@ document.addEventListener("mouseup", () => {
 // anymore, with nothing left to correct it. A document-wide mousemove check
 // self-heals on the very next real pointer movement anywhere on the page;
 // document mouseleave/blur cover the cursor or focus leaving the window.
-document.addEventListener("mousemove", (e) => {
-    if (!_tpActiveTabId) return;
+document.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || !_tpActiveTabId) return;
     // #tab-bar-scroll itself (not just .tab-chip) is exempt too - small gaps between
     // adjacent chips transiently target the scroll container, not a chip, and forcing
     // a hide there would break the connected-swap bridging (_tpScheduleShow) that

@@ -732,12 +732,14 @@ window.EFTForge.arenaCommunity = (function () {
                 const tile = /** @type {HTMLElement} */ (node);
                 const weapon = weapons[tile.dataset.arenaKey];
                 if (!weapon || !weapon.gunId) return;
-                tile.addEventListener('mouseenter', function (e) {
-                    const icon = /** @type {HTMLImageElement | null} */ (tile.querySelector('.bw-slot-icon'));
-                    loadout.hoverWeapon({ weapon: weapon, picture: icon ? icon.src : undefined, anchor: tile }, e.clientX, e.clientY);
+                EFTForge.interact.onHover(tile, {
+                    enter: function (e) {
+                        const icon = /** @type {HTMLImageElement | null} */ (tile.querySelector('.bw-slot-icon'));
+                        loadout.hoverWeapon({ weapon: weapon, picture: icon ? icon.src : undefined, anchor: tile }, e.clientX, e.clientY);
+                    },
+                    move: function (e) { loadout.hoverMove(e.clientX, e.clientY); },
+                    leave: function () { loadout.hoverHide(); },
                 });
-                tile.addEventListener('mousemove', function (e) { loadout.hoverMove(e.clientX, e.clientY); });
-                tile.addEventListener('mouseleave', function () { loadout.hoverHide(); });
             });
         });
     }

@@ -6004,6 +6004,8 @@ body.bp-working .bp-display-wrap .kb-working-logo,
   align-items: center;
   justify-content: center;
   transition: background 0.2s ease;
+  /* We pan and pinch the image ourselves, so the page doesn't scroll or zoom under it */
+  touch-action: none;
 }
 
 .mv-overlay.mv-visible {

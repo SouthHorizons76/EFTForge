@@ -98,10 +98,14 @@ interface EFTForgeInteract {
     DRAG_HOLD_MS: number;
     onSecondary(root: Element, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, removes?: ((target: Element, origin: Element) => HTMLElement | null) | null }): () => void;
     onLongPress(root: Element | Document, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, skip?: ((target: Element | Document, origin: Element) => boolean) | null, capture?: boolean }): () => void;
+    hovers(e: PointerEvent | null | undefined): boolean;
+    onHover<T extends Element | Document>(root: T, handlers: { enter?: ((e: PointerEvent, el: any) => void) | null, move?: ((e: PointerEvent, el: any) => void) | null, leave?: ((e: PointerEvent, el: any) => void) | null }, options?: { selector?: string | null }): () => void;
     pressDrag(e: PointerEvent, options?: { onMove?: ((e: PointerEvent) => void) | null, onEnd?: ((e: PointerEvent) => void) | null, onCancel?: (() => void) | null, hold?: number | null, tolerance?: number }): () => void;
     placeFloating(anchor: FloatAnchor, size: { width: number, height: number }, viewport: { width: number, height: number }, options?: FloatOptions): { left: number, top: number, side: FloatSide };
     place(el: HTMLElement, anchor: Element | FloatAnchor, options?: FloatOptions): { left: number, top: number, side: FloatSide };
     floatingMode(): "sheet" | "popover";
+    cursorSpot(point: { x: number, y: number }, size: { width: number, height: number }, viewport: { width: number, height: number }, options?: { offsetX?: number, offsetY?: number, margin?: number }): { left: number, top: number };
+    placeAtCursor(el: HTMLElement, x: number, y: number, options?: { offsetX?: number, offsetY?: number, margin?: number, size?: { width: number, height: number } | null }): { left: number, top: number };
 }
 
 declare var EFTForge: EFTForgeNamespace;

@@ -364,13 +364,15 @@ function showToast(title, message, duration = 3000, color = "#e74c3c", actions =
     toast.appendChild(progressEl);
 
     const state = { titleEl, bodyEl, contentEl, iconColEl, progressEl, actionsEl: null, timerId: null, isHovered: false };
-    toast.addEventListener("mouseenter", () => {
-        state.isHovered = true;
-        _pauseToastTimer(state);
-    });
-    toast.addEventListener("mouseleave", () => {
-        state.isHovered = false;
-        _resumeToastTimer(state);
+    EFTForge.interact.onHover(toast, {
+        enter: () => {
+            state.isHovered = true;
+            _pauseToastTimer(state);
+        },
+        leave: () => {
+            state.isHovered = false;
+            _resumeToastTimer(state);
+        },
     });
     state.dismiss = () => {
         toast.classList.remove("show");
@@ -966,27 +968,10 @@ function _csAutoAttach(el) {
     let _lastX = 0;
     let _lastY = 0;
 
-    const OFFSET_X = 14;
-    const OFFSET_Y = 18;
-
+    // Below-right of the cursor, flipped near the edges; a tall card (an armor's inserts and
+    // plates) that fits neither below nor above it stays inside the window, top edge first
     function position(cx, cy) {
-        const margin = 8;
-        const { width: vw, height: vh } = EFTForge.shell.viewport();
-
-        // Default: below-right of cursor; flip when near viewport edges
-        let left = cx + OFFSET_X;
-        if (left + _tipW > vw - margin) left = cx - _tipW - OFFSET_X;
-
-        let top = cy + OFFSET_Y;
-        if (top + _tipH > vh - margin) top = cy - _tipH - OFFSET_Y;
-
-        // A tall card (an armor's inserts and plates) can fit neither below nor above the
-        // cursor: keep it inside the window, its top edge first when it's taller than that
-        left = Math.max(margin, Math.min(left, vw - _tipW - margin));
-        top = Math.max(margin, Math.min(top, vh - _tipH - margin));
-
-        tip.style.left = left + "px";
-        tip.style.top  = top  + "px";
+        EFTForge.interact.placeAtCursor(tip, cx, cy, { size: { width: _tipW, height: _tipH } });
     }
 
     function show(target, cx, cy, anchor = null) {
@@ -1268,7 +1253,7 @@ function _sleep(ms) {
 // marquees (attachment table rows, stats panel, community cards) until they
 // happen to re-render.
 function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } = {}) {
-    const scope = { alive: true, observers: [], listeners: [] };
+    const scope = { alive: true, observers: [], unhooks: [] };
 
     container.querySelectorAll(".marquee-text").forEach(el => {
         const parent = el.parentElement;
@@ -1370,9 +1355,7 @@ function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } =
             // Start scrolling when the row is hovered, reset immediately on leave
             const row = parent.closest(hoverTarget);
             if (row) {
-                row.addEventListener("mouseenter", startMarquee);
-                row.addEventListener("mouseleave", resetEl);
-                scope.listeners.push([row, "mouseenter", startMarquee], [row, "mouseleave", resetEl]);
+                scope.unhooks.push(EFTForge.interact.onHover(row, { enter: startMarquee, leave: resetEl }));
             }
             // ResizeObserver only resets position - no ambient animation
             const ro = new ResizeObserver(resetEl);
@@ -1395,9 +1378,9 @@ function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } =
             const i = _marqueeObservers.indexOf(ro);
             if (i !== -1) _marqueeObservers.splice(i, 1);
         }
-        for (const [el, type, fn] of scope.listeners) el.removeEventListener(type, fn);
+        for (const unhook of scope.unhooks) unhook();
         scope.observers = [];
-        scope.listeners = [];
+        scope.unhooks = [];
     };
 }
 
@@ -1572,8 +1555,9 @@ EFTForge.utils.initDotParallax = function (dots, container) {
     // Move only the dots' own layer so we can shift the grid without repainting.
     function _apply() {
         _rafPending = false;
-        const x = (_mouseX / window.innerWidth  - 0.5) * STRENGTH;
-        const y = (_mouseY / window.innerHeight - 0.5) * STRENGTH;
+        const view = EFTForge.shell.viewport();
+        const x = (_mouseX / view.width  - 0.5) * STRENGTH;
+        const y = (_mouseY / view.height - 0.5) * STRENGTH;
         if (x === _offset[0] && y === _offset[1]) return;
         _offset = [x, y];
         dots.style.transform = `translate3d(${x}px, ${y}px, 0)`;
@@ -1595,7 +1579,8 @@ EFTForge.utils.initDotParallax = function (dots, container) {
         dots.style.backgroundPosition = `${-r.left}px ${-r.top}px`;
     }
 
-    document.addEventListener("mousemove", e => pointer(e.clientX, e.clientY), { passive: true });
+    // A finger's tap would jolt the dots toward it, so only a hovering pointer moves them
+    document.addEventListener("pointermove", e => { if (e.pointerType !== "touch") pointer(e.clientX, e.clientY); }, { passive: true });
     new ResizeObserver(_align).observe(container);
     _align();
     window.EFTForge = window.EFTForge || {};

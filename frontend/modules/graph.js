@@ -666,7 +666,7 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     const _rightPanel  = container.closest(".right-panel");
     const _attHeader   = /** @type {HTMLElement | null} */ (document.querySelector(".att-table-header"));
     const _headerH     = _attHeader ? _attHeader.offsetHeight : 60;
-    const _availH      = _rightPanel ? _rightPanel.clientHeight : window.innerHeight;
+    const _availH      = _rightPanel ? _rightPanel.clientHeight : EFTForge.shell.viewport().height;
     const _targetH_px  = Math.max(_availH - _headerH - 48, 240);
     const _containerW  = Math.max(container.offsetWidth || 520, 300);
     container.style.height = _targetH_px + "px";

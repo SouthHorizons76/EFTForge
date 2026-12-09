@@ -1512,8 +1512,9 @@ window.EFTForge = window.EFTForge || {};
             + `<span class="b3d-gamefiles-thanks-text">${escapeHtml(_t("b3d.gfThanks"))}</span>`;
         const r = _gameFilesToggle?.isConnected ? _gameFilesToggle.getBoundingClientRect() : null;
         const visible = r && r.width > 0;
-        el.style.left = (visible ? r.left + r.width / 2 : window.innerWidth - 110) + "px";
-        el.style.top = (visible ? r.top - 8 : window.innerHeight - 60) + "px";
+        const view = EFTForge.shell.viewport();
+        el.style.left = (visible ? r.left + r.width / 2 : view.width - 110) + "px";
+        el.style.top = (visible ? r.top - 8 : view.height - 60) + "px";
         document.body.appendChild(el);
         setTimeout(() => el.remove(), THANKS_LIFETIME_MS);
     }

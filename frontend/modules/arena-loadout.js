@@ -1808,12 +1808,14 @@ window.EFTForge.arenaLoadout = (function () {
             tile.addEventListener('keydown', function (e) {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _openSlot(key); }
             });
-            tile.addEventListener('contextmenu', function (e) { _slotMenu(e, key); });
+            _onMenu(tile, function (at) { _slotMenu(at, key); });
             // A weapon shows its build's stats and its rounds on hover
             if (WEAPON_SLOTS.indexOf(key) !== -1 && tile.classList.contains('is-equipped')) {
-                tile.addEventListener('mouseenter', function (e) { _wtScheduleShow(key, e.clientX, e.clientY); });
-                tile.addEventListener('mousemove', function (e) { _wtMove(e.clientX, e.clientY); });
-                tile.addEventListener('mouseleave', _wtHide);
+                EFTForge.interact.onHover(tile, {
+                    enter: function (e) { _wtScheduleShow(key, e.clientX, e.clientY); },
+                    move: function (e) { _wtMove(e.clientX, e.clientY); },
+                    leave: _wtHide,
+                });
                 _addEditButton(tile, key);
             }
             // An equipped slot can be dragged: onto another slot of its kind, or onto the list to discard
@@ -1921,15 +1923,7 @@ window.EFTForge.arenaLoadout = (function () {
 
     function _wtPosition() {
         if (!_wtEl) return;
-        const margin = 8;
-        const w = _wtEl.offsetWidth;
-        const h = _wtEl.offsetHeight;
-        let left = _wtX + 14;
-        if (left + w > window.innerWidth - margin) left = _wtX - w - 14;
-        let top = _wtY + 18;
-        if (top + h > window.innerHeight - margin) top = _wtY - h - 18;
-        _wtEl.style.left = Math.max(margin, left) + 'px';
-        _wtEl.style.top = Math.max(margin, top) + 'px';
+        EFTForge.interact.placeAtCursor(_wtEl, _wtX, _wtY);
     }
 
     /**
@@ -2789,9 +2783,11 @@ window.EFTForge.arenaLoadout = (function () {
         el.appendChild(mp);
         if (gear.carry_kind === 'magazine') {
             // A magazine shows what's in it on hover, as a weapon does
-            el.addEventListener('mouseenter', function (e) { _wtScheduleShow({ mag: index }, e.clientX, e.clientY); });
-            el.addEventListener('mousemove', function (e) { _wtMove(e.clientX, e.clientY); });
-            el.addEventListener('mouseleave', _wtHide);
+            EFTForge.interact.onHover(el, {
+                enter: function (e) { _wtScheduleShow({ mag: index }, e.clientX, e.clientY); },
+                move: function (e) { _wtMove(e.clientX, e.clientY); },
+                leave: _wtHide,
+            });
         } else {
             el.dataset.tooltip = item.name || '';
         }
@@ -2820,7 +2816,7 @@ window.EFTForge.arenaLoadout = (function () {
                 _showPicker();
             }
         });
-        el.addEventListener('contextmenu', function (e) { _carriedMenu(e, index); });
+        _onMenu(el, function (at) { _carriedMenu(at, index); });
         return el;
     }
 
@@ -2855,10 +2851,25 @@ window.EFTForge.arenaLoadout = (function () {
         if (e.key === 'Escape') _closeMenu();
     }
 
+    // An item's menu opens on its secondary action: right click, the context menu key or a long
+    // press. A press that was about to drag the item stops, so lifting the finger leaves the
+    // menu open. Where one item with a menu sits inside another, only the innermost opens.
+    function _onMenu(node, open) {
+        node.classList.add('arena-has-menu');
+        EFTForge.interact.onSecondary(node, function (press) {
+            const owner = press.origin && typeof press.origin.closest === 'function' ? press.origin.closest('.arena-has-menu') : null;
+            if (owner && owner !== node) return;
+            if (_drag) {
+                if (_drag.started) return;
+                _dragCancel();
+            }
+            open({ x: press.x, y: press.y });
+        });
+    }
+
+    // at: where the menu opens, { x, y }
     /** @param {{ icon: string, label: string, danger?: boolean, run: function }[]} entries */
-    function _openMenu(e, entries) {
-        e.preventDefault();
-        e.stopPropagation();
+    function _openMenu(at, entries) {
         _closeMenu();
         if (!entries.length) return;
         const menu = document.createElement('div');
@@ -2883,10 +2894,8 @@ window.EFTForge.arenaLoadout = (function () {
             menu.appendChild(button);
         });
         document.body.appendChild(menu);
-        // Opens down and right of the cursor, kept on screen
-        const rect = menu.getBoundingClientRect();
-        menu.style.left = Math.max(4, Math.min(e.clientX, window.innerWidth - rect.width - 4)) + 'px';
-        menu.style.top = Math.max(4, Math.min(e.clientY, window.innerHeight - rect.height - 4)) + 'px';
+        // Opens down and right of the cursor, up where there's no room below, kept on screen
+        EFTForge.interact.place(menu, at, { side: 'bottom', gap: 0, margin: 4 });
         _menuEl = menu;
         document.addEventListener('pointerdown', _menuOutside, true);
         document.addEventListener('keydown', _menuKey, true);
@@ -2902,7 +2911,7 @@ window.EFTForge.arenaLoadout = (function () {
     }
 
     // A board slot's menu: a weapon's and gear's entries, a plate's or helmet part's Discard
-    function _slotMenu(e, key) {
+    function _slotMenu(at, key) {
         const entries = [];
         const parts = key.split(':');
         if (WEAPON_SLOTS.indexOf(key) !== -1) {
@@ -2942,11 +2951,11 @@ window.EFTForge.arenaLoadout = (function () {
             }
             entries.push({ icon: 'discard', label: _t('arena.menu.discard'), danger: true, run: function () { _clearSlot(key); } });
         }
-        _openMenu(e, entries);
+        _openMenu(at, entries);
     }
 
     // A carried item's menu
-    function _carriedMenu(e, index) {
+    function _carriedMenu(at, index) {
         const c = _loadout.carried[index];
         if (!c) return;
         const gear = (_data && _data.gear[c.id]) || _item(c.id) || {};
@@ -2960,7 +2969,7 @@ window.EFTForge.arenaLoadout = (function () {
             if (_pick.target && _pick.target.kind === 'load') _pick.target = null;
             _changed();
         } });
-        _openMenu(e, entries);
+        _openMenu(at, entries);
     }
 
     /* ---- Loading and unloading rounds ---- */

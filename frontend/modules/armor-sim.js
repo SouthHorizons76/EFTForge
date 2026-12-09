@@ -1108,16 +1108,7 @@ window.EFTForge.armorSim = (function () {
     function _placeDuraPop() {
         if (!_duraPop) return;
         if (!_duraPop.anchor.isConnected) { _closeDuraPop(); return; }
-        const at = _duraPop.anchor.getBoundingClientRect();
-        const node = _duraPop.node;
-        const width = node.offsetWidth;
-        const height = node.offsetHeight;
-        const gap = 6;
-        let top = at.bottom + gap;
-        if (top + height > window.innerHeight - 8 && at.top - gap - height > 8) top = at.top - gap - height;
-        const left = Math.min(Math.max(at.right - width, 8), window.innerWidth - width - 8);
-        node.style.top = Math.round(top) + 'px';
-        node.style.left = Math.round(left) + 'px';
+        EFTForge.interact.place(_duraPop.node, _duraPop.anchor, { side: 'bottom', align: 'end', gap: 6 });
     }
 
     // Rerun the results on a confirmed value, once per change

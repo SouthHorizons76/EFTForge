@@ -28,6 +28,9 @@ const JS_RULES = {
     windowSize: /\binner(?:Width|Height)\b/g,
     // Interactions a finger can't make: use interact.onSecondary and its siblings
     mouseOnly: /addEventListener\(\s*["'](?:contextmenu|mouseenter|mouseover)["']|\bon(?:contextmenu|mouseenter|mouseover)\s*=/gi,
+    // Drags a finger can't make: a moving finger sends no mousemove. Use pointer events, and
+    // interact.pressDrag where the page scrolls under the item
+    mouseDrag: /addEventListener\(\s*["'](?:mousemove|mouseup)["']|\bon(?:mousemove|mouseup)\s*=/gi,
     // The old mobile mode's own helpers and markup
     mobileMode: /\b(?:open|close)MobileRightPanel\b|mobile-(?:right-open|publish-mode|publish-tray|panel-backdrop|drawer-back|drag-handle)/g,
 };

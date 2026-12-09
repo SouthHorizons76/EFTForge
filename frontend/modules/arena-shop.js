@@ -659,14 +659,13 @@ window.EFTForge.arenaShop = (function () {
                 if (_active) EFTForge.shell.openSide();
             };
             tile.addEventListener('click', toggle);
-            // Right click empties the slot, as the game's does
-            tile.addEventListener('contextmenu', function (e) {
-                e.preventDefault();
+            // Right click (or a long press) empties the slot, as the game's right click does
+            EFTForge.interact.onSecondary(tile, function () {
                 if (!tile.classList.contains('is-equipped')) return;
                 _setGear(side, slot, '');
                 _save();
                 _redraw();
-            });
+            }, { removes: function () { return tile.classList.contains('is-equipped') ? tile : null; } });
             tile.addEventListener('keydown', function (e) {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
             });
@@ -852,9 +851,11 @@ window.EFTForge.arenaShop = (function () {
     function _wireHover(node, spec) {
         const loadout = EFTForge.arenaLoadout;
         if (!loadout || !loadout.hoverWeapon) return;
-        node.addEventListener('mouseenter', function (e) { if (!_drag) loadout.hoverWeapon(spec(), e.clientX, e.clientY, HOVER_DELAY); });
-        node.addEventListener('mousemove', function (e) { loadout.hoverMove(e.clientX, e.clientY); });
-        node.addEventListener('mouseleave', function () { loadout.hoverHide(); });
+        EFTForge.interact.onHover(node, {
+            enter: function (e) { if (!_drag) loadout.hoverWeapon(spec(), e.clientX, e.clientY, HOVER_DELAY); },
+            move: function (e) { loadout.hoverMove(e.clientX, e.clientY); },
+            leave: function () { loadout.hoverHide(); },
+        });
     }
 
     function _hoverHide() {

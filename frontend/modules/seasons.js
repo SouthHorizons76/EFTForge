@@ -365,7 +365,7 @@ window.EFTForge = window.EFTForge || {};
         const update = () => {
             queued = false;
             const w = layer.offsetWidth, h = layer.offsetHeight;
-            const left = (window.innerWidth - w) / 2;
+            const left = (EFTForge.shell.viewport().width - w) / 2;
             const tucked = layer.classList.contains("season-dodged");
             const pad = tucked ? MARGIN : 0;
             const over = x >= left - pad && x <= left + w + pad && y >= 0 && y <= h + pad;
