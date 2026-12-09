@@ -30,7 +30,7 @@ Use it at **[eftforge.com](https://eftforge.com)**. Item stats come straight fro
 
 </div>
 
-Kitbash! is the rendering engine behind EFTForge, made by [Morph1ne](https://github.com/SouthHorizons76). It has two parts:
+Kitbash! is the rendering engine behind EFTForge. It has two parts:
 - **3D engine:** runs the 3D builder
 - **2D sprite compositor:** draws every build image on the site, from the live workbench preview to community build cards
 

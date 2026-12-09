@@ -959,6 +959,8 @@ function _csAutoAttach(el) {
     }
 
     let activeTarget = null;
+    // The element a tooltip opened by a long press sits beside; null while it follows a mouse
+    let _anchor = null;
     let _tipW = 0;
     let _tipH = 0;
     let _lastX = 0;
@@ -969,8 +971,7 @@ function _csAutoAttach(el) {
 
     function position(cx, cy) {
         const margin = 8;
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
+        const { width: vw, height: vh } = EFTForge.shell.viewport();
 
         // Default: below-right of cursor; flip when near viewport edges
         let left = cx + OFFSET_X;
@@ -988,7 +989,7 @@ function _csAutoAttach(el) {
         tip.style.top  = top  + "px";
     }
 
-    function show(target, cx, cy) {
+    function show(target, cx, cy, anchor = null) {
         const html = target.dataset.tooltipHtml;
         const text = target.dataset.tooltip;
         if (!html && !text) return;
@@ -1001,10 +1002,13 @@ function _csAutoAttach(el) {
         }
         tip.classList.add("visible");
         activeTarget = target;
-        // Read dimensions once after content is set; reused on every mousemove.
+        _anchor = anchor;
+        // Read dimensions once after content is set; reused on every pointer move.
         _tipW = tip.offsetWidth;
         _tipH = tip.offsetHeight;
-        position(cx, cy);
+        // A finger would cover a tooltip at its own spot, so a pressed one sits above the element
+        if (anchor) EFTForge.interact.place(tip, anchor, { side: "top", align: "center", gap: 8 });
+        else position(cx, cy);
     }
 
     // A tooltip on (or inside) a [data-tooltip-delay] element waits that many ms of hover
@@ -1023,15 +1027,16 @@ function _csAutoAttach(el) {
         _cancelPending();
         tip.classList.remove("visible", "html-tip");
         activeTarget = null;
+        _anchor = null;
     }
 
     // Re-reads target.dataset.tooltip and repaints - for callers that mutate
     // the tooltip text of the currently-hovered element (e.g. a delete button
-    // swapping to a "Confirm?" prompt). mouseover only fires on a fresh
+    // swapping to a "Confirm?" prompt). pointerover only fires on a fresh
     // hover, so without this the new text wouldn't show until the mouse left
     // and re-entered the element.
     function refresh(target) {
-        if (target === activeTarget) show(target, _lastX, _lastY);
+        if (target === activeTarget) show(target, _lastX, _lastY, _anchor);
     }
 
     // A tooltip for something outside our page (the 3D viewer's frame reports its own),
@@ -1044,29 +1049,37 @@ function _csAutoAttach(el) {
         show(EXTERNAL, cx, cy);
     }
 
-    document.addEventListener("mousemove", (e) => {
+    // The element whose tooltip el shows, if any. With adopt, a native title becomes
+    // data-tooltip, so the browser never shows its default tooltip (e.g. from markdown content)
+    function tipTarget(el, adopt) {
+        if (!el || typeof el.closest !== "function") return null;
+        const target = /** @type {HTMLElement | null} */ (el.closest("[data-tooltip], [data-tooltip-html]"));
+        if (target) return target;
+        const titled = /** @type {HTMLElement | null} */ (el.closest("[title]"));
+        const text = titled ? titled.getAttribute("title") : null;
+        if (!text) return null;
+        if (adopt) {
+            titled.dataset.tooltip = text;
+            titled.removeAttribute("title");
+        }
+        return titled;
+    }
+
+    // Hover means a mouse or a pen. A tap also sends hover events (and the browser's mouse
+    // events after it), which would leave a tooltip standing over whatever the tap opened, so
+    // a finger never hovers here: it long presses instead.
+    const hovers = (e) => e.pointerType !== "touch";
+
+    document.addEventListener("pointermove", (e) => {
+        if (!hovers(e)) return;
         _lastX = e.clientX;
         _lastY = e.clientY;
-        if (activeTarget) position(e.clientX, e.clientY);
+        if (activeTarget && !_anchor) position(e.clientX, e.clientY);
     }, { passive: true });
 
-    document.addEventListener("mouseover", (e) => {
-        let target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-tooltip], [data-tooltip-html]"));
-
-        // Convert native title attributes to data-tooltip on first hover so
-        // the browser never shows its default tooltip (e.g. from markdown content)
-        if (!target) {
-            const titled = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[title]"));
-            if (titled) {
-                const text = titled.getAttribute("title");
-                if (text) {
-                    titled.dataset.tooltip = text;
-                    titled.removeAttribute("title");
-                    target = titled;
-                }
-            }
-        }
-
+    document.addEventListener("pointerover", (e) => {
+        if (!hovers(e)) return;
+        const target = tipTarget(/** @type {Element} */ (e.target), true);
         if (!target) { hide(); return; }
         if (target === activeTarget || target === _pendingTarget) return;
         const holder = /** @type {HTMLElement | null} */ (target.closest("[data-tooltip-delay]"));
@@ -1086,8 +1099,27 @@ function _csAutoAttach(el) {
         show(target, e.clientX, e.clientY);
     });
 
-    // Hide when mouse leaves the document
-    document.addEventListener("mouseleave", hide, true);
+    // Hide when the mouse leaves an element (the next pointerover shows the one it entered)
+    document.addEventListener("pointerleave", (e) => { if (hovers(e)) hide(); }, true);
+
+    // A pressed tooltip stays until the next touch anywhere, a scroll or a change of layout
+    document.addEventListener("pointerdown", () => { if (_anchor) hide(); }, true);
+    document.addEventListener("scroll", () => { if (_anchor) hide(); }, { capture: true, passive: true });
+    EFTForge.shell.onChange(() => { if (_anchor) hide(); });
+
+    // A long press shows the tooltip of what's under the finger. Something with its own long
+    // press (onSecondary's rows and chips) keeps it. interact.js loads after us.
+    function hookPress() {
+        EFTForge.interact.onLongPress(document, ({ origin }) => {
+            const target = tipTarget(origin, true);
+            if (target) show(target, 0, 0, target);
+        }, {
+            capture: true,
+            skip: (_, origin) => !tipTarget(origin, false) || !!origin.closest(".ix-secondary"),
+        });
+    }
+    if (EFTForge.interact) hookPress();
+    else document.addEventListener("DOMContentLoaded", hookPress, { once: true });
 
     window.EFTForge.tooltip = { hide, refresh, showAt };
 })();

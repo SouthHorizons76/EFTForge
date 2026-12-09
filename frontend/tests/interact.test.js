@@ -274,6 +274,76 @@ function drag(interact, pointerType, opts = {}) {
     return { log, stop };
 }
 
+test("onLongPress: a finger's long press fires and swallows its click, a mouse never fires it", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    const calls = [];
+    interact.onLongPress(root, (e) => calls.push(e));
+
+    fire(root, "pointerdown", root, { pointerType: "mouse" });
+    advance(1000);
+    fire(root, "pointerdown", root, { pointerType: "mouse", button: 2 });
+    advance(1000);
+    // The context menu key and a right click are someone else's business
+    assert.equal(fire(root, "contextmenu", root).defaultPrevented, false);
+    assert.equal(calls.length, 0);
+
+    fire(root, "pointerdown", root, touch(30, 40));
+    fire(root, "pointermove", root, touch(32, 41));
+    advance(interact.LONG_PRESS_MS);
+    assert.deepEqual(calls.map(c => [c.source, c.x, c.y]), [["touch", 30, 40]]);
+    fire(root, "pointerup", root, touch(30, 40));
+    assert.equal(fire(root, "click", root).defaultPrevented, true);
+
+    // A tap or a swipe is not a press
+    fire(root, "pointerdown", root, touch());
+    advance(100);
+    fire(root, "pointerup", root, touch());
+    assert.equal(fire(root, "click", root).defaultPrevented, false);
+    fire(root, "pointerdown", root, touch(10, 10));
+    fire(root, "pointermove", root, touch(10, 40));
+    advance(1000);
+    assert.equal(calls.length, 1);
+});
+
+test("onLongPress: Android's early contextmenu fires the press at once, and its echo is blocked", () => {
+    const { interact, advance, timerCount } = load();
+    const root = new FakeEl();
+    let calls = 0;
+    interact.onLongPress(root, () => calls++);
+
+    fire(root, "pointerdown", root, touch());
+    advance(300);
+    assert.equal(fire(root, "contextmenu", root).defaultPrevented, true);
+    assert.equal(calls, 1);
+    assert.equal(timerCount(), 0);
+    assert.equal(fire(root, "contextmenu", root).defaultPrevented, true);
+
+    advance(5000);
+    assert.equal(fire(root, "contextmenu", root).defaultPrevented, false);
+    assert.equal(calls, 1);
+});
+
+test("onLongPress: skip leaves the press, and its click, alone", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    const busy = new FakeEl("busy", root);
+    let calls = 0;
+    const seen = [];
+    interact.onLongPress(root, () => calls++, { skip: (target, origin) => { seen.push(target === root); return !!origin.closest(".busy"); } });
+
+    fire(root, "pointerdown", busy, touch());
+    advance(1000);
+    fire(root, "pointerup", busy, touch());
+    assert.equal(fire(root, "click", busy).defaultPrevented, false);
+    assert.equal(calls, 0);
+
+    fire(root, "pointerdown", root, touch());
+    advance(1000);
+    assert.equal(calls, 1);
+    assert.deepEqual(seen, [true, true]);
+});
+
 test("pressDrag: a mouse drags at once and ends on release", () => {
     const { interact, winFire, winListeners } = load();
     const { log } = drag(interact, "mouse");

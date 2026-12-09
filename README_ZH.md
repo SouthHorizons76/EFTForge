@@ -30,7 +30,7 @@
 
 </div>
 
-Kitbash! 是 EFTForge 背后的渲染引擎，由 [Morph1ne](https://github.com/SouthHorizons76) 开发。它包含两部分：
+Kitbash! 是 EFTForge 背后的渲染引擎。它包含两部分：
 - **3D 引擎**：驱动 3D 改装界面
 - **2D 精灵图合成器**：绘制站内所有配置图像，从工作台实时预览到社区方案卡片
 

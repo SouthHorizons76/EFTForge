@@ -145,6 +145,76 @@ window.EFTForge = window.EFTForge || {};
         };
     }
 
+    // A long press with a finger or pen and nothing else, for what only a finger needs a
+    // gesture for (the tooltip's stand-in for hover); a mouse never fires it, and neither does
+    // the context menu key. skip(target, origin), asked when the press starts, leaves a press
+    // to someone else. As with onSecondary, the press swallows the click that ends it, and a
+    // contextmenu the browser sends for it (Android sends one during a long press, sometimes
+    // before our timer) is blocked, firing the press then if it hasn't fired yet. capture
+    // listens in the capture phase, so a root like the document sees every press. Returns
+    // the function that unhooks it.
+    function onLongPress(root, handler, { selector = null, delay = LONG_PRESS_MS, skip = null, capture = false } = {}) {
+        const abort = new AbortController();
+        const opts = { signal: abort.signal, capture };
+        let timer = null;
+        let press = null;
+        let swallowClick = false;
+        let firedAt = -Infinity;
+
+        function cancel() {
+            if (timer) clearTimeout(timer);
+            timer = null;
+            press = null;
+        }
+
+        function fire() {
+            const p = press;
+            cancel();
+            if (!p) return;
+            swallowClick = true;
+            firedAt = now();
+            handler({ target: p.target, origin: p.origin, x: p.x, y: p.y, source: "touch" });
+        }
+
+        root.addEventListener("pointerdown", (e) => {
+            swallowClick = false;
+            cancel();
+            if (e.pointerType === "mouse" || e.button === 2 || e.isPrimary === false) return;
+            const target = _resolve(root, e.target, selector);
+            if (!target || (skip && skip(target, e.target))) return;
+            press = { target, origin: e.target, x: e.clientX, y: e.clientY };
+            timer = setTimeout(fire, delay);
+        }, opts);
+
+        root.addEventListener("pointermove", (e) => {
+            if (!press) return;
+            if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_TOLERANCE_PX) cancel();
+        }, opts);
+        root.addEventListener("pointerup", cancel, opts);
+        root.addEventListener("pointercancel", cancel, opts);
+
+        root.addEventListener("click", (e) => {
+            if (!swallowClick) return;
+            swallowClick = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }, { capture: true, signal: abort.signal });
+
+        root.addEventListener("contextmenu", (e) => {
+            if (press) {
+                e.preventDefault();
+                fire();
+            } else if (now() - firedAt < TOUCH_ECHO_MS) {
+                e.preventDefault();
+            }
+        }, opts);
+
+        return () => {
+            cancel();
+            abort.abort();
+        };
+    }
+
     // Where a floating box of size goes next to anchor inside viewport. anchor is a rect
     // ({ left, top, right, bottom }) or a point ({ x, y }). side is the preferred side,
     // align the box's alignment along it. We try side, then its opposite, then whichever has
@@ -297,5 +367,6 @@ window.EFTForge = window.EFTForge || {};
         placeFloating,
         place,
         floatingMode,
+        onLongPress,
     };
 })();
