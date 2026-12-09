@@ -887,7 +887,15 @@ function largeScreenHint() {
 // What the page needs from the shell beyond its CSS: the publish tray opens the side page,
 // and the build controls' labels and the header follow the layout as it changes.
 function initShellLayout() {
-    document.getElementById("publish-tray")?.addEventListener("click", () => EFTForge.shell.openSide());
+    // The publish tab: from the build it opens the confirmation, from the confirmation it goes back
+    const tray = document.getElementById("publish-tray");
+    const toggleSide = () => (EFTForge.shell.isSideOpen() ? EFTForge.shell.closeSide() : EFTForge.shell.openSide());
+    tray?.addEventListener("click", toggleSide);
+    tray?.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        toggleSide();
+    });
     syncLayoutLabels();
     EFTForge.shell.onChange(({ layoutChanged, inputChanged }) => {
         if (layoutChanged) syncLayoutLabels();
@@ -1547,11 +1555,11 @@ async function switchLang(lang) {
 }
 
 /* ===========================
-   DEV MODAL (localhost only)
+   DEV MODAL (local dev only: this PC, or a phone reaching it over the LAN or Tailscale)
 =========================== */
 
 (function () {
-    if (location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+    if (!EFTForge.config.IS_LOCAL_DEV) return;
 
     const DEV_SETTINGS_KEY = "eftforge_devtools";
 

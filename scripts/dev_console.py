@@ -45,7 +45,15 @@ def default_procs():
     ]
     kitbash = os.environ.get("KITBASH_REPO") or os.path.join(ROOT, "..", "Kitbash")
     if os.path.isfile(os.path.join(kitbash, "viewer", "frame.html")):
-        procs.append(("viewer", "Kitbash! viewer", [VENV_PY, "-m", "http.server", "8765"], os.path.normpath(kitbash)))
+        # Not plain http.server: its 5 connection queue refuses a phone's burst through `tailscale serve`
+        procs.append(
+            (
+                "viewer",
+                "Kitbash! viewer",
+                [VENV_PY, os.path.join(ROOT, "scripts", "serve_static.py"), "8765"],
+                os.path.normpath(kitbash),
+            )
+        )
     return procs
 
 

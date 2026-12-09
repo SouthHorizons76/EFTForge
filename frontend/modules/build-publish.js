@@ -22,10 +22,10 @@ async function showPublishConfirmPanel(buildName, entryId) {
     syncPublishLockedButtons();
     document.getElementById("panel-resizer")?.classList.add("publish-mode");
 
-    // On a narrow screen the confirmation opens on the side page, and a bar along the
-    // bottom brings it back from the build (only the narrow layout's CSS shows the bar)
-    const tray = document.getElementById("publish-tray");
-    if (tray) tray.textContent = t("publish.mobileTray");
+    // On a narrow screen the confirmation opens on the side page, and a tab on the edge it
+    // slides in from goes between it and the build (only the narrow layout's CSS shows the tab)
+    const trayLabel = document.getElementById("publish-tray-label");
+    if (trayLabel) trayLabel.textContent = t("publish.mobileTray");
     document.body.classList.add("publishing");
     EFTForge.shell.openSide();
 

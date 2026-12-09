@@ -1,5 +1,6 @@
 """Health, sync status, data version, and the hyperactive sync admin switch."""
 
+import ipaddress
 import json
 import os
 import subprocess
@@ -131,11 +132,25 @@ def get_dev_sync_notice():
     return {"changed": True, "kind": kind}
 
 
+# Tailscale hands out addresses from the shared range, which ipaddress doesn't count as private
+_TAILSCALE_V4 = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _is_dev_client(host: str) -> bool:
+    # The PC itself, or a device of the developer's own reaching the dev server over the LAN or
+    # Tailscale (a phone), the same clients main.py's dev CORS lets in
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private or ip in _TAILSCALE_V4
+
+
 def _require_local_dev(request: Request) -> None:
     # 404 rather than 403 so these routes look absent anywhere but a reset.py
-    # dev server, and only a direct loopback client may use them.
+    # dev server, and only a direct client on this machine or the developer's own network may use them.
     client = request.client.host if request.client else ""
-    if not LOCAL_DEV or client not in ("127.0.0.1", "::1"):
+    if not LOCAL_DEV or not _is_dev_client(client):
         raise HTTPException(status_code=404, detail="Not Found")
 
 

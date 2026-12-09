@@ -12,6 +12,13 @@ const _desktop = window.__EFTFORGE_DESKTOP__ || null;
 const _isLanDev = /^(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[a-z0-9-]+\.local|[a-z0-9.-]+\.ts\.net)$/i.test(location.hostname);
 const _isLocalDev = ["localhost", "127.0.0.1"].includes(location.hostname) || _isLanDev;
 const _devHost = _isLanDev ? location.hostname : "127.0.0.1";
+// The phone can open local dev over HTTPS through `tailscale serve` (its .ts.net name), which
+// gives it what browsers keep for secure pages (the clipboard, crypto.randomUUID). A secure
+// page can't call plain http, so the backend and the Kitbash! viewer come through it too,
+// on their own HTTPS ports: 8443 for the backend's 8000, 10000 for the viewer's 8765.
+const _devHttps = _isLanDev && location.protocol === "https:";
+const _devBackend = _devHttps ? `https://${_devHost}:8443` : `http://${_devHost}:8000`;
+const _devViewer = _devHttps ? `https://${_devHost}:10000` : `http://${_devHost}:8765`;
 
 // The beta is a second copy of the site served under /beta/ with its own backend
 const _isBeta = !_desktop && /^\/beta(\/|$)/.test(location.pathname);
@@ -20,7 +27,7 @@ window.EFTForge.config = {
     // On localhost the backend runs on a separate port; in production and in
     // the desktop app the API is served from the same origin, so relative
     // paths work. The beta's backend sits behind /beta on that same origin.
-    API_BASE: (_isLocalDev && !_desktop) ? `http://${_devHost}:8000` : _isBeta ? "/beta" : "",
+    API_BASE: (_isLocalDev && !_desktop) ? _devBackend : _isBeta ? "/beta" : "",
 
     IS_LOCAL_DEV: _isLocalDev,
 
@@ -46,7 +53,7 @@ window.EFTForge.config = {
     VIEWER_URL: _isBeta ? null
         : _desktop
         ? (_desktop.communityMode === "connected" ? "https://kitbash.eftforge.com/viewer/frame.html" : null)
-        : _isLocalDev ? `http://${_devHost}:8765/viewer/frame.html`
+        : _isLocalDev ? `${_devViewer}/viewer/frame.html`
         : "https://kitbash.eftforge.com/viewer/frame.html",
 
     // The same viewer served beside our own pages, for its game files mode: a browser only
@@ -76,7 +83,7 @@ window.EFTForge.config = {
     BETA_NAME:    "BETA-ballistics-sim",
 
     APP_VERSION:    "Development Build",
-    APP_BUILD_DATE: "2026-12-09T20:42:29.624Z", // new Date().toISOString()
+    APP_BUILD_DATE: "2026-12-09T21:52:23.546Z", // new Date().toISOString()
 
     CALIBER_DISPLAY_MAP: {
         "Caliber20x1mm":      "20x1mm disk",

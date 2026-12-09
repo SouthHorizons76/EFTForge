@@ -19,6 +19,8 @@ import re
 import sys
 from functools import partial
 
+from serve_static import DevServer
+
 FRONTEND_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "frontend")
 
 
@@ -33,8 +35,9 @@ def _kitbash_dir():
 KITBASH_DIR = _kitbash_dir()
 PLAYER_PATH = re.compile(r"^/atlas/players/[a-z]+/[0-9]{1,12}/?(?:[?#].*)?$")
 LOOPBACK = {"localhost", "127.0.0.1", "[::1]"}
-# The dev ports the CSP names: the backend and the Kitbash! viewer
-DEV_PORTS = ("8000", "8765")
+# The dev ports the CSP names, the backend and the Kitbash! viewer, each with the HTTPS port
+# `tailscale serve` gives it for a phone opening the dev site over HTTPS (modules/config.js)
+DEV_PORTS = {"8000": "8443", "8765": "10000"}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -68,8 +71,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return super().do_GET()
         with open(target, encoding="utf-8") as f:
             page = f.read()
-        for port in DEV_PORTS:
-            page = page.replace(f"http://127.0.0.1:{port}", f"http://127.0.0.1:{port} http://{host}:{port}")
+        for port, https_port in DEV_PORTS.items():
+            page = page.replace(
+                f"http://127.0.0.1:{port}", f"http://127.0.0.1:{port} http://{host}:{port} https://{host}:{https_port}"
+            )
         body = page.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -81,7 +86,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 5500
     handler = partial(Handler, directory=FRONTEND_DIR)
-    with http.server.ThreadingHTTPServer(("", port), handler) as server:
+    # Room for a phone's burst of parallel requests through `tailscale serve` (serve_static.py)
+    with DevServer(("", port), handler) as server:
         print(f"Serving frontend on port {port}")
         if os.path.isdir(KITBASH_DIR):
             print(f"Serving /kitbash/ from {os.path.normpath(KITBASH_DIR)}")

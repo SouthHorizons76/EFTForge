@@ -252,6 +252,12 @@ test("a zoom reported some other way, or a pinch, is never read as the page's wi
     assert.equal(phone.meta.content, "width=1301, initial-scale=0.655, minimum-scale=0.655, viewport-fit=cover");
 });
 
+test("while a finger goes into a text field the zoom is capped at the page's own", () => {
+    const { shell } = load();
+    assert.equal(shell._viewportContent(1, 440, true), "width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover");
+    assert.equal(shell._viewportContent(0.733, 956, true), "width=1304, initial-scale=0.733, minimum-scale=0.733, maximum-scale=0.733, viewport-fit=cover");
+});
+
 test("a picked size is applied at once and remembered", () => {
     const { shell, meta, store } = load({ coarse: true, hover: false });
     shell.setUiScale("0.55");

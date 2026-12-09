@@ -66,6 +66,8 @@ _openapi_url = "/openapi.json" if ENABLE_API_DOCS else None
 _LAN_DEV_ORIGIN = (
     r"http://(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+"
     r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[a-zA-Z0-9-]+\.local|[a-zA-Z0-9.-]+\.ts\.net):5500"
+    # The same over HTTPS through `tailscale serve`, on its default port
+    r"|https://[a-zA-Z0-9.-]+\.ts\.net"
 )
 
 app = FastAPI(title="EFTForge API", docs_url=_docs_url, redoc_url=_redoc_url, openapi_url=_openapi_url)

@@ -290,7 +290,7 @@ window.EFTForge.arenaCommunity = (function () {
             '<hr class="modal-divider" />' +
             '<div class="modal-section">' +
             '<div class="modal-label arena-cb-title">' + escapeHtml(_t('arena.cb.myPresets')) + ' ' + _classTitleHtml(cur.classId) + '</div>' +
-            (_off() ? '' : '<div class="arena-cb-hint">' + escapeHtml(_t(_mobile() ? 'modal.publishHintMobile' : 'arena.cb.publishHint')) + '</div>') +
+            (_off() ? '' : '<div class="arena-cb-hint">' + escapeHtml(_t('arena.cb.publishHint')) + '</div>') +
             '<div id="arena-save-list" class="arena-saved-list arena-saved-list-short"></div>' +
             '</div>';
 
@@ -392,7 +392,7 @@ window.EFTForge.arenaCommunity = (function () {
         }
         list.innerHTML = shown.map(function (p) {
             const id = escapeHtml(p.id);
-            const publish = _off() || _mobile() ? '' : p.publishedId
+            const publish = _off() ? '' : p.publishedId
                 ? '<button class="saved-build-btn publish-btn is-published" data-saved-republish="' + id + '">' + escapeHtml(_t('modal.publishedBtn')) + '</button>'
                 : '<button class="saved-build-btn publish-btn" data-saved-publish="' + id + '">' + escapeHtml(_t('modal.publishBtn')) + '</button>';
             return '<div class="saved-build-card">' +
@@ -481,7 +481,7 @@ window.EFTForge.arenaCommunity = (function () {
     =========================== */
 
     async function _publishSaved(id) {
-        if (_off() || _mobile() || blockedInBeta()) return;
+        if (_off() || blockedInBeta()) return;
         const entry = _saved().find(function (p) { return p.id === id; });
         if (!entry) return;
         document.getElementById(SAVE_DIALOG)?.remove();
@@ -845,7 +845,7 @@ window.EFTForge.arenaCommunity = (function () {
             '<div class="modal-section">' +
             '<div class="modal-label arena-cb-title">' + escapeHtml(_t('arena.cb.myPresets')) +
             ' <span id="arena-mp-saved-count" class="arena-saved-count"></span></div>' +
-            (_off() ? '' : '<div class="arena-cb-hint">' + escapeHtml(_t(_mobile() ? 'modal.publishHintMobile' : 'arena.cb.publishHint')) + '</div>') +
+            (_off() ? '' : '<div class="arena-cb-hint">' + escapeHtml(_t('arena.cb.publishHint')) + '</div>') +
             '<input id="arena-mp-search" type="text" class="search-input arena-cb-search" placeholder="' + escapeHtml(_t('arena.mp.searchSaved')) + '" />' +
             '<div id="arena-mp-saved" class="arena-saved-list"></div>' +
             '</div>' +

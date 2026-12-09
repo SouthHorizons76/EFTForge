@@ -109,87 +109,75 @@ function _buildCropModal(img, onConfirm, onCancel) {
 
     draw();
 
-    // --- pan ---
-    let dragging = false, lastX = 0, lastY = 0;
-
-    canvas.addEventListener("mousedown", e => {
-        dragging = true;
-        lastX = e.clientX; lastY = e.clientY;
-        canvas.style.cursor = "grabbing";
-    });
-
-    function onMouseMove(e) {
-        if (!dragging) return;
-        ox += e.clientX - lastX;
-        oy += e.clientY - lastY;
-        lastX = e.clientX; lastY = e.clientY;
-        clamp(); draw();
-    }
-    function onMouseUp() {
-        dragging = false;
-        canvas.style.cursor = "grab";
-    }
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup",   onMouseUp);
-
-    // --- scroll zoom ---
-    canvas.addEventListener("wheel", e => {
-        e.preventDefault();
-        const factor   = e.deltaY < 0 ? 1.08 : 1 / 1.08;
+    // Zoom about the circle's center, the picture kept covering the circle
+    function zoomBy(factor) {
         const newScale = Math.max(MIN_SCALE, Math.min(scale * factor, MIN_SCALE * 10));
         const cx = CANVAS_SIZE / 2, cy = CANVAS_SIZE / 2;
         ox = cx - (cx - ox) * (newScale / scale);
         oy = cy - (cy - oy) * (newScale / scale);
         scale = newScale;
-        clamp(); draw();
-    }, { passive: false });
+    }
 
-    // --- pinch zoom + touch pan ---
-    let lastTouches = [];
+    // --- pan and pinch: one pointer (a mouse, a pen or a finger) pans, two fingers zoom ---
+    // The frame's touch-action: none keeps the browser from scrolling or zooming the page
+    // instead, and capture keeps a drag going past the canvas's edge.
+    const pointers = new Map();
+    let pinchDist = 0;
+    const spread = () => {
+        const [a, b] = [...pointers.values()];
+        return Math.hypot(a.x - b.x, a.y - b.y);
+    };
 
-    canvas.addEventListener("touchstart", e => {
+    canvas.addEventListener("pointerdown", e => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
         e.preventDefault();
-        lastTouches = [...e.touches];
-    }, { passive: false });
+        canvas.setPointerCapture?.(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        pinchDist = pointers.size === 2 ? spread() : 0;
+        canvas.style.cursor = "grabbing";
+    });
 
-    canvas.addEventListener("touchmove", e => {
-        e.preventDefault();
-        const touches = [...e.touches];
-        if (touches.length === 1 && lastTouches.length >= 1) {
-            ox += touches[0].clientX - lastTouches[0].clientX;
-            oy += touches[0].clientY - lastTouches[0].clientY;
-        } else if (touches.length === 2 && lastTouches.length === 2) {
-            const prevDist = Math.hypot(
-                lastTouches[0].clientX - lastTouches[1].clientX,
-                lastTouches[0].clientY - lastTouches[1].clientY,
-            );
-            const newDist = Math.hypot(
-                touches[0].clientX - touches[1].clientX,
-                touches[0].clientY - touches[1].clientY,
-            );
-            const factor   = newDist / prevDist;
-            const newScale = Math.max(MIN_SCALE, Math.min(scale * factor, MIN_SCALE * 10));
-            const cx = CANVAS_SIZE / 2, cy = CANVAS_SIZE / 2;
-            ox = cx - (cx - ox) * (newScale / scale);
-            oy = cy - (cy - oy) * (newScale / scale);
-            scale = newScale;
+    canvas.addEventListener("pointermove", e => {
+        const last = pointers.get(e.pointerId);
+        if (!last) return;
+        const dx = e.clientX - last.x, dy = e.clientY - last.y;
+        last.x = e.clientX; last.y = e.clientY;
+        if (pointers.size === 1) {
+            ox += dx; oy += dy;
+        } else if (pointers.size === 2) {
+            const d = spread();
+            if (pinchDist > 0) zoomBy(d / pinchDist);
+            pinchDist = d;
+        } else {
+            return;
         }
-        lastTouches = touches;
+        clamp(); draw();
+    });
+
+    const release = e => {
+        if (!pointers.delete(e.pointerId)) return;
+        // From two fingers back to one: it pans from where it is, without a jump
+        pinchDist = pointers.size === 2 ? spread() : 0;
+        if (pointers.size === 0) canvas.style.cursor = "grab";
+    };
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
+
+    // --- scroll zoom ---
+    canvas.addEventListener("wheel", e => {
+        e.preventDefault();
+        zoomBy(e.deltaY < 0 ? 1.08 : 1 / 1.08);
         clamp(); draw();
     }, { passive: false });
-
-    canvas.addEventListener("touchend", e => { lastTouches = [...e.touches]; }, { passive: false });
 
     function cleanup() {
-        window.removeEventListener("mousemove", onMouseMove);
-        window.removeEventListener("mouseup",   onMouseUp);
         overlay.remove();
     }
 
     // Factory wires X-btn and backdrop to overlay.remove() - extend both to also cleanup
     document.getElementById("avatar-crop-overlay-close").addEventListener("click", () => { cleanup(); onCancel(); });
     let _mdOnBackdrop = false;
-    overlay.addEventListener("mousedown", e => { _mdOnBackdrop = e.target === overlay; });
+    overlay.addEventListener("pointerdown", e => { _mdOnBackdrop = e.target === overlay; });
     overlay.addEventListener("click", e => { if (e.target === overlay && _mdOnBackdrop) { cleanup(); onCancel(); } });
 
     document.getElementById("avatar-crop-cancel").addEventListener("click", () => {
@@ -246,7 +234,7 @@ function showProfileModal() {
                 <div style="
                     position:absolute;inset:0;border-radius:50%;
                     background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;
-                    opacity:0;transition:opacity 0.2s;font-size:11px;color:#fff;text-align:center;line-height:1.2;
+                    font-size:11px;color:#fff;text-align:center;line-height:1.2;
                 " class="avatar-hover-hint">${escapeHtml(t("profile.changeAvatar"))}</div>
                 <input id="profile-avatar-input" type="file" accept="image/jpeg,image/png,image/webp" style="display:none;" />
             </div>
@@ -291,7 +279,6 @@ function showProfileModal() {
     const avatarWrap        = body.querySelector("#profile-avatar-wrap");
     const avatarInput       = /** @type {HTMLInputElement | null} */ (body.querySelector("#profile-avatar-input"));
     const avatarPreview     = /** @type {HTMLImageElement | null} */ (body.querySelector("#profile-avatar-preview"));
-    const avatarHint        = /** @type {HTMLElement | null} */ (body.querySelector(".avatar-hover-hint"));
     const avatarStatus      = /** @type {HTMLElement | null} */ (body.querySelector("#profile-avatar-status"));
     const avatarUsername    = body.querySelector("#profile-avatar-username");
     const usernameInput     = /** @type {HTMLInputElement | null} */ (body.querySelector("#profile-username-input"));
@@ -302,8 +289,6 @@ function showProfileModal() {
     let pendingAvatarUrl  = profile.avatar_url || "";
     let pendingAvatarFile = null;
 
-    avatarWrap.addEventListener("mouseenter", () => { avatarHint.style.opacity = "1"; });
-    avatarWrap.addEventListener("mouseleave", () => { avatarHint.style.opacity = "0"; });
     avatarWrap.addEventListener("click", () => avatarInput.click());
 
     avatarInput.addEventListener("change", () => {
@@ -460,7 +445,8 @@ function showProfileModal() {
         _showTransferModal();
     });
 
-    setTimeout(() => usernameInput.focus(), 50);
+    // A finger would get the on-screen keyboard over the dialog before it has even looked at it
+    if (!EFTForge.shell.input().coarse) setTimeout(() => usernameInput.focus(), 50);
 }
 
 function _showTransferModal() {
@@ -631,7 +617,10 @@ function _setupProfileMarquee() {
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     let gen = 0;
 
-    btn.addEventListener("mouseenter", async () => {
+    // A mouse or pen's hover only: a tap opens the profile, and would leave the name scrolling
+    EFTForge.interact.onHover(btn, { enter: _startMarquee, leave: _stopMarquee });
+
+    async function _startMarquee() {
         const myGen = ++gen;
         const inner = /** @type {HTMLElement | null} */ (label.querySelector(".profile-nav-label-text"));
         if (!inner) return;
@@ -684,16 +673,16 @@ function _setupProfileMarquee() {
         }
 
         runCycle();
-    });
+    }
 
-    btn.addEventListener("mouseleave", () => {
+    function _stopMarquee() {
         gen++;
         const inner = /** @type {HTMLElement | null} */ (label.querySelector(".profile-nav-label-text"));
         if (!inner) return;
         inner.style.transition = "none";
         inner.style.transform = "translateX(0)";
         inner.style.opacity = "1";
-    });
+    }
 }
 
 EFTForge.profile = { getProfile, setProfile, getDisplayName, getAvatarUrl, showProfileModal, updateBtn: _updateProfileBtn };

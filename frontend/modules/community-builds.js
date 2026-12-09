@@ -469,8 +469,7 @@ function _renderCommentsContent(section, buildId, comments) {
             </div>`;
         }).join("");
 
-    // A narrow screen is read only for community builds for now: no publishing, no commenting
-    const formHtml = EFTForge.shell.isNarrow() ? "" : `
+    const formHtml = `
         <div class="cb-comment-form">
             <textarea class="cb-comment-textarea" placeholder="${escapeHtml(t("cb.commentPlaceholder"))}" maxlength="280" rows="2"></textarea>
             <div class="cb-comment-form-footer">
@@ -484,8 +483,6 @@ function _renderCommentsContent(section, buildId, comments) {
         <div class="cb-comments-list">${commentsHtml}</div>
         ${formHtml}
     `;
-
-    if (!formHtml) return;
 
     const textarea = section.querySelector(".cb-comment-textarea");
     const charCount = section.querySelector(".cb-comment-charcount");

@@ -43,12 +43,15 @@ window.EFTForge = window.EFTForge || {};
      * viewport-fit=cover: held sideways, iOS would otherwise keep the page out of the notch's
      * side strips, leaving it narrower than the width we set, and the page pans sideways.
      * With it the page spans the whole screen, and styles.css pads by the safe area insets.
+     * lockZoom caps the zoom at the page's own (maximum-scale) while a finger goes into a
+     * text field, see TEXT FIELDS below.
      * @param {number} scale
      * @param {number} idealWidth
+     * @param {boolean} [lockZoom]
      */
-    function viewportContent(scale, idealWidth) {
-        if (scale >= 1) return "width=device-width, initial-scale=1.0, viewport-fit=cover";
-        return `width=${Math.round(idealWidth / scale)}, initial-scale=${scale}, minimum-scale=${scale}, viewport-fit=cover`;
+    function viewportContent(scale, idealWidth, lockZoom = false) {
+        if (scale >= 1) return `width=device-width, initial-scale=1.0${lockZoom ? ", maximum-scale=1.0" : ""}, viewport-fit=cover`;
+        return `width=${Math.round(idealWidth / scale)}, initial-scale=${scale}, minimum-scale=${scale}${lockZoom ? `, maximum-scale=${scale}` : ""}, viewport-fit=cover`;
     }
 
     function scaleMode() {
@@ -56,6 +59,7 @@ window.EFTForge = window.EFTForge || {};
     }
 
     let appliedScale = 1;
+    let zoomLocked = false;
 
     // The screen at 100%, whichever way it's held. iOS reports screen sizes upright whatever
     // the orientation and Android turns them with it, so we sort them ourselves.
@@ -89,7 +93,7 @@ window.EFTForge = window.EFTForge || {};
         // the next resize reads it again
         const ideal = visible > 0 ? Math.min(screenSize.ideal, visible) : screenSize.ideal;
         appliedScale = coarse ? scaleFor(scaleMode(), screenSize.short) : 1;
-        const content = viewportContent(appliedScale, ideal);
+        const content = viewportContent(appliedScale, ideal, zoomLocked);
         if (meta.getAttribute("content") !== content) meta.setAttribute("content", content);
     }
 
@@ -114,6 +118,63 @@ window.EFTForge = window.EFTForge || {};
     // read it again each time. Setting the same tag again does nothing, so this can't loop.
     window.addEventListener?.("resize", applyScale);
     window.visualViewport?.addEventListener?.("resize", applyScale);
+
+    /* --- Text fields ---
+       iOS zooms the page in when a finger focuses a text field whose text looks small to it,
+       and leaves it zoomed after. On a touch screen the whole page is drawn shrunk, so every
+       field would. From the press that goes into a field until it lets go, we cap the zoom
+       at the page's own, which iOS honors for that zoom; pinch zoom works everywhere else.
+       And when the on-screen keyboard covers the field, we scroll the box it sits in so it
+       shows above the keyboard. Every field gets both, nothing to wire up per feature. */
+    const TEXT_FIELD = 'textarea, input:not([type]), input[type="text"], input[type="search"], input[type="email"], '
+        + 'input[type="url"], input[type="number"], input[type="password"], input[type="tel"], [contenteditable=""], [contenteditable="true"]';
+
+    /** @param {EventTarget | null} target */
+    function _isTextField(target) {
+        return !!(target && /** @type {Element} */ (target).closest?.(TEXT_FIELD));
+    }
+
+    /** @param {boolean} lock */
+    function _lockZoom(lock) {
+        if (zoomLocked === lock) return;
+        zoomLocked = lock;
+        applyScale();
+    }
+
+    document.addEventListener?.("pointerdown", (e) => {
+        if (e.pointerType !== "touch") return;
+        // A press anywhere else lets go of a lock whose field never took the focus
+        _lockZoom(_isTextField(e.target) || _isTextField(document.activeElement));
+    }, true);
+    document.addEventListener?.("focusout", () => {
+        // Moving from one field straight to the next keeps it
+        setTimeout(() => { if (!_isTextField(document.activeElement)) _lockZoom(false); }, 0);
+    });
+
+    // The visual viewport is the part of the page the keyboard leaves; a field under it gets
+    // its scroll box moved, never the page, which our layout keeps still
+    function _keepFieldInView() {
+        const vv = window.visualViewport;
+        const field = document.activeElement;
+        if (!vv || !_isTextField(field)) return;
+        const r = field.getBoundingClientRect();
+        const bottom = vv.offsetTop + vv.height - 8;
+        const top = vv.offsetTop + 8;
+        let delta = r.bottom > bottom ? r.bottom - bottom : r.top < top ? r.top - top : 0;
+        if (!delta) return;
+        for (let box = field.parentElement; box && delta; box = box.parentElement) {
+            const cs = getComputedStyle(box);
+            if (!/(auto|scroll)/.test(cs.overflowY) || box.scrollHeight <= box.clientHeight) continue;
+            const before = box.scrollTop;
+            box.scrollTop = before + delta;
+            delta -= box.scrollTop - before;
+        }
+    }
+    window.visualViewport?.addEventListener?.("resize", _keepFieldInView);
+    document.addEventListener?.("focusin", (e) => {
+        // The keyboard may already be up, moving from field to field, so no resize comes
+        if (_isTextField(e.target)) setTimeout(_keepFieldInView, 350);
+    });
 
     // Narrow below this width (a big phone held sideways is 932px wide), or when the window
     // is as short as a phone held sideways. The height stays low enough that a desktop

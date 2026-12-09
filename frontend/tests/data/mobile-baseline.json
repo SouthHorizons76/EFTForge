@@ -9,9 +9,5 @@
   "modules/optimizer.js": {
     "mouseOnly": 1,
     "mouseDrag": 4
-  },
-  "modules/profile.js": {
-    "mouseOnly": 2,
-    "mouseDrag": 2
   }
 }
