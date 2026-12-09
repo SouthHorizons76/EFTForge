@@ -78,7 +78,7 @@ BLAST_GANG_ONLY = "blastgang"
 
 # Bumped whenever this file builds the database differently, so a deploy rebuilds it from the
 # snapshot it already has instead of waiting for new game data
-BUILD_VERSION = 7
+BUILD_VERSION = 8
 
 IMAGE_OVERRIDES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "arena_item_images.json")
 
