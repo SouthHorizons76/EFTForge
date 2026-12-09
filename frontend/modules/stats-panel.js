@@ -1065,7 +1065,7 @@ async function updateStatsPanel(data, { preloadedAmmo = null, preloadedUbglAmmo 
     statsBox.innerHTML = `
       <div class="mag-controls">
         <button class="compare-toggle" id="full-mag-toggle">
-          ${t("stats.fullMag")}
+          <span class="full-mag-label">${t("stats.fullMag")}</span><span class="full-mag-label-short">${t("stats.fullMagShort")}</span>
           <span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>
         </button>
         <select id="ammo-select"></select>

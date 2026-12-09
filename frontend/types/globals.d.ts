@@ -83,6 +83,7 @@ interface EFTForgeShell {
     openSide(): void;
     closeSide(): void;
     isSideOpen(): boolean;
+    holdBack(onBack: () => void): () => void;
     uiScale(): { mode: string, scale: number, modes: string[] };
     setUiScale(mode: string): void;
     _scaleFor(mode: string, shortSide: number): number;

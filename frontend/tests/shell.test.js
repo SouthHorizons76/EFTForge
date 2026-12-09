@@ -187,6 +187,86 @@ test("someone else's history entry doesn't count as ours", () => {
     assert.equal(history.length, 2, "we never go back over an entry that isn't ours");
 });
 
+test("a panel holding back only takes an entry on a narrow screen", () => {
+    const { shell, history } = load();
+    let closed = 0;
+    const release = shell.holdBack(() => { closed++; });
+    assert.equal(history.length, 1);
+    release();
+    assert.equal(closed, 0);
+});
+
+test("the phone's back gesture closes a panel holding back, once", () => {
+    const { shell, history, userBack } = load({ narrow: true });
+    let closed = 0;
+    const release = shell.holdBack(() => { closed++; });
+    assert.equal(history.length, 2);
+    assert.equal(history.state.eftforgeLayer > 0, true);
+    userBack();
+    assert.equal(closed, 1);
+    assert.equal(history.state, null);
+    // Closing it afterward the panel's own way takes nothing more back
+    release();
+    assert.equal(history.state, null);
+    assert.equal(closed, 1);
+});
+
+test("a panel closed its own way takes its entry back without calling onBack", () => {
+    const { shell, history, settle } = load({ narrow: true });
+    let closed = 0;
+    const release = shell.holdBack(() => { closed++; });
+    release();
+    settle();
+    assert.equal(history.state, null);
+    assert.equal(closed, 0);
+});
+
+test("reopening a panel before its back lands leaves it open with one entry", () => {
+    const { shell, history, settle, userBack } = load({ narrow: true });
+    let closed = 0;
+    shell.holdBack(() => { closed++; })();
+    shell.holdBack(() => { closed++; });
+    settle();
+    assert.equal(closed, 0);
+    assert.equal(history.state.eftforgeLayer > 0, true);
+    userBack();
+    assert.equal(closed, 1);
+    assert.equal(history.state, null);
+});
+
+test("back closes the newest of two panels first", () => {
+    const { shell, userBack } = load({ narrow: true });
+    const closed = [];
+    shell.holdBack(() => closed.push("drawer"));
+    shell.holdBack(() => closed.push("dialog"));
+    userBack();
+    assert.deepEqual(closed, ["dialog"]);
+    userBack();
+    assert.deepEqual(closed, ["dialog", "drawer"]);
+});
+
+test("a panel over the side page goes back to the side page", () => {
+    const { shell, userBack } = load({ narrow: true });
+    shell.openSide();
+    let closed = 0;
+    shell.holdBack(() => { closed++; });
+    userBack();
+    assert.equal(closed, 1);
+    assert.equal(shell.isSideOpen(), true);
+});
+
+test("the side page opened while a panel's back is on its way stays open with its entry", () => {
+    const { shell, history, settle, userBack } = load({ narrow: true });
+    const release = shell.holdBack(() => {});
+    release();
+    shell.openSide();
+    settle();
+    assert.equal(shell.isSideOpen(), true);
+    assert.equal(history.state.eftforgeSide, true);
+    userBack();
+    assert.equal(shell.isSideOpen(), false);
+});
+
 test("turning wide closes the side page, which is on screen beside the main one there", () => {
     const { shell, flip, classes, settle, history } = load({ narrow: true });
     shell.openSide();

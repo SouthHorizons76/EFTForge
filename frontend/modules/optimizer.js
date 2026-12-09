@@ -49,6 +49,21 @@ window.EFTForge.optimizer = (function () {
     let _exploreSelectPointFn = null; // current selectPoint(index) closure, reused by zoom-only rebuilds
     let _exploreScrollHintTimer = null; // debounce timer for the plain-scroll hint overlay
     let _exploreScrollHintShown = false; // true after the hint has fired once this session
+    // A finger's gesture on the chart. Every pan and zoom frame replaces the chart's svg (and
+    // its listeners), so what the fingers are doing lives out here, as in graph.js: the
+    // touches down (pointerId -> client point) and the gesture they make, null, "pending"
+    // (one finger, not moved yet), "scroll" (one finger moving the drawer, never the plot),
+    // "box" (held, then dragged), "pinch", or "idle" (what's left of a pinch, until it lifts).
+    const _exploreTouch = {
+        pts: new Map(), mode: null, held: false, timer: null, last: null, dist: 0, boxEl: null, startPt: null, onPoint: false,
+        onChart: false, scrollBox: null, lastY: 0, lastT: 0, vel: 0,
+    };
+    let _exploreGlideRaf = null;     // the drawer gliding on after a finger's scroll over the chart
+    let _exploreTouchRaf = null;     // rAF handle for the redraw a finger's pan or pinch asks for
+    let _exploreLastTap = null;      // { t, x, y } of the last tap on the plot, for double tap
+    const EXPLORE_HOLD_BOX_MS = 350; // a finger resting this long before it moves draws the zoom box
+    const EXPLORE_DOUBLE_TAP_MS = 320;
+    let _releaseBack = null;         // drops the drawer's history entry (shell.holdBack)
     // Same unbounded-zoom hazard as the attachment Graph view (see graph.js's
     // GRAPH_MIN/MAX_ZOOM_RATIO comment): without a floor, repeated ctrl+scroll
     // zoom-in shrinks the domain span toward a floating-point-underflowed 0,
@@ -64,6 +79,38 @@ window.EFTForge.optimizer = (function () {
     // showing no matter how much further you scroll, and any zoom-in exits it.
     const EXPLORE_EASTER_EGG_RATIO = EXPLORE_MAX_ZOOM_RATIO - 0.5;
     const EXPLORE_EASTER_EGG_IMG = './news/images/ee/thefuture.jpg';
+    // The box a finger on the chart scrolls: the chart takes every touch itself (its
+    // touch-action is none, so the two finger gestures stay reliable while each frame
+    // replaces its svg), so one finger moving over it scrolls this box by hand
+    function _exploreScrollBox(el) {
+        for (let box = el.parentElement; box; box = box.parentElement) {
+            const oy = getComputedStyle(box).overflowY;
+            if ((oy === 'auto' || oy === 'scroll') && box.scrollHeight > box.clientHeight) return box;
+        }
+        return null;
+    }
+
+    function _stopExploreGlide() {
+        if (_exploreGlideRaf) cancelAnimationFrame(_exploreGlideRaf);
+        _exploreGlideRaf = null;
+    }
+
+    // Carry on at the finger's speed (px per ms) and ease off, as the browser's own scroll does
+    function _exploreGlide(box, vel) {
+        _stopExploreGlide();
+        let last = performance.now();
+        const step = now => {
+            const dt = Math.min(now - last, 50);
+            last = now;
+            const before = box.scrollTop;
+            box.scrollTop -= vel * dt;
+            vel *= Math.pow(0.996, dt);
+            if (Math.abs(vel) < 0.02 || box.scrollTop === before) { _exploreGlideRaf = null; return; }
+            _exploreGlideRaf = requestAnimationFrame(step);
+        };
+        _exploreGlideRaf = requestAnimationFrame(step);
+    }
+
     function _clampExploreZoomSpan(min, max, autoMin, autoMax) {
         const autoSpan = autoMax - autoMin;
         const minSpan = autoSpan * EXPLORE_MIN_ZOOM_RATIO;
@@ -296,8 +343,7 @@ window.EFTForge.optimizer = (function () {
     =========================== */
 
     function showPanel() {
-        // It needs the wide layout's room for now (its drag plot and constraint sliders)
-        if (EFTForge.shell.isNarrow() || EFTForge.state.publishMode) return;
+        if (EFTForge.state.publishMode) return;
         // The beta shares the live site's small server, so it never solves
         if (EFTForge.config.IS_BETA) {
             showToast(_t('toast.betaOptimizerTitle'), _t('toast.betaOptimizer'), 3000);
@@ -310,6 +356,13 @@ window.EFTForge.optimizer = (function () {
         overlay.classList.add('visible');
         if (backdrop) backdrop.classList.add('visible');
         document.getElementById('main-container')?.setAttribute('inert', '');
+        // On a narrow screen the drawer is a page of its own, so the back gesture closes it
+        if (!_releaseBack) {
+            _releaseBack = EFTForge.shell.holdBack(() => {
+                _releaseBack = null;
+                hidePanel();
+            });
+        }
         if (document.activeElement) /** @type {HTMLElement} */ (document.activeElement).blur();
 
         // Keep the last solved build on screen across a close/reopen of the drawer,
@@ -328,6 +381,10 @@ window.EFTForge.optimizer = (function () {
         if (overlay) overlay.classList.remove('visible');
         if (backdrop) backdrop.classList.remove('visible');
         document.getElementById('main-container')?.removeAttribute('inert');
+        const release = _releaseBack;
+        _releaseBack = null;
+        release?.();
+        _releaseResults();
         // Don't abort an in-flight solve here - closing the drawer (backdrop click,
         // close button, or an accidental click-out) is just a visibility toggle, not
         // an "abandon my solve" action. The solve keeps running and rendering into the
@@ -343,12 +400,6 @@ window.EFTForge.optimizer = (function () {
         _abortController?.abort('build-left');
         hidePanel();
     }
-
-    // Close the drawer when the screen turns narrow; a solve in flight keeps going
-    EFTForge.shell.onChange(({ layoutChanged }) => {
-        if (!layoutChanged || !EFTForge.shell.isNarrow()) return;
-        if (document.getElementById('optimizer-overlay')?.classList.contains('visible')) hidePanel();
-    });
 
     function onLangChange() {
         const label = document.getElementById('optimizer-open-label');
@@ -755,7 +806,7 @@ window.EFTForge.optimizer = (function () {
         _priceWeight = price;
         _updateWeightVisuals();
         // Persist directly here - the ternary widget drags via window-level
-        // mousemove (_tpHandleMouseDown), which never bubbles through
+        // pointer moves (_tpHandlePointerDown), which never bubble through
         // #optimizer-tab-content for the delegated save listener to catch.
         _saveGunSettings();
     }
@@ -807,19 +858,21 @@ window.EFTForge.optimizer = (function () {
         _setWeights(ergoNorm, recoilNorm, priceNorm);
     }
 
-    function _tpHandleMouseDown(ev) {
+    // A mouse or a finger drags the weight point; the svg is touch-action: none, so a finger
+    // moves it at once instead of scrolling the drawer
+    function _tpHandlePointerDown(ev) {
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
         ev.preventDefault();
         const svg = document.getElementById('optimizer-tp-svg');
         if (svg) svg.style.cursor = 'grabbing';
         _tpApplyPoint(ev.clientX, ev.clientY);
-        const handleMove = (moveEv) => _tpApplyPoint(moveEv.clientX, moveEv.clientY);
-        const handleUp = () => {
-            if (svg) svg.style.cursor = 'crosshair';
-            window.removeEventListener('mousemove', handleMove);
-            window.removeEventListener('mouseup', handleUp);
-        };
-        window.addEventListener('mousemove', handleMove);
-        window.addEventListener('mouseup', handleUp);
+        const done = () => { if (svg) svg.style.cursor = 'crosshair'; };
+        EFTForge.interact.pressDrag(ev, {
+            onMove: (moveEv) => _tpApplyPoint(moveEv.clientX, moveEv.clientY),
+            onEnd: done,
+            onCancel: done,
+            hold: 0,
+        });
     }
 
     function _weightWidgetHtml() {
@@ -867,7 +920,7 @@ window.EFTForge.optimizer = (function () {
             document.getElementById('optimizer-recoil-weight').addEventListener('input', (e) => _setWeights(_ergoWeight, Number(/** @type {HTMLInputElement} */ (e.target).value), _priceWeight));
             document.getElementById('optimizer-price-weight').addEventListener('input', (e) => _setWeights(_ergoWeight, _recoilWeight, Number(/** @type {HTMLInputElement} */ (e.target).value)));
         } else {
-            document.getElementById('optimizer-tp-svg')?.addEventListener('mousedown', _tpHandleMouseDown);
+            document.getElementById('optimizer-tp-svg')?.addEventListener('pointerdown', _tpHandlePointerDown);
         }
         _updateWeightVisuals();
     }
@@ -2002,28 +2055,6 @@ window.EFTForge.optimizer = (function () {
           </div>
         `;
 
-        // Mirrors the main attachment table's header-pinned toggle (styles.css
-        // .attachment-table.header-pinned), but scoped to this pane's own scroll
-        // instead of .right-panel since the results pane now scrolls independently.
-        const resultsPane = document.getElementById('optimizer-results-pane');
-        if (resultsPane) {
-            let pinnedTable = null;
-            let isHeaderPinned = false;
-            resultsPane.addEventListener('scroll', () => {
-                const table = resultsPane.querySelector('.optimizer-manifest-table');
-                if (!table) return;
-                if (table !== pinnedTable) {
-                    pinnedTable = table;
-                    isHeaderPinned = table.classList.contains('header-pinned');
-                }
-                const shouldPin = resultsPane.scrollTop > 10;
-                if (shouldPin !== isHeaderPinned) {
-                    isHeaderPinned = shouldPin;
-                    table.classList.toggle('header-pinned', shouldPin);
-                }
-            }, { passive: true });
-        }
-
         document.getElementById('optimizer-preset-recoil').addEventListener('click', () => _setWeights(0, 100, 0));
         document.getElementById('optimizer-preset-ergo').addEventListener('click', () => _setWeights(100, 0, 0));
         document.getElementById('optimizer-preset-balanced').addEventListener('click', () => _setWeights(33, 34, 33));
@@ -2434,6 +2465,8 @@ window.EFTForge.optimizer = (function () {
                 <text x="${x.toFixed(2)}" y="${MT + PH + 20}" text-anchor="middle">${_escape(fmt(xv, xKey))}</text>`;
         }).join('');
         const zoomed = _exploreView !== null;
+        // A fingertip needs a bigger target than the cursor's
+        const hitR = EFTForge.shell.input().coarse ? 18 : 12;
         // Only clip once actually zoomed - the default auto-fit domain has points
         // sitting exactly on the plot edges by design (see original px/py), and
         // clipping unconditionally would slice those edge dots into half-moons.
@@ -2463,7 +2496,7 @@ window.EFTForge.optimizer = (function () {
                         // interaction - the <g> wrapper is what's hovered/focused, and CSS
                         // routes its state down to the dot for the fill-color feedback.
                         return `<g class="optimizer-explore-point-hit" data-point="${i}" tabindex="0" role="button" aria-pressed="${selected}" aria-label="${_escape(pointLabel(p, i))}" ${tipAttr}>
-                            <circle cx="${x}" cy="${y}" r="12" class="optimizer-explore-point-hitarea"/>
+                            <circle cx="${x}" cy="${y}" r="${hitR}" class="optimizer-explore-point-hitarea"/>
                             ${lockOn ? `<circle cx="${x}" cy="${y}" r="7" class="optimizer-explore-point-lockon"/>` : ''}
                             <circle cx="${x}" cy="${y}" r="7" class="optimizer-explore-point-pulse${selected ? ' selected' : ''}"/>
                             <circle cx="${x}" cy="${y}" r="${selected ? 7 : 5}" class="optimizer-explore-point${selected ? ' selected' : ''}"/>
@@ -2531,12 +2564,13 @@ window.EFTForge.optimizer = (function () {
         const { points, complete, tradeoff } = _explore;
         const useTrueErgo = !!_explore.request?.use_true_ergo && tradeoff !== 'ergo';
         const ctx = _buildExploreSvgMarkup();
+        const hintKey = key => _t(EFTForge.shell.input().coarse ? key + 'Touch' : key);
         const chart = document.createElement('div');
         chart.className = 'optimizer-explore-chart';
         chart.innerHTML = `
             <div class="optimizer-section-title">${_t('optimizer.exploreChartTitle')}</div>
             <p class="optimizer-explore-hint">${_t(useTrueErgo ? 'optimizer.exploreSelectHintTrueErgo' : 'optimizer.exploreSelectHint')}</p>
-            <p class="optimizer-explore-hint optimizer-explore-zoom-hint">${_t('graph.hintScroll')} · ${_t('graph.hintPan')} · ${_t('graph.hintBoxZoom')} · ${_t('graph.hintReset')}</p>
+            <p class="optimizer-explore-hint optimizer-explore-zoom-hint">${hintKey('graph.hintScroll')} · ${EFTForge.shell.input().coarse ? _t('optimizer.hintPanTwoFingers') : _t('graph.hintPan')} · ${hintKey('graph.hintBoxZoom')} · ${hintKey('graph.hintReset')}</p>
             ${!complete ? `<p class="optimizer-explore-partial">${_t('optimizer.explorePartial')}</p>` : ''}
             <div class="optimizer-explore-svg-wrap">${ctx.svg}</div>
             <label class="stat-label" for="optimizer-explore-point">${_t('optimizer.exploreBuild')} (${points.length})</label>
@@ -2565,14 +2599,14 @@ window.EFTForge.optimizer = (function () {
                     e.preventDefault();
                     const index = Number(el.dataset.point);
                     selectPoint(index);
-                    /** @type {HTMLElement | null} */ (_resultsContainer()?.querySelector(`[data-point="${index}"]`))?.focus();
+                    /** @type {HTMLElement | null} */ (_resultsContainer()?.querySelector(`[data-point="${index}"]`))?.focus({ preventScroll: true });
                 }
             });
         });
         setupCustomSelect('optimizer-explore-point');
         document.getElementById('optimizer-explore-point').addEventListener('change', e => {
             selectPoint(Number(/** @type {HTMLSelectElement} */ (e.target).value));
-            /** @type {HTMLElement | null} */ (document.querySelector('#optimizer-explore-point-custom .custom-select-trigger'))?.focus();
+            /** @type {HTMLElement | null} */ (document.querySelector('#optimizer-explore-point-custom .custom-select-trigger'))?.focus({ preventScroll: true });
         });
         _wireExploreChartZoom(chart, ctx);
     }
@@ -2600,10 +2634,13 @@ window.EFTForge.optimizer = (function () {
         }, 1150);
     }
 
-    // Ctrl+scroll-to-zoom, drag-to-pan, box-zoom and right-click-to-reset for the
-    // solved-builds chart - the same interaction set as the attachment Graph
-    // view's _buildGraphSVG (see graph.js), scaled down to this chart's fixed
-    // 610x300 viewBox and single line-of-points plot (no clustering/icons/crosshair).
+    // Zoom, pan, box zoom and reset for the solved-builds chart - the same interaction set
+    // as the attachment Graph view's _buildGraphSVG (see graph.js), scaled down to this
+    // chart's fixed 610x300 viewBox and single line-of-points plot (no clustering, icons or
+    // crosshair). A mouse: ctrl+scroll zooms, left drag draws the box, middle drag pans,
+    // right click resets. A finger: one scrolls the drawer as anywhere else, two pan and
+    // pinch, one held still and then dragged draws the box, a double tap resets, a tap on a
+    // point selects it and holding one shows its stats.
     function _wireExploreChartZoom(chart, ctx) {
         const svg = chart.querySelector('svg');
         if (!svg) return;
@@ -2653,10 +2690,13 @@ window.EFTForge.optimizer = (function () {
             resetZoom();
         }, { signal });
 
-        svg.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            if (inPlot(svgPoint(e).sx, svgPoint(e).sy)) resetZoom();
-        }, { signal });
+        const stopSecondary = EFTForge.interact.onSecondary(svg, ({ x, y, source }) => {
+            // A finger's long press is the point's tooltip or the zoom box, never a reset
+            if (source === 'touch') return;
+            const pt = svgPoint({ clientX: x, clientY: y });
+            if (inPlot(pt.sx, pt.sy)) resetZoom();
+        });
+        signal.addEventListener('abort', stopSecondary);
 
         let wheelAccum = 0, panAccumX = 0, panAccumY = 0, wheelRaf = null;
         let lastWheelPt = { sx: ML + PW / 2, sy: MT + PH / 2 };
@@ -2721,8 +2761,226 @@ window.EFTForge.optimizer = (function () {
             });
         }, { passive: false, signal });
 
+        function newZoomBox(pt) {
+            const boxEl = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            boxEl.setAttribute('class', 'graph-zoom-box');
+            boxEl.setAttribute('x', pt.sx.toFixed(1)); boxEl.setAttribute('y', pt.sy.toFixed(1));
+            boxEl.setAttribute('width', '0'); boxEl.setAttribute('height', '0');
+            svg.appendChild(boxEl);
+            return boxEl;
+        }
+        function sizeZoomBox(boxEl, start, pt) {
+            boxEl.setAttribute('x', Math.min(pt.sx, start.sx).toFixed(1));
+            boxEl.setAttribute('y', Math.min(pt.sy, start.sy).toFixed(1));
+            boxEl.setAttribute('width', Math.abs(pt.sx - start.sx).toFixed(1));
+            boxEl.setAttribute('height', Math.abs(pt.sy - start.sy).toFixed(1));
+        }
+        function zoomToBox(start, end) {
+            const x1 = Math.max(Math.min(end.sx, start.sx), ML);
+            const x2 = Math.min(Math.max(end.sx, start.sx), ML + PW);
+            const y1 = Math.max(Math.min(end.sy, start.sy), MT);
+            const y2 = Math.min(Math.max(end.sy, start.sy), MT + PH);
+            if (x2 - x1 < 4 || y2 - y1 < 4) return;
+            const bx1 = toDataX(x1), bx2 = toDataX(x2);
+            const by1 = toDataY(y1), by2 = toDataY(y2);
+            _exploreLerpEndNull = false;
+            const [bxMin, bxMax] = _clampExploreZoomSpan(Math.min(bx1, bx2), Math.max(bx1, bx2), dxMin, dxMax);
+            const [byMin, byMax] = _clampExploreZoomSpan(Math.min(by1, by2), Math.max(by1, by2), dyMin, dyMax);
+            _exploreView = { xMin: bxMin, xMax: bxMax, yMin: byMin, yMax: byMax };
+            _renderExploreChart(chart, { zoomOnly: true });
+        }
+        // A click or tap on a point selects it; true when it landed on one
+        function activate(target) {
+            const hit = /** @type {HTMLElement | null} */ (target?.closest?.('.optimizer-explore-point-hit'));
+            if (!hit || !chart.contains(hit)) return false;
+            _exploreSelectPointFn?.(Number(hit.dataset.point));
+            return true;
+        }
+        // A point's hit circle can poke past the plot rect when the point sits flush against
+        // the auto-fit domain's edge (no padding there, unlike the live chart), so a press on
+        // one counts as on the plot, or the point would be hard to hit
+        const onPlot = (pt, target) => inPlot(pt.sx, pt.sy) || !!target?.closest?.('.optimizer-explore-point-hit');
+
+        // The data point at an SVG point in view v. Unlike toDataX/toDataY it takes the view,
+        // since a finger may move more than once before the next redraw brings new ones.
+        function dataAt(v, pt) {
+            const fx = (pt.sx - ML) / PW, fy = (pt.sy - MT) / PH;
+            return { x: v.xMin + fx * (v.xMax - v.xMin), y: v.yMin + (1 - fy) * (v.yMax - v.yMin) };
+        }
+        // Moves the view so the data under `from` ends up under `to`, its span divided by
+        // `zoom`: one finger's pan (zoom 1) and a pinch's pan and zoom alike
+        function dragView(from, to, zoom) {
+            // A finger takes over from a wheel zoom or reset still easing in
+            if (_exploreZoomLerpRaf) {
+                cancelAnimationFrame(_exploreZoomLerpRaf);
+                _exploreZoomLerpRaf = null;
+                _exploreViewTarget = null;
+                _exploreLerpEndNull = false;
+            }
+            const v = _exploreView || { xMin: dxMin, xMax: dxMax, yMin: dyMin, yMax: dyMax };
+            const anchor = dataAt(v, from);
+            const [cx0, cx1] = _clampExploreZoomSpan(0, (v.xMax - v.xMin) / zoom, dxMin, dxMax);
+            const [cy0, cy1] = _clampExploreZoomSpan(0, (v.yMax - v.yMin) / zoom, dyMin, dyMax);
+            const spanX = cx1 - cx0, spanY = cy1 - cy0;
+            const fx = (to.sx - ML) / PW, fy = (to.sy - MT) / PH;
+            const xMin = anchor.x - fx * spanX;
+            const yMin = anchor.y - (1 - fy) * spanY;
+            _exploreView = { xMin, xMax: xMin + spanX, yMin, yMax: yMin + spanY };
+            if (_exploreTouchRaf) return;
+            _exploreTouchRaf = requestAnimationFrame(() => {
+                _exploreTouchRaf = null;
+                if (document.contains(chart)) _renderExploreChart(chart, { zoomOnly: true });
+            });
+        }
+
+        const touch = _exploreTouch;
+        const fingers = () => [...touch.pts.values()].slice(0, 2).map(p => svgPoint({ clientX: p.x, clientY: p.y }));
+        const pinchOf = (a, b) => ({ mid: { sx: (a.sx + b.sx) / 2, sy: (a.sy + b.sy) / 2 }, dist: Math.hypot(a.sx - b.sx, a.sy - b.sy) });
+        // Each pan or pinch frame replaces the svg, and the element under the finger with it,
+        // which can stop WebKit sending that touch's moves: once a touch is a gesture, the
+        // chart, which stays, takes them. A tap isn't captured, so it keeps the point it
+        // landed on as its target
+        const captureFingers = () => {
+            for (const id of touch.pts.keys()) {
+                try { chart.setPointerCapture(id); } catch (_) { /* already gone */ }
+            }
+        };
+
+        function touchDown(e) {
+            touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touch.pts.size === 1) {
+                _stopExploreGlide();
+                const pt = svgPoint(e);
+                const target = /** @type {Element} */ (e.target);
+                touch.mode = 'pending';
+                touch.held = false;
+                touch.startPt = pt;
+                touch.last = pt;
+                touch.lastY = e.clientY;
+                touch.lastT = performance.now();
+                touch.vel = 0;
+                // Off the plot (the axes, the labels) a finger can only scroll the drawer
+                touch.onChart = onPlot(pt, target);
+                // Held on a point, a finger gets the point's stats (the long press tooltip) instead
+                touch.onPoint = !!target.closest?.('.optimizer-explore-point-hit');
+                clearTimeout(touch.timer);
+                touch.timer = setTimeout(() => {
+                    touch.timer = null;
+                    if (touch.mode !== 'pending' || !touch.onChart) return;
+                    touch.held = true;
+                    if (touch.onPoint) return;
+                    touch.mode = 'box';
+                    touch.boxEl = newZoomBox(touch.startPt);
+                    captureFingers();
+                }, EXPLORE_HOLD_BOX_MS);
+                return;
+            }
+            // A second finger turns whatever the first was doing into a pinch
+            clearTimeout(touch.timer); touch.timer = null;
+            touch.boxEl?.remove(); touch.boxEl = null;
+            const [a, b] = fingers();
+            const p = pinchOf(a, b);
+            touch.mode = 'pinch';
+            touch.last = p.mid;
+            touch.dist = p.dist;
+            captureFingers();
+        }
+
+        function touchMove(e) {
+            if (!touch.pts.has(e.pointerId)) return;
+            touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (touch.mode === 'pinch' && touch.pts.size >= 2) {
+                const [a, b] = fingers();
+                const p = pinchOf(a, b);
+                if (touch.dist > 0 && p.dist > 0) dragView(touch.last, p.mid, p.dist / touch.dist);
+                touch.last = p.mid;
+                touch.dist = p.dist;
+                return;
+            }
+            const pt = svgPoint(e);
+            if (touch.mode === 'pending') {
+                // Moving before the hold is up scrolls the drawer, as anywhere else: one finger
+                // never moves the plot, so a scroll that starts on the chart can't drag it about.
+                // The client distance is the finger's own
+                const s0 = touch.startPt, rect = svg.getBoundingClientRect();
+                const moved = Math.hypot((pt.sx - s0.sx) / 610 * rect.width, (pt.sy - s0.sy) / 300 * rect.height);
+                if (moved < 8) return;
+                // A finger held on a point and then moved scrolls on, so its tooltip goes
+                if (touch.held) EFTForge.tooltip?.hide();
+                clearTimeout(touch.timer); touch.timer = null;
+                touch.mode = 'scroll';
+                touch.scrollBox = _exploreScrollBox(chart);
+                captureFingers();
+            }
+            if (touch.mode === 'scroll') {
+                const now = performance.now();
+                const dy = e.clientY - touch.lastY;
+                const dt = Math.max(now - touch.lastT, 1);
+                if (touch.scrollBox) touch.scrollBox.scrollTop -= dy;
+                // Smoothed, so one uneven frame doesn't decide the glide
+                touch.vel = 0.6 * (dy / dt) + 0.4 * touch.vel;
+                touch.lastY = e.clientY;
+                touch.lastT = now;
+            } else if (touch.mode === 'box' && touch.boxEl) {
+                sizeZoomBox(touch.boxEl, touch.startPt, pt);
+            }
+        }
+
+        function touchUp(e, cancelled) {
+            if (!touch.pts.has(e.pointerId)) return;
+            touch.pts.delete(e.pointerId);
+            const mode = touch.mode;
+            if (touch.pts.size > 0) {
+                // One finger of a pinch lifted: with two still down it goes on, and one alone
+                // does nothing until it lifts too, so the plot never jumps under it
+                if (mode === 'pinch') {
+                    touch.mode = touch.pts.size >= 2 ? 'pinch' : 'idle';
+                    if (touch.pts.size >= 2) {
+                        const p = pinchOf(...fingers());
+                        touch.last = p.mid;
+                        touch.dist = p.dist;
+                    }
+                }
+                return;
+            }
+            clearTimeout(touch.timer); touch.timer = null;
+            const boxEl = touch.boxEl;
+            touch.boxEl = null;
+            touch.mode = null;
+            boxEl?.remove();
+            if (cancelled) return;
+            if (mode === 'box') {
+                zoomToBox(touch.startPt, svgPoint(e));
+                return;
+            }
+            if (mode === 'scroll') {
+                // A finger that stopped before lifting leaves the drawer where it is
+                const fresh = performance.now() - touch.lastT < 80;
+                if (fresh && touch.scrollBox && Math.abs(touch.vel) > 0.1) _exploreGlide(touch.scrollBox, touch.vel);
+                touch.scrollBox = null;
+                return;
+            }
+            if (mode !== 'pending' || touch.held || !touch.onChart) return;
+            // A tap
+            const now = performance.now();
+            const last = _exploreLastTap;
+            _exploreLastTap = { t: now, x: e.clientX, y: e.clientY };
+            if (activate(/** @type {Element} */ (e.target))) {
+                _exploreLastTap = null;
+                return;
+            }
+            if (last && now - last.t < EXPLORE_DOUBLE_TAP_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+                _exploreLastTap = null;
+                resetZoom();
+            }
+        }
+
         let dragState = null;
-        svg.addEventListener('mousedown', e => {
+        // Middle click scrolls the page by itself unless its mousedown is stopped
+        svg.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }, { signal });
+
+        svg.addEventListener('pointerdown', e => {
+            if (e.pointerType === 'touch') { touchDown(e); return; }
             if (e.button === 1) {
                 e.preventDefault();
                 const pt = svgPoint(e);
@@ -2733,22 +2991,13 @@ window.EFTForge.optimizer = (function () {
             }
             if (e.button !== 0) return;
             const pt = svgPoint(e);
-            // A corner point's hit-circle (r=12, see markup) can poke past the plot
-            // rect when the point itself sits flush against the auto-fit domain's
-            // edge (no padding there, unlike the live chart) - let those clicks
-            // through even though the raw cursor position fails inPlot, or the
-            // point becomes unclickable outside a thin sliver of its hit area.
-            if (!inPlot(pt.sx, pt.sy) && !e.target.closest?.('.optimizer-explore-point-hit')) return;
+            if (!onPlot(pt, /** @type {Element} */ (e.target))) return;
             e.preventDefault();
-            const boxEl = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-            boxEl.setAttribute('class', 'graph-zoom-box');
-            boxEl.setAttribute('x', pt.sx.toFixed(1)); boxEl.setAttribute('y', pt.sy.toFixed(1));
-            boxEl.setAttribute('width', '0'); boxEl.setAttribute('height', '0');
-            svg.appendChild(boxEl);
-            dragState = { start: pt, moved: false, boxEl };
+            dragState = { start: pt, moved: false, boxEl: newZoomBox(pt) };
         }, { signal });
 
-        window.addEventListener('mousemove', e => {
+        window.addEventListener('pointermove', e => {
+            if (e.pointerType === 'touch') { touchMove(e); return; }
             if (_explorePanState) {
                 const pt = svgPoint(e);
                 const dx = pt.sx - _explorePanState.last.sx, dy = pt.sy - _explorePanState.last.sy;
@@ -2759,6 +3008,7 @@ window.EFTForge.optimizer = (function () {
                     _explorePanRaf = requestAnimationFrame(() => {
                         _explorePanRaf = null;
                         const d = _explorePanDelta; _explorePanDelta = null;
+                        if (!d) return;
                         const cur = _exploreView || { xMin: dxMin, xMax: dxMax, yMin: dyMin, yMax: dyMax };
                         _exploreView = {
                             xMin: cur.xMin - d.x / PW * (cur.xMax - cur.xMin),
@@ -2776,13 +3026,11 @@ window.EFTForge.optimizer = (function () {
             const dx = pt.sx - dragState.start.sx, dy = pt.sy - dragState.start.sy;
             if (!dragState.moved && Math.hypot(dx, dy) < 4) return;
             dragState.moved = true;
-            dragState.boxEl.setAttribute('x', Math.min(pt.sx, dragState.start.sx).toFixed(1));
-            dragState.boxEl.setAttribute('y', Math.min(pt.sy, dragState.start.sy).toFixed(1));
-            dragState.boxEl.setAttribute('width', Math.abs(dx).toFixed(1));
-            dragState.boxEl.setAttribute('height', Math.abs(dy).toFixed(1));
+            sizeZoomBox(dragState.boxEl, dragState.start, pt);
         }, { signal });
 
-        window.addEventListener('mouseup', e => {
+        window.addEventListener('pointerup', e => {
+            if (e.pointerType === 'touch') { touchUp(e, false); return; }
             if (e.button === 1 && _explorePanState) {
                 _explorePanState = null;
                 svg.style.cursor = '';
@@ -2792,30 +3040,21 @@ window.EFTForge.optimizer = (function () {
             const state = dragState;
             dragState = null;
             state.boxEl.remove();
-
-            if (!state.moved) {
-                // A plain click (no drag) - forward to the point under the cursor,
-                // same as a native click would, since preventDefault on this
-                // mousedown suppresses the browser's own click event.
-                const hit = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.('.optimizer-explore-point-hit'));
-                if (hit && chart.contains(hit)) _exploreSelectPointFn?.(Number(hit.dataset.point));
-                return;
-            }
-
-            const { sx: ex, sy: ey } = svgPoint(e);
-            const x1 = Math.max(Math.min(ex, state.start.sx), ML);
-            const x2 = Math.min(Math.max(ex, state.start.sx), ML + PW);
-            const y1 = Math.max(Math.min(ey, state.start.sy), MT);
-            const y2 = Math.min(Math.max(ey, state.start.sy), MT + PH);
-            if (x2 - x1 < 4 || y2 - y1 < 4) return;
-            const bx1 = toDataX(x1), bx2 = toDataX(x2);
-            const by1 = toDataY(y1), by2 = toDataY(y2);
-            _exploreLerpEndNull = false;
-            const [bxMin, bxMax] = _clampExploreZoomSpan(Math.min(bx1, bx2), Math.max(bx1, bx2), dxMin, dxMax);
-            const [byMin, byMax] = _clampExploreZoomSpan(Math.min(by1, by2), Math.max(by1, by2), dyMin, dyMax);
-            _exploreView = { xMin: bxMin, xMax: bxMax, yMin: byMin, yMax: byMax };
-            _renderExploreChart(chart, { zoomOnly: true });
+            // A plain click (no drag) selects the point under the cursor
+            if (!state.moved) { activate(/** @type {Element} */ (e.target)); return; }
+            zoomToBox(state.start, svgPoint(e));
         }, { signal });
+
+        window.addEventListener('pointercancel', e => {
+            if (e.pointerType === 'touch') { touchUp(e, true); return; }
+            if (dragState) { dragState.boxEl.remove(); dragState = null; }
+            if (_explorePanState) { _explorePanState = null; svg.style.cursor = ''; }
+        }, { signal });
+
+        // A redraw mid hold (a pinch's last frame landing late) takes the box with the old svg
+        if (touch.mode === 'box' && touch.boxEl && !svg.contains(touch.boxEl)) {
+            touch.boxEl = newZoomBox(touch.startPt);
+        }
 
         if (_explorePanState) svg.style.cursor = 'grabbing';
     }
@@ -3997,7 +4236,44 @@ window.EFTForge.optimizer = (function () {
         else _buildSolvingResult(container);
     }
 
+    // Most interactions rebuild the results, and the manifest's rows come back a moment later
+    // (they wait on item data and prices). Meanwhile the results are shorter, so whichever box
+    // scrolls them (the results pane, or the drawer's body when stacked) clamps its scroll and
+    // the view lands somewhere else. Hold the new results at the old height, and the boxes
+    // where they were, until the manifest has filled back in.
+    let _heldResults = null;
+    let _heldResultsTimer = null;
+
+    function _releaseResults() {
+        clearTimeout(_heldResultsTimer);
+        _heldResultsTimer = null;
+        if (_heldResults) _heldResults.style.minHeight = '';
+        _heldResults = null;
+    }
+
+    function _holdResults(container, height, scrollers) {
+        _releaseResults();
+        const first = /** @type {HTMLElement | null} */ (container?.firstElementChild);
+        // A solve's spinner, an error or the empty state has nothing coming back to wait on
+        if (!first || !height || _solving || !container.querySelector('.optimizer-manifest-loading')) return;
+        first.style.minHeight = height + 'px';
+        for (const [box, top] of scrollers) box.scrollTop = top;
+        _heldResults = first;
+        // In case the manifest never comes back (a newer render took its place first)
+        _heldResultsTimer = setTimeout(_releaseResults, 5000);
+    }
+
     function _renderResult() {
+        const container = _resultsContainer();
+        const before = /** @type {HTMLElement | null} */ (container?.firstElementChild);
+        const heldHeight = before ? before.offsetHeight : 0;
+        const scrollers = [container, document.getElementById('optimizer-panel-body')]
+            .filter(Boolean).map(box => [box, box.scrollTop]);
+        _renderResultNow();
+        _holdResults(container, heldHeight, scrollers);
+    }
+
+    function _renderResultNow() {
         const existingChart = _resultsContainer()?.querySelector('.optimizer-explore-chart');
         _disposeManifestMarquee?.();
         _disposeManifestMarquee = null;
@@ -4180,13 +4456,16 @@ window.EFTForge.optimizer = (function () {
         }
 
         const body = document.getElementById('optimizer-manifest-body');
-        if (!body) return;
+        if (!body) { _releaseResults(); return; }
         const manifestItems = resolved.filter(i => !retainedIds.has(i.id));
         if (!manifestItems.length) {
             body.innerHTML = `<tr><td colspan="12" class="optimizer-manifest-loading">${_t('optimizer.noItems')}</td></tr>`;
+            _releaseResults();
             return;
         }
         body.innerHTML = manifestItems.map(_manifestRowHtml).join('');
+        // The rows are back, so the results have their real height again
+        _releaseResults();
         _wireManifestButtons();
         _disposeManifestMarquee?.();
         _disposeManifestMarquee = _initMarqueeText(body, { hoverOnly: EFTForge.shell.input().hover });

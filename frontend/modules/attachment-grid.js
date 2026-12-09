@@ -1653,7 +1653,7 @@ async function renderAttachmentGrid(preserveScroll = true) {
                 <span class="tree-press-hint">${t("tree.longPressHint")}</span>
                 <span class="tree-view-toggle">
                     <button class="compare-toggle bp-imggen-toggle${_bpEnabled && !_bpGlobalDisabled ? ' active' : ''}${_bpGlobalDisabled ? ' bp-imggen-globally-disabled' : ''}" onclick="toggleImgGen()" ${_bpGlobalDisabled ? `data-tooltip="${_bpDisabledTip()}"` : ''} style="margin-right:6px;" aria-label="Kitbash! ${t("ui.imgGen")}">
-                        ${_bpToggleLogoHtml()}${t("ui.imgGen")}
+                        ${_bpToggleLogoHtml()}<span class="bp-imggen-label">${t("ui.imgGen")}</span>
                         <span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>
                     </button>
                     <button class="toggle-btn ag-export-img-btn" data-tooltip="${t("build.exportImg")}" onclick="exportBuildImage()" style="margin-right:4px;"><svg width="13" height="13" viewBox="0 0 13 13" fill="none" style="display:block"><polyline points="6.5,1 6.5,8.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><polyline points="3.5,6 6.5,9 9.5,6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><rect x="1.5" y="10.5" width="10" height="1" rx="0.5" fill="currentColor"/></svg></button>
@@ -1904,7 +1904,8 @@ async function _exportBuildImage() {
             const cx       = (col1 - 1) * CELL_W;
             const cy       = (row1 - 1) * CELL_H;
 
-            mkRect(svg, cx, cy, cw, CELL_H, "#222", "#2e2e2e", 0.5);
+            // The workbench's darker gun cell (.ag-gun-cell), so the gun stands out against it
+            mkRect(svg, cx, cy, cw, CELL_H, "#161616", "#2a2a2a", 0.5);
             if (gunSrc) mkImg(svg, gunSrc, cx + 2, cy + 2, cw - 4, CELL_H - 14, genGunUrl ? 1 : 0.7);
             const gunLabel = gunCell.querySelector(".ag-gun-label")?.textContent || "";
             if (gunLabel) mkText(svg, gunLabel, cx + cw / 2, cy + CELL_H - 3, 7, "#666", { anchor: "middle" });
@@ -1937,10 +1938,18 @@ async function _exportBuildImage() {
             const BAR_W       = IMG_W - BAR_X - STATS_PAD_X - 50;
             let   barY        = sY + STATS_PAD_T;
 
+            // The picture shows the build's own stats, never the "(...)" the skill levels project
+            const plainText = (el) => {
+                if (!el) return "";
+                const copy = /** @type {Element} */ (el.cloneNode(true));
+                copy.querySelectorAll(".skill-proj").forEach(n => n.remove());
+                return copy.textContent;
+            };
+
             for (const row of barRows) {
                 const label   = row.querySelector(".stat-bar-label")?.textContent || "";
                 const fill    = /** @type {HTMLElement | null} */ (row.querySelector(".stat-bar-fill"));
-                const value   = row.querySelector(".stat-bar-value")?.textContent || "";
+                const value   = plainText(row.querySelector(".stat-bar-value")).trim();
                 const pct     = fill ? parseFloat(fill.dataset.target || "0") : 0;
                 const midY    = barY + BAR_ROW_H / 2;
 
@@ -1984,9 +1993,10 @@ async function _exportBuildImage() {
                     el.tagName === "SPAN" &&
                     !el.classList.contains("stat-label") &&
                     !el.classList.contains("eed-warning-icon") &&
-                    !el.classList.contains("stamina-info-btn")
+                    !el.classList.contains("stamina-info-btn") &&
+                    !el.classList.contains("skill-proj")
                 );
-                const valueTxt = valueSpans.map(s => s.textContent.trim()).filter(Boolean).join(" ");
+                const valueTxt = valueSpans.map(s => plainText(s).trim()).filter(Boolean).join(" ");
 
                 mkText(svg, labelTxt + ":", STATS_PAD_X, barY + 14, 12, "#aaa");
                 if (valueTxt) {
@@ -2090,10 +2100,10 @@ async function _exportBuildImage() {
             tmp.src = svgDataUrl;
         });
 
-        toastEl?.remove();
+        dismissToast(toastEl);
         _showBuildExportModal(canvas);
     } catch (err) {
-        toastEl?.remove();
+        dismissToast(toastEl);
         console.error("Build image export failed:", err);
         showToast(t("build.exportFailed"), "", 3000);
     }
@@ -2114,18 +2124,20 @@ function _showBuildExportModal(canvas) {
         if (window.EFTForge && EFTForge.mediaViewer) EFTForge.mediaViewer.open(preview.src);
     });
 
+    const fileName = `eftforge-build-${Date.now()}.png`;
     const dlBtn = document.createElement("button");
     dlBtn.className = "modal-btn primary full-width";
     dlBtn.textContent = t("graph.exportDownload");
     dlBtn.addEventListener("click", () => {
         const a = document.createElement("a");
-        a.download = `eftforge-build-${Date.now()}.png`;
+        a.download = fileName;
         a.href = preview.src;
         a.click();
     });
 
     body.appendChild(preview);
     body.appendChild(dlBtn);
+    addShareImageButton(overlay, body, canvas, fileName, dlBtn);
 }
 
 window.exportBuildImage = _exportBuildImage;

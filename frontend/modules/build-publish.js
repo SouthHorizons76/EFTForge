@@ -1,6 +1,6 @@
 window.EFTForge = window.EFTForge || {};
 
-/* exported showPublishConfirmPanel, _loadMyCommunityBuilds -- called from other modules or index.html attributes */
+/* exported showPublishConfirmPanel, _loadMyCommunityBuilds, leavePublishMode -- called from other modules or index.html attributes */
 
 /* ============================================================
    BUILD PUBLISHING
@@ -91,19 +91,23 @@ async function _functionalOrWarn() {
     return false;
 }
 
-function _cancelPublish() {
+// Every way out of the publish confirmation goes through here (its own buttons, leaving the
+// build, opening another tab's gun), so the narrow layout's tray and side page never outlive it
+function leavePublishMode({ restoreView = true } = {}) {
     document.body.classList.remove("publishing");
     EFTForge.shell.closeSide();
+    if (!EFTForge.state.publishMode) return;
     EFTForge.state.publishMode = false;
-    _restoreNormalPlaceholder({ restoreView: false });
+    _restoreNormalPlaceholder({ restoreView });
+}
+
+function _cancelPublish() {
+    leavePublishMode({ restoreView: false });
     returnToGunSelection();
 }
 
 function _modifyPublish() {
-    document.body.classList.remove("publishing");
-    EFTForge.shell.closeSide();
-    EFTForge.state.publishMode = false;
-    _restoreNormalPlaceholder();
+    leavePublishMode();
     syncBuildDisplayName();
 }
 
@@ -199,10 +203,7 @@ async function _confirmPublish(buildName, entryId) {
             }
         }
 
-        document.body.classList.remove("publishing");
-        EFTForge.shell.closeSide();
-        EFTForge.state.publishMode = false;
-        _restoreNormalPlaceholder();
+        leavePublishMode();
         syncBuildDisplayName();
         showToast(t("toast.publishSuccess"), t("toast.publishSuccessMsg"), 3000, "#4CAF50");
     } catch (err) {

@@ -657,7 +657,7 @@ async function _checkSyncStatus() {
                 _syncStatusToast = showToast(t("toast.syncRunningTitle"), t("toast.syncRunningMsg"), 0, "#f5a623");
             }
         } else if (_syncStatusToast && _syncStatusToast.isConnected) {
-            _syncStatusToast.remove();
+            dismissToast(_syncStatusToast);
             _syncStatusToast = null;
         }
     } catch {

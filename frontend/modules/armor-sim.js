@@ -1096,11 +1096,17 @@ window.EFTForge.armorSim = (function () {
             });
         });
         const field = render();
-        field.focus();
-        field.select();
+        // A finger gets the slider first: focusing the field would raise the keyboard and
+        // make iOS zoom in on it
+        if (!EFTForge.shell.input().coarse) {
+            field.focus();
+            field.select();
+        }
         document.addEventListener('pointerdown', _onDuraOutside, true);
         document.addEventListener('keydown', _onDuraKey, true);
-        window.addEventListener('resize', _closeDuraPopNow);
+        // Follow the anchor through resizes too: on a phone the keyboard and toolbars coming
+        // and going resize the window, which mustn't close the popover
+        window.addEventListener('resize', _placeDuraPop);
         window.addEventListener('scroll', _placeDuraPop, true);
     }
 
@@ -1140,12 +1146,10 @@ window.EFTForge.armorSim = (function () {
         }
         document.removeEventListener('pointerdown', _onDuraOutside, true);
         document.removeEventListener('keydown', _onDuraKey, true);
-        window.removeEventListener('resize', _closeDuraPopNow);
+        window.removeEventListener('resize', _placeDuraPop);
         window.removeEventListener('scroll', _placeDuraPop, true);
         if (refocus === true && anchor.isConnected) anchor.focus();
     }
-
-    function _closeDuraPopNow() { _closeDuraPop(); }
 
     function _onDuraOutside(event) {
         if (!_duraPop) return;

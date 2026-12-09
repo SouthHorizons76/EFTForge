@@ -79,6 +79,10 @@ html, body {
 
 html {
   background-color: #111;
+  /* A finger's tap goes through at once: without this, iOS holds every tap to see whether a
+     second one makes it a double tap zoom, since shell.js leaves the page zoomable. Pinch zoom
+     and scrolling stay, and touch-action narrows down the tree, so every page gets it */
+  touch-action: manipulation;
 }
 
 body {
@@ -613,12 +617,6 @@ header.header-expanded ~ #tab-bar {
 .tab-preview-rounds > .bw-slot { width: 64px; height: 64px; font-size: 8px; }
 #tab-preview-tooltip .ammo-loading,
 #tab-preview-tooltip .ammo-error { padding: 12px 0; text-align: center; font-size: 11px; }
-
-/* The optimizer doesn't fit a narrow screen yet (its drag plot and constraint sliders
-   need the room), and showPanel() refuses to open there */
-html[data-layout="narrow"] body #optimizer-open-btn {
-  display: none !important;
-}
 
 @keyframes tab-close-hint-float {
   0%   { opacity: 0; transform: translate(-50%, -100%); }
@@ -2510,6 +2508,10 @@ html.cs-drag-active * {
   opacity: 1;
 }
 
+/* A finger needs more than the votes' 18px; still short enough to keep the row compact */
+html[data-input="touch"] body .att-rating { gap: 8px; }
+html[data-input="touch"] body .att-vote-btn { min-height: 28px; min-width: 48px; padding: 2px 8px; font-size: 11.5px; }
+
 .att-vote-count {
   font-weight: 700;
   font-family: "Bender", Arial, sans-serif;
@@ -2615,6 +2617,15 @@ html.cs-drag-active * {
 .bp-imggen-toggle.active:hover { color: #888; }
 .bp-imggen-toggle.active .compare-toggle-track { background: #1e1800; border-color: #f5c542; }
 .bp-imggen-toggle.active .compare-toggle-knob  { background: #f5c542; }
+/* Short on room or under a finger, the Kitbash! wordmark alone names the switch, and the
+   full magazine switch takes its short label */
+html[data-layout="narrow"] body .bp-imggen-label,
+html[data-input="touch"] body .bp-imggen-label { display: none; }
+.full-mag-label-short { display: none; }
+html[data-layout="narrow"] body .full-mag-label,
+html[data-input="touch"] body .full-mag-label { display: none; }
+html[data-layout="narrow"] body .full-mag-label-short,
+html[data-input="touch"] body .full-mag-label-short { display: inline; }
 
 /* Kitbash! wordmark in front of the toggle label (_bpToggleLogoHtml in
    build-preview.js). Sized so the letters match the 13px label, dimmed until
@@ -2702,6 +2713,7 @@ html.cs-drag-active * {
 }
 
 .cmp-delta {
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 600;
   margin-top: 1px;
@@ -2818,6 +2830,8 @@ html.cs-drag-active * {
 
 .graph-body {
   position: relative;
+  /* The search panel lays itself out by the graph's width */
+  container-type: inline-size;
 }
 
 .att-graph-svg {
@@ -2825,6 +2839,12 @@ html.cs-drag-active * {
   width: 100%;
   height: 100%;
   cursor: crosshair;
+  /* Fingers pan, pinch and draw the zoom box here (graph.js), so the page neither scrolls nor
+     zooms under them, and a held icon never brings up the system's image menu */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .att-graph-dot {
@@ -2835,15 +2855,23 @@ html.cs-drag-active * {
   transform-box: fill-box;
   transform-origin: center;
 }
-.att-graph-dot:hover circle:first-of-type,
 .att-graph-dot.graph-dot-hovered circle:first-of-type {
   fill: #ffe566;
   transform: scale(0.6);
 }
-.att-graph-dot:hover .graph-dot-ring,
 .att-graph-dot.graph-dot-hovered .graph-dot-ring {
   stroke-opacity: 0.55;
   transition: stroke-opacity 0.12s ease;
+}
+@media (hover: hover) {
+  .att-graph-dot:hover circle:first-of-type {
+    fill: #ffe566;
+    transform: scale(0.6);
+  }
+  .att-graph-dot:hover .graph-dot-ring {
+    stroke-opacity: 0.55;
+    transition: stroke-opacity 0.12s ease;
+  }
 }
 
 /* Dim all non-hovered items when any item is hovered */
@@ -2858,8 +2886,10 @@ html.cs-drag-active * {
   cursor: pointer;
 }
 
-.att-graph-dot-click:hover .graph-item-name {
-  fill: #eee;
+@media (hover: hover) {
+  .att-graph-dot-click:hover .graph-item-name {
+    fill: #eee;
+  }
 }
 
 .graph-item-name {
@@ -3070,7 +3100,7 @@ html.cs-drag-active * {
   position: absolute;
   left: 0;
   top: 0;
-  width: 640px;
+  width: min(640px, 100%);
   height: 100%;
   z-index: 10;
   background: #0d0d0d;
@@ -3113,6 +3143,15 @@ html.cs-drag-active * {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Too narrow for three strips side by side: stack them, the axes' two sections in a row */
+@container (max-width: 560px) {
+  .graph-search-panel { flex-direction: column; }
+  .graph-search-strip { border-right: none; border-bottom: 1px solid #1e1e1e; }
+  .graph-axis-strip { flex: 0 0 auto; border-left: none; border-top: 1px solid #1e1e1e; }
+  .graph-axis-body { flex-direction: row; }
+  .graph-axis-section { flex: 1; min-width: 0; }
 }
 
 .graph-axis-section {
@@ -3685,6 +3724,8 @@ header:is(:not(.header-expanded), .header-tight) .header-nav-btn[data-badge]:not
   display: flex;
   gap: 8px;
   margin: 6px 20px 12px 0;
+  /* The Optimizer button sizes its label by this row's width (below) */
+  container-type: inline-size;
 }
 
 #view-toggle .toggle-btn {
@@ -3780,6 +3821,16 @@ html[data-layout="wide"] body #view-toggle #b3d-mode-toggle .toggle-btn {
   width: 15px;
   height: 15px;
   flex: none;
+}
+
+/* Its grid column is a fifth of the row: under about 600px the full size label runs out
+   of it, so we scale it down, and drop the mark once even that doesn't fit */
+@container (max-width: 600px) {
+  .optimizer-open-btn { gap: 4px; padding: 5px 4px; font-size: 10px; letter-spacing: 0.5px; }
+  .optimizer-open-logo { width: 12px; height: 12px; }
+}
+@container (max-width: 470px) {
+  .optimizer-open-logo { display: none; }
 }
 
 .conflict-row {
@@ -7846,11 +7897,6 @@ body.atlas-entry-shown .tracker-note-atlas { display: block; }
     min-width: unset;
     max-width: unset;
   }
-  #optimizer-overlay {
-    width: 100%;
-    min-width: unset;
-    max-width: unset;
-  }
   .tracker-controls { padding: 6px 10px; flex-wrap: wrap; }
   .tracker-type-filter { width: 100%; }
   .tracker-period-wrap { width: 100%; }
@@ -8830,6 +8876,18 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   scrollbar-color: #3a3a3a #1a1a1a;
   contain: paint;
   will-change: transform, opacity;
+  /* The drawer's contents size themselves by its width (the @container optimizer rules
+     below), so a narrow window, a phone and a wide screen get the layout that fits */
+  container: optimizer / inline-size;
+}
+/* A narrow screen gives the drawer all of it, clear of the notch held sideways */
+html[data-layout="narrow"] #optimizer-overlay {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+  box-sizing: border-box;
 }
 #optimizer-overlay::-webkit-scrollbar { width: 6px; }
 #optimizer-overlay::-webkit-scrollbar-track { background: #1a1a1a; }
@@ -8934,6 +8992,10 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   min-width: 360px;
   max-height: 380px;
   overflow: visible;
+  /* Fingers pan, pinch and draw the zoom box here (optimizer.js _wireExploreChartZoom), so
+     the drawer neither scrolls nor zooms under them */
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 .optimizer-explore-svg-wrap {
   position: relative;
@@ -9425,6 +9487,10 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   border: none;
   cursor: pointer;
 }
+/* Thumbs a fingertip can take hold of */
+html[data-input="touch"] .optimizer-dual-slider { height: 28px; }
+html[data-input="touch"] .optimizer-dual-slider input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; }
+html[data-input="touch"] .optimizer-dual-slider input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
 .optimizer-constraint-slider-row input[type="number"] {
   width: 72px;
   flex-shrink: 0;
@@ -9544,6 +9610,8 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   height: auto;
   margin: 0 auto;
   cursor: crosshair;
+  /* A finger drags the weight point here instead of scrolling the drawer */
+  touch-action: none;
   user-select: none;
 }
 .optimizer-tp-corner { font-size: 12px; font-weight: 600; }
@@ -9941,9 +10009,9 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   gap: 14px;
   overflow-y: auto;
   /* Without this, scrolling this pane past its own bottom chains up to
-     #optimizer-overlay (which has its own overflow-y:auto as a fallback for
-     the narrow stacked layout) - revealing empty space below content that's
-     already fully shown here. This keeps the scroll gesture contained. */
+     .optimizer-panel-body (which scrolls everything in the stacked layout) -
+     revealing empty space below content that's already fully shown here.
+     This keeps the scroll gesture contained. */
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #3a3a3a #1a1a1a;
@@ -9981,21 +10049,26 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  /* Up and down only: the manifest scrolls sideways in its own wrap */
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #3a3a3a #1a1a1a;
 }
-@media (max-width: 900px) {
-  /* Narrow-window layout: keep the drawer within the viewport and let the
-     stacked content scroll as one region. This is not a mobile layout. */
-  #optimizer-overlay {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
+@container optimizer (max-width: 760px) {
+  /* Too narrow for two panes: stack them and scroll everything below the header as one
+     region. The drawer can't style itself from its own width, so its body scrolls */
+  .optimizer-panel-body {
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #3a3a3a #1a1a1a;
+    padding-bottom: calc(24px + var(--safe-bottom));
   }
-  .optimizer-panel-body { min-height: auto; overflow: visible; }
+  .optimizer-panel-body > * { flex-shrink: 0; }
+  /* Stacked, the picker already has the drawer's full width, so there's no popout */
+  .mf-picker-expand-btn { display: none; }
   #optimizer-tab-content,
   #optimizer-tab-content:has(> .optimizer-two-pane) {
     flex: none; min-height: auto; overflow: visible;
@@ -10009,22 +10082,6 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
     width: 100%;
     overflow: visible;
   }
-  .optimizer-manifest {
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-  }
-  .optimizer-manifest-table-wrap {
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: thin;
-    scrollbar-color: #3a3a3a #1a1a1a;
-  }
-  .optimizer-manifest-table-wrap::-webkit-scrollbar { height: 6px; }
-  .optimizer-manifest-table-wrap::-webkit-scrollbar-track { background: #1a1a1a; }
-  .optimizer-manifest-table-wrap::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 3px; }
-  .optimizer-manifest-table-wrap::-webkit-scrollbar-thumb:hover { background: #555; }
   .optimizer-ternary-svg {
     max-width: 100%;
     height: auto;
@@ -10058,7 +10115,7 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   }
 }
 
-@media (max-width: 480px) {
+@container optimizer (max-width: 480px) {
   .optimizer-panel-header {
     padding: 10px 12px;
   }
@@ -10069,13 +10126,20 @@ html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 
   .optimizer-preset-row {
     grid-template-columns: repeat(3, 1fr);
   }
-  .optimizer-field-row,
-  .bw-slider-fields {
+  .optimizer-field-row {
     flex-direction: column;
     gap: 8px;
   }
   .optimizer-constraint-slider-row {
     gap: 6px;
+  }
+}
+/* The Ballistics Workbench borrows these field rows */
+@media (max-width: 480px) {
+  .optimizer-field-row,
+  .bw-slider-fields {
+    flex-direction: column;
+    gap: 8px;
   }
 }
 
@@ -10402,19 +10466,31 @@ html[data-layout="narrow"] body .optimizer-explore-merged-body {
 
 /* ---- Build Manifest ---- */
 .optimizer-manifest {
+  /* Holds the table's scroll fades (utils.js setupScrollFades), so they move with the
+     table when the drawer scrolls instead of staying put against the drawer itself */
+  position: relative;
   background: linear-gradient(180deg, #181818, #141414);
   border: 1px solid #2e2e2e;
   border-radius: 6px;
   padding: 12px 14px;
   box-shadow: 0 6px 12px -2px rgba(0,0,0,0.7);
-  /* Without this the manifest table (attachment-table, all columns shown) can
-     be wider than the pane and just overflow past this box's edges, leaving
-     the trailing columns rendered on the bare page background instead of the
-     panel. fit-content lets the box grow to match; min-width keeps it filling
-     the pane when the table actually fits. */
-  width: fit-content;
-  min-width: 100%;
+  /* As wide as its pane and no wider: a table wider than that scrolls sideways in its
+     own wrap below, never the whole results pane */
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
+.optimizer-manifest-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a #1a1a1a;
+}
+.optimizer-manifest-table-wrap::-webkit-scrollbar { height: 6px; }
+.optimizer-manifest-table-wrap::-webkit-scrollbar-track { background: #1a1a1a; }
+.optimizer-manifest-table-wrap::-webkit-scrollbar-thumb { background: #3a3a3a; border-radius: 3px; }
+.optimizer-manifest-table-wrap::-webkit-scrollbar-thumb:hover { background: #555; }
 .optimizer-manifest-header {
   display: flex;
   align-items: center;
@@ -10428,15 +10504,11 @@ html[data-layout="narrow"] body .optimizer-explore-merged-body {
   text-transform: uppercase;
   color: #ccc;
 }
-/* The manifest reuses the attachment table wholesale. Horizontal scroll lives
-   on .optimizer-results-pane itself (same as .right-panel does for the normal
-   attachment table) rather than on a wrap here - overflow-x on this wrap
-   would force overflow-y:auto too and break the sticky header's positioning
-   against the pane it's actually supposed to pin to. */
-/* The shared .attachment-table th sticky offset (top:-40px / padding-top:29px)
-   is tuned for the standalone attachment picker, whose sticky header fades in
-   over a much taller block (search bar + filter toggles) above the table. The
-   manifest has no such header, so pin it flush instead. */
+/* The manifest reuses the attachment table wholesale, scrolling sideways in its own
+   wrap. That wrap is also what its sticky header sticks to, so the header stays with the
+   table rather than pinning to the pane. The shared .attachment-table th offset
+   (top:-40px / padding-top:29px) is tuned for the standalone attachment picker's tall
+   sticky block, which the manifest doesn't have, so set it flush. */
 .optimizer-manifest-table th {
   top: 0;
   padding-top: 8px;
@@ -10878,7 +10950,13 @@ html[data-input="touch"] body .tree-press-hint {
   text-transform: none;
   vertical-align: middle;
 }
+/* Held sideways, the workbench title's row is short on room: drop the hint there */
+@media (orientation: landscape) {
+  html[data-input="touch"] body .tree-press-hint { display: none; }
+}
 html[data-layout="narrow"] body .toggle-btn { padding: 10px 0; font-size: 13px; }
+/* An icon alone has no text to give it width */
+html[data-layout="narrow"] body .ag-export-img-btn { padding: 10px 12px; }
 html[data-layout="narrow"] body .modal-close-btn { padding: 8px 10px; }
 html[data-layout="narrow"] body .custom-select-option { padding: 10px 12px; }
 html[data-layout="narrow"] body .back-button { padding: 8px 10px; }
@@ -10886,6 +10964,8 @@ html[data-layout="narrow"] body .saved-build-btn { padding: 8px 10px; }
 
 /* Attachment table: its sticky header sits under the side page's back bar */
 html[data-layout="narrow"] body .attachment-table th { top: var(--side-back-h); padding-top: 10px; background: #111; }
+/* The optimizer's manifest sits in its drawer, which has no back bar, so it pins flush */
+html[data-layout="narrow"] body .optimizer-manifest-table th { top: 0; padding-top: 8px; }
 
 /* Gun cards: no hover effects under a finger, tap feedback instead */
 html[data-input="touch"] body .gun-card::before,
@@ -10927,8 +11007,7 @@ html[data-layout="narrow"] body .attachment-table.hide-col-acc th:nth-child(6),
 html[data-layout="narrow"] body .attachment-table.hide-col-acc td:nth-child(6),
 html[data-layout="narrow"] body .attachment-table.hide-col-ergo th:nth-child(7),
 html[data-layout="narrow"] body .attachment-table.hide-col-ergo td:nth-child(7) { display: none; }
-/* Compact name cell: drop vote buttons, shrink icon, tighten layout */
-html[data-layout="narrow"] body .att-rating { display: none; }
+/* Compact name cell: shrink icon, tighten layout */
 html[data-layout="narrow"] body .attachment-icon,
 html[data-layout="narrow"] body .attachment-icon-wrapper { width: 40px; height: 40px; }
 html[data-layout="narrow"] body .attachment-name-wrapper { gap: 6px; }
@@ -10960,9 +11039,6 @@ html[data-input="touch"] body .combo-icon-scroll::-webkit-scrollbar { display: n
 /* A narrow screen always shows the grid (attachment-grid.js), so there's no view to switch */
 html[data-layout="narrow"] body #view-grid-btn,
 html[data-layout="narrow"] body #view-list-btn { display: none !important; }
-html[data-layout="narrow"] body #graph-view-btn { display: none !important; }
-html[data-layout="narrow"] body .ag-export-img-btn { display: none !important; }
-html[data-layout="narrow"] body #compare-toggle-btn { display: none !important; }
 
 /* Mobile: prevent horizontal overflow in left panel */
 html[data-layout="narrow"] body #left-build-area { overflow-x: hidden; max-width: 100%; }

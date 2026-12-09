@@ -1,13 +1,5 @@
 {
   "modules/builder-3d.js": {
     "mouseOnly": 1
-  },
-  "modules/graph.js": {
-    "mouseOnly": 4,
-    "mouseDrag": 5
-  },
-  "modules/optimizer.js": {
-    "mouseOnly": 1,
-    "mouseDrag": 4
   }
 }

@@ -141,6 +141,10 @@ window.EFTForge = window.EFTForge || {};
         applyScale();
     }
 
+    // WebKit only shows :active under a finger while some touchstart listener is there, so a
+    // pressed button lights up the moment it's touched rather than once its action has run
+    document.addEventListener?.("touchstart", () => {}, { passive: true });
+
     document.addEventListener?.("pointerdown", (e) => {
         if (e.pointerType !== "touch") return;
         // A press anywhere else lets go of a lock whose field never took the focus
@@ -286,7 +290,7 @@ window.EFTForge = window.EFTForge || {};
         _markSide(true);
         // The back we're waiting on would land on our entry's predecessor; we push again
         // once it has
-        if (!backPending && !_onSideState()) _pushSideState();
+        if (!backPending && !layerBacks && !_onSideState()) _pushSideState();
     }
 
     function closeSide() {
@@ -301,6 +305,8 @@ window.EFTForge = window.EFTForge || {};
     function isSideOpen() { return sideOpen; }
 
     window.addEventListener("popstate", () => {
+        // A panel's own back (holdBack) landing; it pushes the side page's entry if it must
+        if (layerBacks) return;
         if (backPending) {
             backPending = false;
             // Opened again while our own back was on its way
@@ -309,6 +315,69 @@ window.EFTForge = window.EFTForge || {};
         }
         // The user went back: the side page is what they're leaving
         if (sideOpen && !_onSideState()) _markSide(false);
+    });
+
+    /* --- Back closes it ---
+       A panel over the page on a narrow screen (a drawer, a full screen dialog) takes a
+       history entry while it's open, so the phone's back gesture closes it rather than
+       leaving the page, as it does the side page. holdBack(onBack) pushes one and calls
+       onBack when the user goes back over it; the function it returns drops the entry when
+       the panel closes some other way. On a wide screen it does nothing. */
+    const LAYER_STATE = "eftforgeLayer";
+    let layerSeq = 0;
+    // Panels holding back, oldest first: {id, onBack, pushed}
+    const layers = [];
+    // Our own history.back() calls whose popstate hasn't come yet
+    let layerBacks = 0;
+
+    function _layerOnTop() {
+        return (history.state && history.state[LAYER_STATE]) || 0;
+    }
+
+    // A panel opened while one of our backs is on its way pushes once it has landed, or the
+    // back would take the new entry
+    function _pushLayers() {
+        if (layerBacks || backPending) return;
+        for (const layer of layers) {
+            if (layer.pushed) continue;
+            try { history.pushState({ ...(history.state || {}), [LAYER_STATE]: layer.id }, ""); } catch (_) { /* no history */ }
+            layer.pushed = true;
+        }
+    }
+
+    function holdBack(onBack) {
+        if (state.layout !== "narrow") return () => {};
+        const layer = { id: ++layerSeq, onBack, pushed: false };
+        layers.push(layer);
+        _pushLayers();
+        return () => {
+            const i = layers.indexOf(layer);
+            if (i < 0) return;
+            layers.splice(i, 1);
+            if (layer.pushed && _layerOnTop() === layer.id) {
+                layerBacks++;
+                history.back();
+            }
+        };
+    }
+
+    window.addEventListener("popstate", () => {
+        if (layerBacks) {
+            layerBacks--;
+            // The side page opened while our back was on its way
+            if (!layerBacks && sideOpen && !backPending && !_onSideState()) _pushSideState();
+            _pushLayers();
+            return;
+        }
+        // The user went back: every panel whose entry is now ahead of us closes, newest first
+        const top = _layerOnTop();
+        for (let i = layers.length - 1; i >= 0; i--) {
+            const layer = layers[i];
+            if (!layer.pushed || layer.id <= top) continue;
+            layers.splice(i, 1);
+            try { layer.onBack(); } catch (err) { console.error("back handler failed", err); }
+        }
+        _pushLayers();
     });
 
     // Both regions are on screen side by side again, so nothing is "open"
@@ -328,6 +397,7 @@ window.EFTForge = window.EFTForge || {};
         openSide,
         closeSide,
         isSideOpen,
+        holdBack,
         uiScale,
         setUiScale,
         _scaleFor: scaleFor,

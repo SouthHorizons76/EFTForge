@@ -30,6 +30,15 @@ let _graphSVGInitDone      = false; // whether intro animation has played for th
 let _graphLerpEndNull      = false; // whether the current lerp should end with _graphView = null (reset)
 let _graphScrollHintTimer  = null;  // debounce timer for plain-scroll hint overlay
 let _graphScrollHintShown  = false; // true after hint has fired once this session
+// A finger's gesture on the plot. Every pan and zoom frame rebuilds the SVG (and its
+// listeners), so what the fingers are doing lives out here: the touches down (pointerId ->
+// client point) and the gesture they make, null, "pending" (one finger, not moved yet),
+// "pan", "box" (held, then dragged) or "pinch".
+const _graphTouch = { pts: new Map(), mode: null, held: false, timer: null, last: null, dist: 0, boxEl: null, startPt: null, onDot: false };
+let _graphTouchRaf         = null;  // rAF handle for the rebuild a finger's pan or pinch asks for
+let _graphLastTap          = null;  // { t, x, y } of the last tap on the plot, for double tap
+const GRAPH_HOLD_BOX_MS    = 350;   // a finger resting this long before it moves draws the zoom box
+const GRAPH_DOUBLE_TAP_MS  = 320;
 
 // Zoom is unbounded without this: repeated ctrl+scroll zoom-in shrinks the domain
 // span toward 0, which eventually underflows in floating point and turns toX/toY
@@ -132,6 +141,7 @@ function _cleanupGraphState() {
     _graphLerpEndNull = false;
     _graphPanState    = null; _graphPanRaf  = null;
     _graphPanDelta    = null; _graphClusterState = {};
+    _resetGraphTouch();
     _graphSearchOpen  = false;
     _graphSearchQuery = "";
     _graphCustomItems = [];
@@ -140,9 +150,23 @@ function _cleanupGraphState() {
     document.querySelector(".graph-scroll-hint")?.remove();
 }
 
+function _resetGraphTouch() {
+    clearTimeout(_graphTouch.timer);
+    _graphTouch.boxEl?.remove();
+    _graphTouch.pts.clear();
+    Object.assign(_graphTouch, { mode: null, held: false, timer: null, last: null, dist: 0, boxEl: null, startPt: null, onDot: false });
+    if (_graphTouchRaf) { cancelAnimationFrame(_graphTouchRaf); _graphTouchRaf = null; }
+}
+
+// A tap that changes what's under the finger (the table in the graph's place, a cluster
+// redrawn) must not have the click the browser sends after it land on the new thing
+function _swallowNextClick() {
+    const swallow = (ev) => { ev.preventDefault(); ev.stopPropagation(); };
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 600);
+}
+
 function setGraphView(wantGraph) {
-    // The graph needs the wide layout's room (and a mouse to pan) for now
-    if (EFTForge.shell.isNarrow() && wantGraph) return;
     if (EFTForge.state.graphMode === wantGraph) return;
     EFTForge.state.graphMode = wantGraph;
 
@@ -256,7 +280,7 @@ async function _buildGraphSearchPanel(panel) {
     const input = panel.querySelector("#graph-search-input");
     if (input) {
         input.value = _graphSearchQuery;
-        input.focus();
+        if (!EFTForge.shell.input().coarse) input.focus();
         input.addEventListener("input", () => {
             _graphSearchQuery = input.value;
             _renderGraphSearchResults(panel, input.value);
@@ -627,6 +651,9 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
 
     const isGunMode = _graphCustomMode === "guns";
     const isCustom  = _graphCustomMode !== null;
+    // A finger gets controls half again as big, its own hints, and the cluster badges to tap
+    const coarse    = EFTForge.shell.input().coarse;
+    const k         = coarse ? 1.5 : 1;
 
     const _metrics = isGunMode ? _GUN_METRICS : _ATT_METRICS;
     const xMDef    = _metrics.find(m => m.id === (isGunMode ? _graphGunXMetric : _graphAttXMetric)) || _metrics[0];
@@ -672,7 +699,7 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     container.style.height = _targetH_px + "px";
     const W = 520;
     const H = Math.max(Math.round(W * _targetH_px / _containerW), 180);
-    const ML = 46, MR = 20, MT = 18, MB = 40;
+    const ML = 46, MR = coarse ? 30 : 20, MT = coarse ? 24 : 18, MB = 40;
     const PW = W - ML - MR, PH = H - MT - MB;
 
     // For axis range: use plotted items when available, else borrow regular items, else hard defaults
@@ -837,7 +864,7 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
                     html += `<span>${escapeHtml(cp.shortName)}</span></div>`;
                 }
                 html += `<div class='gct-stats'>${xLblTip}: ${xStr} &nbsp; ${yLblTip}: ${yStr}</div>`;
-                html += `<div class='gct-hint'>${t("graph.hintCycle")}</div></div>`;
+                html += `<div class='gct-hint'>${t(coarse ? "graph.hintCycleTouch" : "graph.hintCycle")}</div></div>`;
                 tipAttr = `data-tooltip-html="${escapeHtml(html)}"`;
             } else {
                 const src = (e.item.base_image_link || e.item.icon_link || "").replace(/'/g, "%27");
@@ -860,11 +887,13 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
                 const txY = (y + ih / 2 + FONT_SZ - 7).toFixed(1);
                 s += `<text class="graph-item-name" x="${x.toFixed(1)}" y="${txY}" text-anchor="middle" font-size="${FONT_SZ}">${escapeHtml(shortName)}</text>`;
             }
-            if (isMulti && _graphLabelsEnabled) {
+            // A finger cycles a cluster by tapping its count, so the count always shows then
+            if (isMulti && (_graphLabelsEnabled || coarse)) {
                 const bx = (x + iw / 2).toFixed(1);
                 const by = (y - ih / 2).toFixed(1);
                 s += `<circle cx="${bx}" cy="${by}" r="${(3.5 * _graphIconScale).toFixed(1)}" fill="#f5c542" pointer-events="none"/>`;
                 s += `<text x="${bx}" y="${by}" text-anchor="middle" dominant-baseline="central" font-size="${(4.5 * _graphIconScale).toFixed(1)}" font-weight="bold" fill="#111" font-family="Bender,Arial,sans-serif" pointer-events="none" style="user-select:none">${cluster.length}</text>`;
+                if (coarse) s += `<circle class="graph-cluster-badge" cx="${bx}" cy="${by}" r="9" fill="transparent" pointer-events="all"/>`;
             }
             s += `</g>`;
         }
@@ -889,25 +918,30 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     if (_graphHintsEnabled) {
         const hintX = ML + PW - 5, hintY = MT + 9;
         s += `<g class="graph-hints-watermark" font-size="7" fill="#3a3a3a" font-family="Bender,Arial,sans-serif" text-anchor="end" style="user-select:none;pointer-events:none">`;
-        s += `<text x="${hintX}" y="${hintY}">${t("graph.hintPan")}</text>`;
-        s += `<text x="${hintX}" y="${hintY + 9}">${t("graph.hintScroll")}</text>`;
-        s += `<text x="${hintX}" y="${hintY + 18}">${t("graph.hintBoxZoom")}</text>`;
-        s += `<text x="${hintX}" y="${hintY + 27}">${t("graph.hintReset")}</text>`;
+        const hintKey = (key) => t(coarse ? key + "Touch" : key);
+        s += `<text x="${hintX}" y="${hintY}">${hintKey("graph.hintPan")}</text>`;
+        s += `<text x="${hintX}" y="${hintY + 9}">${hintKey("graph.hintScroll")}</text>`;
+        s += `<text x="${hintX}" y="${hintY + 18}">${hintKey("graph.hintBoxZoom")}</text>`;
+        s += `<text x="${hintX}" y="${hintY + 27}">${hintKey("graph.hintReset")}</text>`;
         s += `</g>`;
     }
 
-    // Control buttons - vertical column on right side of SVG
+    // Control buttons - vertical column on right side of SVG. BS is a button's size and every
+    // offset inside one scales with it (k), so a finger gets the same buttons, bigger.
+    const BS = 14 * k;
+    const scaleTrack = { top: 0, bot: 0 };
     {
-        const bx   = W - 16;
+        const bx   = W - BS - 2;
         const by0  = MT;
-        const bGap = 16;
+        const bGap = 16 * k;
+        const fs   = (v) => (v * k).toFixed(1);
 
         // Slot 0: Crosshair toggle
         const chActive = _graphCrosshairEnabled;
         const ic = chActive ? "#f5c542" : "#555";
         s += `<g class="graph-ch-toggle-btn" style="cursor:pointer" data-tooltip="${chActive ? t("graph.hideCrosshair") : t("graph.showCrosshair")}">`;
-        s += `<rect x="${bx}" y="${by0}" width="14" height="14" rx="2" fill="#1e1e1e" stroke="${chActive ? "#f5c542" : "#3a3a3a"}" stroke-width="0.5"/>`;
-        s += `<svg x="${bx + 3}" y="${by0 + 3}" width="8" height="8" viewBox="0 0 18 18" fill="none">`;
+        s += `<rect x="${bx}" y="${by0}" width="${BS}" height="${BS}" rx="2" fill="#1e1e1e" stroke="${chActive ? "#f5c542" : "#3a3a3a"}" stroke-width="0.5"/>`;
+        s += `<svg x="${bx + 3 * k}" y="${by0 + 3 * k}" width="${8 * k}" height="${8 * k}" viewBox="0 0 18 18" fill="none">`;
         s += `<circle cx="9" cy="9" r="7.5" stroke="${ic}" stroke-width="1.5"/>`;
         s += `<circle cx="9" cy="9" r="3.5" stroke="${ic}" stroke-width="1.5"/>`;
         s += `<line x1="9" y1="1.5" x2="9" y2="5" stroke="${ic}" stroke-width="1.5" stroke-linecap="round"/>`;
@@ -920,8 +954,8 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         const lbActive = _graphLabelsEnabled;
         const lc = lbActive ? "#f5c542" : "#555";
         s += `<g class="graph-lbl-toggle-btn" style="cursor:pointer" data-tooltip="${lbActive ? t("graph.hideLabels") : t("graph.showLabels")}">`;
-        s += `<rect x="${bx}" y="${by0 + bGap}" width="14" height="14" rx="2" fill="#1e1e1e" stroke="${lbActive ? "#f5c542" : "#3a3a3a"}" stroke-width="0.5"/>`;
-        s += `<text x="${bx + 7}" y="${by0 + bGap + 10.5}" text-anchor="middle" font-size="8" font-weight="bold" fill="${lc}" font-family="Bender,Arial,sans-serif" style="user-select:none">A</text>`;
+        s += `<rect x="${bx}" y="${by0 + bGap}" width="${BS}" height="${BS}" rx="2" fill="#1e1e1e" stroke="${lbActive ? "#f5c542" : "#3a3a3a"}" stroke-width="0.5"/>`;
+        s += `<text x="${bx + BS / 2}" y="${by0 + bGap + 10.5 * k}" text-anchor="middle" font-size="${fs(8)}" font-weight="bold" fill="${lc}" font-family="Bender,Arial,sans-serif" style="user-select:none">A</text>`;
         s += `</g>`;
 
         const hintsSlot  = 2;
@@ -933,14 +967,14 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         const hActive = _graphHintsEnabled;
         const hc = hActive ? "#f5c542" : "#555";
         s += `<g class="graph-hints-toggle-btn" style="cursor:pointer" data-tooltip="${hActive ? t("graph.hideHints") : t("graph.showHints")}">`;
-        s += `<rect x="${bx}" y="${by0 + bGap * hintsSlot}" width="14" height="14" rx="2" fill="#1e1e1e" stroke="${hActive ? "#f5c542" : "#3a3a3a"}" stroke-width="0.5"/>`;
-        s += `<text x="${bx + 7}" y="${by0 + bGap * hintsSlot + 10.5}" text-anchor="middle" font-size="9" font-weight="bold" fill="${hc}" font-family="Bender,Arial,sans-serif" style="user-select:none">?</text>`;
+        s += `<rect x="${bx}" y="${by0 + bGap * hintsSlot}" width="${BS}" height="${BS}" rx="2" fill="#1e1e1e" stroke="${hActive ? "#f5c542" : "#3a3a3a"}" stroke-width="0.5"/>`;
+        s += `<text x="${bx + BS / 2}" y="${by0 + bGap * hintsSlot + 10.5 * k}" text-anchor="middle" font-size="${fs(9)}" font-weight="bold" fill="${hc}" font-family="Bender,Arial,sans-serif" style="user-select:none">?</text>`;
         s += `</g>`;
 
         // Export button
         s += `<g class="graph-export-btn" style="cursor:pointer" data-tooltip="${t("graph.export")}">`;
-        s += `<rect x="${bx}" y="${by0 + bGap * exportSlot}" width="14" height="14" rx="2" fill="#1e1e1e" stroke="#3a3a3a" stroke-width="0.5"/>`;
-        s += `<svg x="${bx + 2}" y="${by0 + bGap * exportSlot + 2}" width="10" height="10" viewBox="0 0 18 18" fill="none">`;
+        s += `<rect x="${bx}" y="${by0 + bGap * exportSlot}" width="${BS}" height="${BS}" rx="2" fill="#1e1e1e" stroke="#3a3a3a" stroke-width="0.5"/>`;
+        s += `<svg x="${bx + 2 * k}" y="${by0 + bGap * exportSlot + 2 * k}" width="${10 * k}" height="${10 * k}" viewBox="0 0 18 18" fill="none">`;
         s += `<line x1="9" y1="2" x2="9" y2="12" stroke="#aaa" stroke-width="1.8" stroke-linecap="round"/>`;
         s += `<polyline points="5.5,9 9,13 12.5,9" stroke="#aaa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`;
         s += `<line x1="3" y1="16.5" x2="15" y2="16.5" stroke="#aaa" stroke-width="1.8" stroke-linecap="round"/>`;
@@ -949,30 +983,33 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         // Reset zoom button (only when zoomed)
         if (_graphView !== null) {
             s += `<g class="graph-reset-svg-btn" style="cursor:pointer" data-tooltip="${t("graph.resetZoom")}">`;
-            s += `<rect x="${bx}" y="${by0 + bGap * resetSlot}" width="14" height="14" rx="2" fill="#1e1e1e" stroke="#3a3a3a" stroke-width="0.5"/>`;
-            s += `<text x="${bx + 7}" y="${by0 + bGap * resetSlot + 10}" text-anchor="middle" font-size="9" fill="#888" font-family="Arial,sans-serif" style="user-select:none">&#x21BA;</text>`;
+            s += `<rect x="${bx}" y="${by0 + bGap * resetSlot}" width="${BS}" height="${BS}" rx="2" fill="#1e1e1e" stroke="#3a3a3a" stroke-width="0.5"/>`;
+            s += `<text x="${bx + BS / 2}" y="${by0 + bGap * resetSlot + 10 * k}" text-anchor="middle" font-size="${fs(9)}" fill="#888" font-family="Arial,sans-serif" style="user-select:none">&#x21BA;</text>`;
             s += `</g>`;
         }
 
         // Scale icon + vertical slider
         const scaleIconY = by0 + bGap * scaleSlot;
-        const trackX     = bx + 7;
-        const trackTop   = scaleIconY + 18;
+        const trackX     = bx + BS / 2;
+        const trackTop   = scaleIconY + BS + 4;
         const trackBot   = H - MB + 8;
         const trackH_sv  = trackBot - trackTop;
         const scNorm     = (_graphIconScale - 1.0) / (2.0 - 1.0);
         const thumbY     = trackTop + trackH_sv * (1 - scNorm);
+        scaleTrack.top = trackTop; scaleTrack.bot = trackBot;
 
         s += `<g class="graph-scale-slider">`;
         s += `<g class="graph-scale-icon-g" data-tooltip="${escapeHtml(t("graph.iconScale"))}" style="cursor:default">`;
-        s += `<rect x="${bx}" y="${scaleIconY}" width="14" height="14" fill="transparent" pointer-events="all"/>`;
-        s += `<svg x="${bx + 2}" y="${scaleIconY + 2}" width="10" height="10" viewBox="0 0 18 18" fill="none">`;
+        s += `<rect x="${bx}" y="${scaleIconY}" width="${BS}" height="${BS}" fill="transparent" pointer-events="all"/>`;
+        s += `<svg x="${bx + 2 * k}" y="${scaleIconY + 2 * k}" width="${10 * k}" height="${10 * k}" viewBox="0 0 18 18" fill="none">`;
         s += `<rect x="1" y="7" width="9" height="9" rx="1.5" stroke="#555" stroke-width="1.5"/>`;
         s += `<rect x="7" y="1" width="10" height="10" rx="1.5" stroke="#888" stroke-width="1.5"/>`;
         s += `</svg></g>`;
         s += `<line x1="${trackX}" y1="${trackTop}" x2="${trackX}" y2="${trackBot}" stroke="#252525" stroke-width="1.5" stroke-linecap="round"/>`;
         s += `<line x1="${trackX}" y1="${thumbY.toFixed(1)}" x2="${trackX}" y2="${trackBot}" stroke="#444" stroke-width="1.5" stroke-linecap="round"/>`;
-        s += `<circle class="graph-scale-thumb" cx="${trackX}" cy="${thumbY.toFixed(1)}" r="2.5" fill="#444" stroke="#666" stroke-width="0.6" style="cursor:grab"/>`;
+        s += `<circle cx="${trackX}" cy="${thumbY.toFixed(1)}" r="${2.5 * k}" fill="#444" stroke="#666" stroke-width="0.6" pointer-events="none"/>`;
+        // The thumb's grab area, wider than the dot it draws
+        s += `<circle class="graph-scale-thumb" cx="${trackX}" cy="${thumbY.toFixed(1)}" r="${coarse ? 10 : 5}" fill="transparent" pointer-events="all" style="cursor:grab"/>`;
         s += `</g>`;
     }
 
@@ -980,14 +1017,14 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     const rawPropsLabel = t("graph.graphProperties");
     const propsBtnLabel = escapeHtml(rawPropsLabel);
     const isZhLang  = (EFTForge.state.lang || "en") === "zh";
-    const propsBtnW = Math.ceil(rawPropsLabel.length * (isZhLang ? 7 : 4.2)) + 10;
-    const propsBtnH = 11, propsBtnX = ML, propsBtnY = 1;
+    const propsBtnW = Math.ceil(rawPropsLabel.length * (isZhLang ? 7 : 4.2) * k) + 10 * k;
+    const propsBtnH = 11 * k, propsBtnX = ML, propsBtnY = 1;
     const propsFill   = _graphSearchOpen ? "#1a1800" : "#181818";
     const propsStroke = _graphSearchOpen ? "#f5c542" : "#333";
     const propsColor  = _graphSearchOpen ? "#f5c542" : "#888";
     s += `<g class="graph-props-btn" style="cursor:pointer">`;
     s += `<rect x="${propsBtnX}" y="${propsBtnY}" width="${propsBtnW}" height="${propsBtnH}" rx="2" fill="${propsFill}" stroke="${propsStroke}" stroke-width="0.6"/>`;
-    s += `<text x="${propsBtnX + 5}" y="${propsBtnY + 8}" font-size="7" font-family="Bender,Arial,sans-serif" fill="${propsColor}" style="user-select:none;pointer-events:none">${propsBtnLabel}</text>`;
+    s += `<text x="${propsBtnX + 5 * k}" y="${propsBtnY + 8 * k}" font-size="${7 * k}" font-family="Bender,Arial,sans-serif" fill="${propsColor}" style="user-select:none;pointer-events:none">${propsBtnLabel}</text>`;
     s += `</g>`;
 
     s += `</svg>`;
@@ -1104,16 +1141,15 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
             }
             _buildGraphSVG(container);
         });
-        propsBtn.addEventListener("mouseenter", () => {
+        EFTForge.interact.onHover(propsBtn, { enter: () => {
             pRect.setAttribute("fill",   _graphSearchOpen ? "#252000" : "#222");
             pRect.setAttribute("stroke", _graphSearchOpen ? "#f5c542" : "#555");
             pText.setAttribute("fill",   "#f5c542");
-        });
-        propsBtn.addEventListener("mouseleave", () => {
+        }, leave: () => {
             pRect.setAttribute("fill",   _graphSearchOpen ? "#1a1800" : "#181818");
             pRect.setAttribute("stroke", _graphSearchOpen ? "#f5c542" : "#333");
             pText.setAttribute("fill",   _graphSearchOpen ? "#f5c542" : "#888");
-        });
+        } });
     }
 
     // Position the panel below the SVG button (computed after layout)
@@ -1125,8 +1161,8 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         panel.style.height = `calc(100% - ${topPx}px)`;
     });
 
-    // Close panel on mousedown outside (mousedown because SVG's e.preventDefault on plot area suppresses click events)
-    document.addEventListener("mousedown", e => {
+    // Close panel on a press outside (a press because the plot's own presses suppress clicks)
+    document.addEventListener("pointerdown", e => {
         if (!_graphSearchOpen) return;
         const panel = document.getElementById("graph-search-panel");
         const target = /** @type {Node} */ (e.target);
@@ -1139,11 +1175,9 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     // Scale slider drag
     const scaleThumb = container.querySelector(".graph-scale-thumb");
     if (scaleThumb) {
-        const TRACK_TOP = MT + 16 * (isGunMode ? 7 : 6) + 18;
-        const TRACK_BOT = H - MB + 8;
-        const TRACK_H   = TRACK_BOT - TRACK_TOP;
+        const TRACK_H = scaleTrack.bot - scaleTrack.top;
 
-        scaleThumb.addEventListener("mousedown", (e) => {
+        scaleThumb.addEventListener("pointerdown", (e) => {
             if (e.button !== 0) return;
             e.preventDefault(); e.stopPropagation();
             const startY   = e.clientY;
@@ -1169,29 +1203,26 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
                     _buildGraphSVG(container);
                 });
             }
-            function onUp() {
-                window.removeEventListener("mousemove", onMove);
-                window.removeEventListener("mouseup",   onUp);
-                localStorage.setItem("eftforge_graph_icon_scale", String(_graphIconScale));
-            }
-            window.addEventListener("mousemove", onMove);
-            window.addEventListener("mouseup",   onUp);
+            const save = () => localStorage.setItem("eftforge_graph_icon_scale", String(_graphIconScale));
+            // The whole plot is a drag surface, so a finger takes the thumb at once. Each step
+            // redraws the thumb, so the wrapper, which stays, takes the moves (see captureFingers)
+            try { container.setPointerCapture(e.pointerId); } catch (_) { /* already gone */ }
+            EFTForge.interact.pressDrag(e, { onMove, onEnd: save, onCancel: save, hold: 0 });
         }, { signal });
     }
 
     // Track hovered dot for flicker-free dim restoration after SVG rebuilds.
     // Use cluster key for cluster dots (stable across cycles) and item ID for singles.
     container.querySelectorAll(".att-graph-dot").forEach(dotEl => {
-        dotEl.addEventListener("mouseenter", () => {
+        EFTForge.interact.onHover(/** @type {HTMLElement} */ (dotEl), { enter: () => {
             _graphHoveredItemId = dotEl.dataset.clusterKey ?? dotEl.dataset.itemId;
             svg.classList.add("has-hover");
             dotEl.classList.add("graph-dot-hovered");
-        }, { signal });
-        dotEl.addEventListener("mouseleave", () => {
+        }, leave: () => {
             _graphHoveredItemId = null;
             svg.classList.remove("has-hover");
             dotEl.classList.remove("graph-dot-hovered");
-        }, { signal });
+        } });
     });
 
     // Cluster scroll + arrow-key cycling
@@ -1203,12 +1234,11 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
             _graphClusterState[key] = ((_graphClusterState[key] ?? 0) + (e.deltaY > 0 ? 1 : -1) + count) % count;
             _buildGraphSVG(container);
         }, { passive: false, signal });
-        clusterEl.addEventListener("mouseenter", () => {
+        EFTForge.interact.onHover(/** @type {HTMLElement} */ (clusterEl), { enter: () => {
             _graphHoveredCluster = { key: clusterEl.dataset.clusterKey, count: parseInt(clusterEl.dataset.clusterCount, 10) };
-        }, { signal });
-        clusterEl.addEventListener("mouseleave", () => {
+        }, leave: () => {
             _graphHoveredCluster = null;
-        }, { signal });
+        } });
     });
 
     document.addEventListener("keydown", (e) => {
@@ -1220,10 +1250,11 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         _buildGraphSVG(container);
     }, { signal });
 
-    svg.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        if (inPlot(svgPoint(e).sx, svgPoint(e).sy)) resetZoom();
-    }, { signal });
+    EFTForge.interact.onSecondary(svg, ({ x, y, source }) => {
+        if (source === "touch") return;
+        const pt = svgPoint({ clientX: x, clientY: y });
+        if (inPlot(pt.sx, pt.sy)) resetZoom();
+    });
 
     // Wheel: zoom or pan
     let wheelAccum = 0, panAccumX = 0, panAccumY = 0, wheelRaf = null;
@@ -1293,10 +1324,223 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         });
     }, { passive: false });
 
-    // Middle-drag pan + box zoom / click
+    // ---- Pan, zoom and box zoom. A mouse: left drag draws the zoom box, middle drag pans.
+    // A finger: one drags the plot, two pinch, one held still and then dragged draws the box,
+    // a double tap resets. A click or tap on a dot opens its row (removes it in custom mode),
+    // and a tap on a cluster's count cycles it.
     let dragState = null;
 
-    svg.addEventListener("mousedown", (e) => {
+    function newZoomBox(pt) {
+        const boxEl = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        boxEl.setAttribute("class", "graph-zoom-box");
+        boxEl.setAttribute("x", pt.sx.toFixed(1)); boxEl.setAttribute("y", pt.sy.toFixed(1));
+        boxEl.setAttribute("width", "0");          boxEl.setAttribute("height", "0");
+        svg.appendChild(boxEl);
+        return boxEl;
+    }
+    function sizeZoomBox(boxEl, start, pt) {
+        boxEl.setAttribute("x",      Math.min(pt.sx, start.sx).toFixed(1));
+        boxEl.setAttribute("y",      Math.min(pt.sy, start.sy).toFixed(1));
+        boxEl.setAttribute("width",  Math.abs(pt.sx - start.sx).toFixed(1));
+        boxEl.setAttribute("height", Math.abs(pt.sy - start.sy).toFixed(1));
+    }
+    function zoomToBox(start, end) {
+        const x1 = Math.max(Math.min(end.sx, start.sx), ML);
+        const x2 = Math.min(Math.max(end.sx, start.sx), ML + PW);
+        const y1 = Math.max(Math.min(end.sy, start.sy), MT);
+        const y2 = Math.min(Math.max(end.sy, start.sy), MT + PH);
+        if (x2 - x1 < 4 || y2 - y1 < 4) return;
+        const bx1 = toDataX(x1), bx2 = toDataX(x2);
+        const by1 = toDataY(y1), by2 = toDataY(y2);
+        const [bxMin, bxMax] = _clampZoomSpan(Math.min(bx1, bx2), Math.max(bx1, bx2), dxMin, dxMax);
+        const [byMin, byMax] = _clampZoomSpan(Math.min(by1, by2), Math.max(by1, by2), dyMin, dyMax);
+        _graphView = { xMin: bxMin, xMax: bxMax, yMin: byMin, yMax: byMax };
+        _buildGraphSVG(container);
+    }
+
+    // What a click or tap on the plot does; true when it did something
+    function activate(target) {
+        const badge = target?.closest?.(".graph-cluster-badge");
+        const cluster = /** @type {HTMLElement | null} */ (badge?.closest(".graph-cluster"));
+        if (cluster) {
+            const key   = cluster.dataset.clusterKey;
+            const count = parseInt(cluster.dataset.clusterCount, 10);
+            _graphClusterState[key] = ((_graphClusterState[key] ?? 0) + 1) % count;
+            _buildGraphSVG(container);
+            return true;
+        }
+        if (isCustom) {
+            // Click on custom dot removes it from selection
+            const dot = /** @type {HTMLElement | null} */ (target?.closest?.(".graph-custom-dot"));
+            if (!dot) return false;
+            _removeCustomItem(dot.dataset.itemId);
+            return true;
+        }
+        // Click on normal dot scrolls to the attachment row
+        const dot = /** @type {HTMLElement | null} */ (target?.closest?.(".att-graph-dot-click"));
+        if (!dot) return false;
+        const itemId = dot.dataset.itemId;
+        setGraphView(false);
+        requestAnimationFrame(() => {
+            const row = document.querySelector(`tr[data-item-id="${CSS.escape(itemId)}"]`);
+            if (!row) return;
+            row.scrollIntoView({ block: "center", behavior: "smooth" });
+            row.classList.add("graph-row-highlight");
+            setTimeout(() => row.classList.remove("graph-row-highlight"), 1000);
+        });
+        return true;
+    }
+
+    // The data point at an SVG point in view v. Unlike toDataX/toDataY it takes the view, since a
+    // finger may move more than once before the next rebuild brings new ones.
+    function dataAt(v, pt) {
+        const fx = (pt.sx - ML) / PW, fy = (pt.sy - MT) / PH;
+        return {
+            x: xMDef.lowerBetter ? v.xMax - fx * (v.xMax - v.xMin) : v.xMin + fx * (v.xMax - v.xMin),
+            y: yMDef.lowerBetter ? v.yMin + fy * (v.yMax - v.yMin) : v.yMin + (1 - fy) * (v.yMax - v.yMin),
+        };
+    }
+    // Moves the view so the data under `from` ends up under `to`, its span divided by `zoom`:
+    // one finger's pan (zoom 1) and a pinch's pan and zoom alike
+    function dragView(from, to, zoom) {
+        const v = _graphView || { xMin: dxMin, xMax: dxMax, yMin: dyMin, yMax: dyMax };
+        const anchor = dataAt(v, from);
+        const clampSpan = (span, autoSpan) =>
+            Math.min(autoSpan * GRAPH_MAX_ZOOM_RATIO, Math.max(autoSpan * GRAPH_MIN_ZOOM_RATIO, span));
+        const spanX = clampSpan((v.xMax - v.xMin) / zoom, dxMax - dxMin);
+        const spanY = clampSpan((v.yMax - v.yMin) / zoom, dyMax - dyMin);
+        const fx = (to.sx - ML) / PW, fy = (to.sy - MT) / PH;
+        const xMin = xMDef.lowerBetter ? anchor.x + fx * spanX - spanX : anchor.x - fx * spanX;
+        const yMin = yMDef.lowerBetter ? anchor.y - fy * spanY : anchor.y - (1 - fy) * spanY;
+        _graphView = { xMin, xMax: xMin + spanX, yMin, yMax: yMin + spanY };
+        if (_graphTouchRaf) return;
+        _graphTouchRaf = requestAnimationFrame(() => {
+            _graphTouchRaf = null;
+            if (document.contains(container)) _buildGraphSVG(container);
+        });
+    }
+
+    const touch = _graphTouch;
+    const fingers = () => [...touch.pts.values()].slice(0, 2).map(p => svgPoint({ clientX: p.x, clientY: p.y }));
+    const pinchOf = (a, b) => ({ mid: { sx: (a.sx + b.sx) / 2, sy: (a.sy + b.sy) / 2 }, dist: Math.hypot(a.sx - b.sx, a.sy - b.sy) });
+    // Each pan or pinch frame replaces the SVG, and the element under the finger with it, which
+    // can stop WebKit sending that touch's moves: once a touch is a gesture, the wrapper, which
+    // stays, takes them. A tap isn't captured, so it keeps the dot it landed on as its target
+    const captureFingers = () => {
+        for (const id of touch.pts.keys()) {
+            try { container.setPointerCapture(id); } catch (_) { /* already gone */ }
+        }
+    };
+
+    function touchDown(e) {
+        touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touch.pts.size === 1) {
+            const pt = svgPoint(e);
+            if (!inPlot(pt.sx, pt.sy)) { touch.pts.clear(); return; }
+            const target = /** @type {Element} */ (e.target);
+            touch.mode = "pending";
+            touch.held = false;
+            touch.startPt = pt;
+            touch.last = pt;
+            // Held on a dot, a finger gets the dot's tooltip (the long press tooltips) instead
+            touch.onDot = !!target.closest?.(".att-graph-dot");
+            clearTimeout(touch.timer);
+            touch.timer = setTimeout(() => {
+                touch.timer = null;
+                if (touch.mode !== "pending") return;
+                touch.held = true;
+                if (touch.onDot) return;
+                touch.mode = "box";
+                touch.boxEl = newZoomBox(touch.startPt);
+                captureFingers();
+            }, GRAPH_HOLD_BOX_MS);
+            return;
+        }
+        // A second finger turns whatever the first was doing into a pinch
+        clearTimeout(touch.timer); touch.timer = null;
+        touch.boxEl?.remove(); touch.boxEl = null;
+        const [a, b] = fingers();
+        const p = pinchOf(a, b);
+        touch.mode = "pinch";
+        touch.last = p.mid;
+        touch.dist = p.dist;
+        captureFingers();
+    }
+
+    function touchMove(e) {
+        if (!touch.pts.has(e.pointerId)) return;
+        touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (touch.mode === "pinch" && touch.pts.size >= 2) {
+            const [a, b] = fingers();
+            const p = pinchOf(a, b);
+            if (touch.dist > 0 && p.dist > 0) dragView(touch.last, p.mid, p.dist / touch.dist);
+            touch.last = p.mid;
+            touch.dist = p.dist;
+            return;
+        }
+        const pt = svgPoint(e);
+        if (touch.mode === "pending") {
+            // Moving before the hold is up is a pan; the client distance is the finger's own
+            const s0 = touch.startPt, rect = svg.getBoundingClientRect();
+            const moved = Math.hypot((pt.sx - s0.sx) / W * rect.width, (pt.sy - s0.sy) / H * rect.height);
+            if (moved < 8) return;
+            clearTimeout(touch.timer); touch.timer = null;
+            touch.mode = "pan";
+            captureFingers();
+        }
+        if (touch.mode === "pan") {
+            dragView(touch.last, pt, 1);
+            touch.last = pt;
+        } else if (touch.mode === "box" && touch.boxEl) {
+            sizeZoomBox(touch.boxEl, touch.startPt, pt);
+        }
+    }
+
+    function touchUp(e, cancelled) {
+        if (!touch.pts.has(e.pointerId)) return;
+        touch.pts.delete(e.pointerId);
+        const mode = touch.mode;
+        if (touch.pts.size > 0) {
+            // One finger of a pinch lifted: the other carries on panning
+            if (mode === "pinch") {
+                const [a] = fingers();
+                touch.mode = touch.pts.size >= 2 ? "pinch" : "pan";
+                touch.last = touch.pts.size >= 2 ? pinchOf(...fingers()).mid : a;
+                if (touch.pts.size >= 2) touch.dist = pinchOf(...fingers()).dist;
+            }
+            return;
+        }
+        clearTimeout(touch.timer); touch.timer = null;
+        const boxEl = touch.boxEl;
+        touch.boxEl = null;
+        touch.mode = null;
+        boxEl?.remove();
+        if (cancelled) return;
+        if (mode === "box") {
+            zoomToBox(touch.startPt, svgPoint(e));
+            return;
+        }
+        if (mode !== "pending" || touch.held) return;
+        // A tap
+        const now = performance.now();
+        const last = _graphLastTap;
+        _graphLastTap = { t: now, x: e.clientX, y: e.clientY };
+        if (activate(/** @type {Element} */ (e.target))) {
+            _graphLastTap = null;
+            _swallowNextClick();
+            return;
+        }
+        if (last && now - last.t < GRAPH_DOUBLE_TAP_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) {
+            _graphLastTap = null;
+            resetZoom();
+        }
+    }
+
+    // Middle click scrolls the page by itself unless its mousedown is stopped
+    svg.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); }, { signal });
+
+    svg.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "touch") { touchDown(e); return; }
         if (e.button === 1) {
             e.preventDefault();
             const pt = svgPoint(e);
@@ -1309,15 +1553,11 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         const pt = svgPoint(e);
         if (!inPlot(pt.sx, pt.sy)) return;
         e.preventDefault();
-        const boxEl = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-        boxEl.setAttribute("class", "graph-zoom-box");
-        boxEl.setAttribute("x", pt.sx.toFixed(1)); boxEl.setAttribute("y", pt.sy.toFixed(1));
-        boxEl.setAttribute("width", "0");          boxEl.setAttribute("height", "0");
-        svg.appendChild(boxEl);
-        dragState = { start: pt, moved: false, boxEl };
+        dragState = { start: pt, moved: false, boxEl: newZoomBox(pt) };
     }, { signal });
 
-    window.addEventListener("mousemove", (e) => {
+    window.addEventListener("pointermove", (e) => {
+        if (e.pointerType === "touch") { touchMove(e); return; }
         if (_graphPanState) {
             const pt = svgPoint(e);
             const dx = pt.sx - _graphPanState.last.sx;
@@ -1329,6 +1569,7 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
                 _graphPanRaf = requestAnimationFrame(() => {
                     _graphPanRaf = null;
                     const d   = _graphPanDelta; _graphPanDelta = null;
+                    if (!d) return;
                     const cur = _graphView || { xMin: dxMin, xMax: dxMax, yMin: dyMin, yMax: dyMax };
                     const xPS = xMDef.lowerBetter ? 1 : -1;
                     const yPS = yMDef.lowerBetter ? -1 : 1;
@@ -1348,13 +1589,11 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         const dx = pt.sx - dragState.start.sx, dy = pt.sy - dragState.start.sy;
         if (!dragState.moved && Math.hypot(dx, dy) < 4) return;
         dragState.moved = true;
-        dragState.boxEl.setAttribute("x",      Math.min(pt.sx, dragState.start.sx).toFixed(1));
-        dragState.boxEl.setAttribute("y",      Math.min(pt.sy, dragState.start.sy).toFixed(1));
-        dragState.boxEl.setAttribute("width",  Math.abs(dx).toFixed(1));
-        dragState.boxEl.setAttribute("height", Math.abs(dy).toFixed(1));
+        sizeZoomBox(dragState.boxEl, dragState.start, pt);
     }, { signal });
 
-    window.addEventListener("mouseup", (e) => {
+    window.addEventListener("pointerup", (e) => {
+        if (e.pointerType === "touch") { touchUp(e, false); return; }
         if (e.button === 1 && _graphPanState) {
             _graphPanState = null;
             svg.style.cursor = "";
@@ -1364,43 +1603,20 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         const state = dragState;
         dragState = null;
         state.boxEl.remove();
-
-        if (!state.moved) {
-            if (isCustom) {
-                // Click on custom dot removes it from selection
-                const dot = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.(".graph-custom-dot"));
-                if (dot) _removeCustomItem(dot.dataset.itemId);
-            } else {
-                // Click on normal dot scrolls to the attachment row
-                const dot = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest?.(".att-graph-dot-click"));
-                if (dot) {
-                    const itemId = dot.dataset.itemId;
-                    setGraphView(false);
-                    requestAnimationFrame(() => {
-                        const row = document.querySelector(`tr[data-item-id="${CSS.escape(itemId)}"]`);
-                        if (!row) return;
-                        row.scrollIntoView({ block: "center", behavior: "smooth" });
-                        row.classList.add("graph-row-highlight");
-                        setTimeout(() => row.classList.remove("graph-row-highlight"), 1000);
-                    });
-                }
-            }
-            return;
-        }
-
-        const { sx: ex, sy: ey } = svgPoint(e);
-        const x1 = Math.max(Math.min(ex, state.start.sx), ML);
-        const x2 = Math.min(Math.max(ex, state.start.sx), ML + PW);
-        const y1 = Math.max(Math.min(ey, state.start.sy), MT);
-        const y2 = Math.min(Math.max(ey, state.start.sy), MT + PH);
-        if (x2 - x1 < 4 || y2 - y1 < 4) return;
-        const bx1 = toDataX(x1), bx2 = toDataX(x2);
-        const by1 = toDataY(y1), by2 = toDataY(y2);
-        const [bxMin, bxMax] = _clampZoomSpan(Math.min(bx1, bx2), Math.max(bx1, bx2), dxMin, dxMax);
-        const [byMin, byMax] = _clampZoomSpan(Math.min(by1, by2), Math.max(by1, by2), dyMin, dyMax);
-        _graphView = { xMin: bxMin, xMax: bxMax, yMin: byMin, yMax: byMax };
-        _buildGraphSVG(container);
+        if (!state.moved) { activate(/** @type {Element} */ (e.target)); return; }
+        zoomToBox(state.start, svgPoint(e));
     }, { signal });
+
+    window.addEventListener("pointercancel", (e) => {
+        if (e.pointerType === "touch") { touchUp(e, true); return; }
+        if (dragState) { dragState.boxEl.remove(); dragState = null; }
+        if (_graphPanState) { _graphPanState = null; svg.style.cursor = ""; }
+    }, { signal });
+
+    // A rebuild mid hold (a pinch's last frame landing late) takes the box with the old SVG
+    if (touch.mode === "box" && touch.boxEl && !svg.contains(touch.boxEl)) {
+        touch.boxEl = newZoomBox(touch.startPt);
+    }
 
     // Crosshair
     const chGroup = svg.querySelector("#graph-crosshair");
@@ -1410,7 +1626,8 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     const chTX  = svg.querySelector("#graph-ch-tx"), chTY = svg.querySelector("#graph-ch-ty");
     const CHGAP = 6;
 
-    svg.addEventListener("mousemove", (e) => {
+    // A finger has no hover for the crosshair to follow
+    EFTForge.interact.onHover(svg, { move: (e) => {
         const pt = svgPoint(e);
         if (!inPlot(pt.sx, pt.sy) || !_graphCrosshairEnabled) {
             chGroup.setAttribute("visibility", "hidden"); return;
@@ -1436,11 +1653,9 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
         const ty = sy > MT + PH - 18 ? sy - CHGAP - 5 : sy - CHGAP + 1;
         chTX.setAttribute("x", f(tx)); chTX.setAttribute("y", f(ty));
         chTY.setAttribute("x", f(tx)); chTY.setAttribute("y", f(ty + 8));
-    }, { signal });
-
-    svg.addEventListener("mouseleave", () => {
+    }, leave: () => {
         chGroup?.setAttribute("visibility", "hidden");
-    }, { signal });
+    } });
 
     if (_graphPanState) svg.style.cursor = "grabbing";
 
@@ -1634,10 +1849,10 @@ async function _exportGraph(container) {
             tmpImg.src = svgDataUrl;
         });
 
-        toastEl?.remove();
+        dismissToast(toastEl);
         _showExportModal(canvas);
     } catch (err) {
-        toastEl?.remove();
+        dismissToast(toastEl);
         console.error("Graph export failed:", err);
         showToast(t("graph.exportFailed"), "", 3000);
     }
@@ -1661,18 +1876,23 @@ function _showExportModal(canvas) {
     const dlBtn = document.createElement("button");
     dlBtn.className = "modal-btn primary full-width";
     dlBtn.textContent = t("graph.exportDownload");
+    const fileName = `eftforge-graph-${Date.now()}.png`;
     dlBtn.addEventListener("click", () => {
         const a = document.createElement("a");
-        a.download = `eftforge-graph-${Date.now()}.png`;
+        a.download = fileName;
         a.href = preview.src;
         a.click();
     });
 
     body.appendChild(preview);
     body.appendChild(dlBtn);
+    addShareImageButton(overlay, body, canvas, fileName, dlBtn);
 }
 
-// Leave the graph for the table when the screen turns narrow
-EFTForge.shell.onChange(({ layoutChanged }) => {
-    if (layoutChanged && EFTForge.shell.isNarrow() && EFTForge.state.graphMode) setGraphView(false);
+// A switch between mouse and finger redraws the graph with that input's controls and hints
+EFTForge.shell.onChange(({ inputChanged }) => {
+    if (inputChanged && EFTForge.state.graphMode) {
+        const wrap = document.getElementById("graph-svg-wrap");
+        if (wrap) _buildGraphSVG(wrap);
+    }
 });

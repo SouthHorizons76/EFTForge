@@ -1,6 +1,6 @@
 window.EFTForge = window.EFTForge || {};
 
-/* exported blockedInBeta, proxyAvatarUrl, _formatPrice, setToastStatus, setupCustomScrollbar, setupCustomSelect, dismissToast -- called from other modules */
+/* exported blockedInBeta, proxyAvatarUrl, _formatPrice, setToastStatus, setupCustomScrollbar, setupCustomSelect, dismissToast, addShareImageButton -- called from other modules */
 
 window.EFTForge.utils = {};
 
@@ -516,6 +516,33 @@ function _createModalOverlay(id, title, opts = {}) {
     }
 
     return overlay;
+}
+
+// An export modal's Share Image button, where the browser can share files: a phone's share
+// sheet saves the picture to the photos, which a download link can't. The file is made up
+// front, since share() has to run straight from the tap. Under a finger it's the way to keep
+// the picture, so it goes first and takes the download button's gold.
+function addShareImageButton(overlay, body, canvas, fileName, dlBtn) {
+    canvas.toBlob((blob) => {
+        if (!blob || !overlay.isConnected) return;
+        const file = new File([blob], fileName, { type: "image/png" });
+        if (!navigator.canShare?.({ files: [file] })) return;
+        const shareBtn = document.createElement("button");
+        shareBtn.className = "modal-btn full-width";
+        shareBtn.textContent = t("graph.exportShare");
+        shareBtn.addEventListener("click", () => {
+            navigator.share({ files: [file] }).catch((err) => {
+                if (err?.name !== "AbortError") showToast(t("build.exportFailed"), "", 3000);
+            });
+        });
+        if (EFTForge.shell.input().coarse) {
+            shareBtn.classList.add("primary");
+            dlBtn.classList.remove("primary");
+            body.insertBefore(shareBtn, dlBtn);
+        } else {
+            body.appendChild(shareBtn);
+        }
+    }, "image/png");
 }
 
 /* --- Promise timeout --- */

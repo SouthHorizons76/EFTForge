@@ -310,10 +310,7 @@ function returnToGunSelection() {
     EFTForge.builder3d?.onBuildLeave();
     EFTForge.tabs?.deactivateActiveTab();
 
-    if (EFTForge.state.publishMode) {
-        EFTForge.state.publishMode = false;
-        _restoreNormalPlaceholder({ restoreView: false });
-    }
+    leavePublishMode({ restoreView: false });
 
     EFTForge.state.currentGun = null;
     EFTForge.state.buildTree = null;
@@ -359,7 +356,6 @@ function returnToGunSelection() {
     document.querySelectorAll(".gun-card")
         .forEach(card => card.classList.remove("selected"));
 
-    document.body.classList.remove("publishing");
     EFTForge.shell.closeSide();
 
     if (arenaResume) EFTForge.arenaLoadout.open(arenaResume);
@@ -717,11 +713,8 @@ async function selectGun(gun, liElement, { skipTreeRender = false, awaitBuildIma
     EFTForge.state.communityBuild = null;
     resetBuildPreview({ awaitImage: awaitBuildImage });
 
-    // clear publish confirm panel if it was showing
-    if (EFTForge.state.publishMode) {
-        EFTForge.state.publishMode = false;
-        if (typeof _restoreNormalPlaceholder === "function") _restoreNormalPlaceholder();
-    }
+    // Clear the publish confirmation if it was showing, tray and all
+    leavePublishMode();
 
     const placeholder = document.getElementById("attachment-placeholder");
     if (placeholder) {

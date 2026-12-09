@@ -1071,8 +1071,6 @@ function togglePurchasableOnly() {
 }
 
 function toggleCompareMode() {
-    // Compare's extra columns need the wide layout's room for now; turning it off always works
-    if (!EFTForge.state.compareMode && EFTForge.shell.isNarrow()) return;
     // Disable combo mode if enabling compare
     if (!EFTForge.state.compareMode && EFTForge.state.comboMode) {
         _abortComboCalc();
@@ -1541,9 +1539,11 @@ function renderAttachmentRows(items) {
   const hintEl = document.getElementById("compare-hint");
   if (hintEl) {
       if (EFTForge.state.compareMode) {
+          // A finger has no hover: each row's own deltas do the comparing
+          const touch = EFTForge.shell.input().coarse;
           hintEl.textContent = EFTForge.state.compareBaselineId
-              ? t("ui.compareHintBaseline")
-              : t("ui.compareHintSelect");
+              ? t(touch ? "ui.compareHintBaselineTouch" : "ui.compareHintBaseline")
+              : t(touch ? "ui.compareHintSelectTouch" : "ui.compareHintSelect");
           hintEl.style.display = "";
       } else {
           hintEl.style.display = "none";
@@ -2971,8 +2971,3 @@ function _renderComboRows(items) {
         if (table) table.classList.toggle("header-pinned", scrollRoot.scrollTop > 10);
     }, { passive: true });
 }());
-
-// Leave compare mode when the screen turns narrow
-EFTForge.shell.onChange(({ layoutChanged }) => {
-    if (layoutChanged && EFTForge.shell.isNarrow() && EFTForge.state.compareMode) toggleCompareMode();
-});
