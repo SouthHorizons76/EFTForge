@@ -38,28 +38,26 @@ window.EFTForge.atlas = (function () {
     let _entranceSets = true;
     let _entranceDiffs = true;
 
-    // Measure visible rows together before adding animation styles, as we do for the gun grid.
-    /**
-     * @param {HTMLElement} container
-     * @param {string} selector
-     */
-    function visibleEntranceRows(container, selector) {
-        const bounds = container.getBoundingClientRect();
-        const candidates = /** @type {NodeListOf<HTMLElement>} */ (container.querySelectorAll(selector));
-        return Array.from(candidates).filter(node => {
-            const r = node.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 && r.bottom > bounds.top && r.top < bounds.bottom
-                && r.right > bounds.left && r.left < bounds.right;
-        });
-    }
+    // Only the rows on screen rise in, measured together before any animation styles go on,
+    // as we do for the gun grid.
+    const ENTRANCE_STEP_MS = 22;
+    /** @type {Map<Element, ResizeObserver>} */
+    const _entranceWatches = new Map();
 
     function staggerVisible(container, selector) {
         if (_breached) return false;
+        _entranceWatches.get(container)?.disconnect();
+        _entranceWatches.delete(container);
         container.querySelectorAll('.atlas-entering').forEach(node => node.classList.remove('atlas-entering'));
-        const visible = visibleEntranceRows(container, selector);
+        const visible = EFTForge.utils.rowsOnScreen(container, selector);
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return visible.length > 0;
-        visible.forEach((node, i) => {
-            node.style.setProperty('--atlas-entrance-delay', `${i * 22}ms`);
+        const start = performance.now();
+        const entered = new Set();
+        // each row's turn in order; one that joins late waits only for what's left of its turn
+        const enter = node => {
+            const delay = Math.max(0, entered.size * ENTRANCE_STEP_MS - (performance.now() - start));
+            entered.add(node);
+            node.style.setProperty('--atlas-entrance-delay', `${Math.round(delay)}ms`);
             node.classList.add('atlas-entering');
             node.addEventListener('animationend', function finish(e) {
                 if (e.target !== node || e.animationName !== 'gunCardEntrance') return;
@@ -67,16 +65,49 @@ window.EFTForge.atlas = (function () {
                 node.style.removeProperty('--atlas-entrance-delay');
                 node.removeEventListener('animationend', finish);
             });
-        });
+        };
+        visible.forEach(enter);
+        // Rows can still shrink once they're drawn (a group's icon that tarkov.dev doesn't have
+        // takes itself out), which pulls rows from below onto the screen. Until the entrance is
+        // over, those join it in their turn instead of showing up already in place: the
+        // observer answers after layout and before paint, so none is seen standing first.
+        if (visible.length && typeof ResizeObserver === 'function') {
+            const watch = new ResizeObserver(() => {
+                for (const node of EFTForge.utils.rowsOnScreen(container, selector)) {
+                    if (entered.has(node)) continue;
+                    enter(node);
+                    watch.observe(node);
+                }
+            });
+            visible.forEach(node => watch.observe(node));
+            _entranceWatches.set(container, watch);
+            setTimeout(() => {
+                watch.disconnect();
+                if (_entranceWatches.get(container) === watch) _entranceWatches.delete(container);
+            }, visible.length * ENTRANCE_STEP_MS + 1500);
+        }
         return visible.length > 0;
     }
 
+    // We measure in the next frame, still before the rows are first painted: by then whatever
+    // the same task changed around the list (the set's header, the filters, a strip under the
+    // site header) has its final size, so the rows we pick are the ones that end up on screen
+    let _setsFrame = 0, _diffsFrame = 0;
+
     function enterVisibleSets() {
-        if (_entranceSets && staggerVisible($('atlas-set-list'), '.atlas-set-item')) _entranceSets = false;
+        if (!_entranceSets || _setsFrame) return;
+        _setsFrame = requestAnimationFrame(() => {
+            _setsFrame = 0;
+            if (_entranceSets && staggerVisible($('atlas-set-list'), '.atlas-set-item')) _entranceSets = false;
+        });
     }
 
     function enterVisibleDiffs() {
-        if (_entranceDiffs && staggerVisible($('atlas-groups'), ENTRANCE_DIFFS)) _entranceDiffs = false;
+        if (!_entranceDiffs || _diffsFrame) return;
+        _diffsFrame = requestAnimationFrame(() => {
+            _diffsFrame = 0;
+            if (_entranceDiffs && staggerVisible($('atlas-groups'), ENTRANCE_DIFFS)) _entranceDiffs = false;
+        });
     }
 
     function startPageEntrances() {
@@ -136,6 +167,7 @@ window.EFTForge.atlas = (function () {
             tzLabel:         'Time zone',
             tzLocal:         'Local',
             sets:            'Change sets',
+            toTop:           'Back to top',
             loading:       'Loading...',
             noSets:          'No change sets yet.',
             lockedTitle:     'Not public yet',
@@ -280,6 +312,7 @@ window.EFTForge.atlas = (function () {
             tzLabel:         '时区',
             tzLocal:         '本地',
             sets:            '变动记录',
+            toTop:           '返回顶部',
             loading:       '加载中...',
             noSets:          '暂无变动记录。',
             lockedTitle:     '尚未公开',
@@ -682,6 +715,7 @@ window.EFTForge.atlas = (function () {
     let _lang     = 'en';
     let _index    = null;     // backend index response
     let _setId    = null;
+    let _firstLoad = true;       // the page's first index: a set in the link opens on its own page
     let _set      = null;     // the selected set as served
     let _rows     = [];       // prepare(_set)
     let _groups   = [];       // current view
@@ -791,6 +825,7 @@ window.EFTForge.atlas = (function () {
         $('atlas-key-heading').textContent = t('keyHeading');
         $('atlas-toc-toggle').dataset.tooltip = t($('atlas-toc').classList.contains('collapsed') ? 'tocExpand' : 'tocCollapse');
         $('atlas-sets-title').textContent = t('sets');
+        $('atlas-to-top')?.setAttribute('aria-label', t('toTop'));
         renderBadgeToggle();
         /** @type {HTMLInputElement} */ ($('atlas-key-input')).placeholder = t('keyPlaceholder');
         $('atlas-key-save').textContent = t('keySave');
@@ -862,17 +897,15 @@ window.EFTForge.atlas = (function () {
         if (!$('atlas-key-input').hidden) $('atlas-key-input').focus();
     }
 
-    // Align the left edge with the button so we can open toward the right without clipping.
+    // Under the button, its left edge with the button's so it opens toward the right, kept on
+    // screen (in the header menu's drawer the button sits by the right edge)
     function placeKeyPanel() {
         const panel = $('atlas-key-panel');
         if (panel.hidden) return;
-        const r = $('atlas-key-btn').getBoundingClientRect();
-        const top = Math.min(Math.round(r.bottom + 8), window.innerHeight - 12);
-        const left = Math.max(12, Math.min(Math.round(r.left), window.innerWidth - panel.offsetWidth - 12));
-        panel.style.top = `${top}px`;
-        panel.style.left = `${left}px`;
         panel.style.right = 'auto';
-        panel.style.maxHeight = `${Math.max(0, window.innerHeight - top - 12)}px`;
+        panel.style.maxHeight = '';
+        const spot = EFTForge.interact.place(panel, $('atlas-key-btn'), { side: 'bottom', align: 'start', gap: 8, margin: 12 });
+        panel.style.maxHeight = `${Math.max(0, EFTForge.shell.viewport().height - spot.top - 12)}px`;
     }
 
     // A saved key the server accepted: show what it is (the watermark id, the end of the
@@ -1002,6 +1035,49 @@ window.EFTForge.atlas = (function () {
         return Date.now() + _clockOffset;
     }
 
+    // In the narrow layout a set is a page of its own over the list (shell.js's side page):
+    // open it, at its top for a set just picked. In the wide layout both are on screen and
+    // this does nothing.
+    function openSetPage(fresh) {
+        const page = document.querySelector('#atlas-app .atlas-main');
+        if (fresh && page) page.scrollTop = 0;
+        EFTForge.shell.openSide();
+        // one loaded behind the list is read once its page opens (a new one, once it's in),
+        // and its rows, off to the side until now, come in with the page
+        if (!fresh && _set && _setId) markRead(_setId);
+        enterVisibleDiffs();
+    }
+
+    // In the narrow layout the set's page scrolls on its own: once it's a screen down, a
+    // button in the corner takes it back to the top (the set's header and filters)
+    function initToTop() {
+        const page = /** @type {HTMLElement | null} */ (document.querySelector('#atlas-app .atlas-main'));
+        if (!page) return;
+        const btn = el('button', 'atlas-to-top');
+        btn.id = 'atlas-to-top';
+        btn.type = 'button';
+        btn.setAttribute('aria-label', t('toTop'));
+        btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">'
+            + '<path d="M9 14.5V4M4.5 8.5L9 4l4.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+        btn.addEventListener('click', () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+        $('atlas-app').appendChild(btn);
+        let pending = false;
+        page.addEventListener('scroll', () => {
+            if (pending) return;
+            pending = true;
+            requestAnimationFrame(() => {
+                pending = false;
+                btn.classList.toggle('show', page.scrollTop > page.clientHeight);
+            });
+        }, { passive: true });
+    }
+
+    // Whether the open set is in front of the visitor: always beside the list in the wide
+    // layout, only with its page open in the narrow one. Until then it stays unread.
+    function setOnScreen() {
+        return !EFTForge.shell.isNarrow() || EFTForge.shell.isSideOpen();
+    }
+
     function renderSetList() {
         if (_breached) return;
         const list = $('atlas-set-list');
@@ -1032,8 +1108,13 @@ window.EFTForge.atlas = (function () {
             const fileCount = s.files ? Object.keys(s.files).length : (s.file_count || 0);
             item.appendChild(el('div', 'atlas-set-ver', s.version));
             item.appendChild(el('div', 'atlas-set-meta', `${t('changes', s.total)} · ${t('files', fileCount)}`));
-            // the open set does nothing when clicked again (a failed one has its own Retry)
-            item.addEventListener('click', () => { if (s.id !== _setId) selectSet(s.id); });
+            // the open set isn't loaded again (a failed one has its own Retry), but in the narrow
+            // layout a tap still opens its page over the list
+            item.addEventListener('click', () => {
+                const fresh = s.id !== _setId;
+                if (fresh) selectSet(s.id);
+                openSetPage(fresh);
+            });
             list.appendChild(item);
         });
         enterVisibleSets();
@@ -1270,7 +1351,8 @@ window.EFTForge.atlas = (function () {
         _setId = id;
         // the set's changes come in with the stagger, as on arriving from EFTForge
         _entranceDiffs = true;
-        history.replaceState(null, '', `#${id}`);
+        // the side page's history entry keeps its mark (shell.js), so Back still closes it
+        history.replaceState(history.state, '', `#${id}`);
         renderSetList();
         const token = ++_loadToken;
         const body = $('atlas-groups');
@@ -1298,7 +1380,7 @@ window.EFTForge.atlas = (function () {
             if (token !== _loadToken) return;
             _setCache.set(id, set);
             _set = set;
-            markRead(id);
+            if (setOnScreen()) markRead(id);
             _rows = prepare(set);
             _newIds = newItemIds(_rows);
             _file = '';
@@ -1520,8 +1602,9 @@ window.EFTForge.atlas = (function () {
         while (_feed && !_breached && body.getClientRects().length) {
             const last = body.querySelector('.atlas-raw-list')?.lastElementChild || body.lastElementChild;
             if (!last) return;
-            const viewBottom = Math.min(window.innerHeight, body.getBoundingClientRect().bottom);
-            if (last.getBoundingClientRect().bottom > viewBottom + window.innerHeight) return;
+            const screen = EFTForge.shell.viewport().height;
+            const viewBottom = Math.min(screen, body.getBoundingClientRect().bottom);
+            if (last.getBoundingClientRect().bottom > viewBottom + screen) return;
             _feed();
         }
     }
@@ -1970,7 +2053,8 @@ window.EFTForge.atlas = (function () {
 
     // Beside the anchor on the first side it fits, else bottom centre; always on screen.
     function placeTourCard(card, anchor, sides) {
-        const W = window.innerWidth, H = window.innerHeight, w = card.offsetWidth, h = card.offsetHeight;
+        const { width: W, height: H } = EFTForge.shell.viewport();
+        const w = card.offsetWidth, h = card.offsetHeight;
         const GAP = 16, M = 12;
         let x = (W - w) / 2, y = H - h - 40;
         if (anchor) {
@@ -2036,6 +2120,7 @@ window.EFTForge.atlas = (function () {
 
     function endTour() {
         if (!_tour) return;
+        EFTForge.headerMenu?.setOpen(false);
         writeStorage(TOUR_STORAGE, '1');
         clearTimeout(_tourResizeTimer);
         lockPage(false);
@@ -2045,7 +2130,37 @@ window.EFTForge.atlas = (function () {
 
     function goTour(step) {
         _tourStep = Math.max(0, Math.min(TOUR_STEPS.length - 1, step));
+        const moved = stageTour(TOUR_STEPS[_tourStep]);
         renderTour();
+        // the drawer and the set's page slide in: light the spot up again where it ends up
+        if (moved) {
+            clearTimeout(_tourResizeTimer);
+            _tourResizeTimer = setTimeout(renderTour, 320);
+        }
+    }
+
+    // A step may point at something on the set's page (the narrow layout's side page) or in
+    // the header menu's drawer: we bring that up first, and put away whatever the step doesn't
+    // need. Returns whether anything moved.
+    function stageTour(step) {
+        const shell = EFTForge.shell;
+        const menu = EFTForge.headerMenu;
+        let moved = false;
+        if (shell.isNarrow()) {
+            const onSet = step === 'filters' || step === 'view';
+            if (onSet !== shell.isSideOpen()) {
+                if (onSet) shell.openSide(); else shell.closeSide();
+                moved = true;
+            }
+        }
+        const target = tourTarget(step);
+        const lead = Array.isArray(target) ? target[0] : target;
+        const inDrawer = !!(lead && lead.closest('#header-drawer'));
+        if (menu && inDrawer !== menu.isOpen()) {
+            menu.setOpen(inDrawer);
+            moved = true;
+        }
+        return moved;
     }
 
     function renderTour() {
@@ -2277,7 +2392,8 @@ window.EFTForge.atlas = (function () {
         if (cs.mixBlendMode !== 'normal' || (cs.getPropertyValue('mask-image') || 'none') !== 'none') return false;
         if ((cs.getPropertyValue('-webkit-mask-image') || 'none') !== 'none') return false;
         const r = o.getBoundingClientRect();
-        return !(r.left > 0 || r.top > 0 || r.right < window.innerWidth - 1 || r.bottom < window.innerHeight - 1);
+        const view = EFTForge.shell.viewport();
+        return !(r.left > 0 || r.top > 0 || r.right < view.width - 1 || r.bottom < view.height - 1);
     }
 
     function checkWatermark() {
@@ -2392,7 +2508,15 @@ window.EFTForge.atlas = (function () {
         const first = _index.sets.find(s => s.id === wanted)
             || _index.sets.find(s => !s.locked) || _index.sets[0];
         _setId = first ? first.id : null;
-        if (first) await selectSet(first.id);
+        // a link to a set opens on that set, on its own page in the narrow layout; reloading
+        // later (another key) leaves the page where the visitor is
+        const linked = _firstLoad && !!first && first.id === wanted;
+        _firstLoad = false;
+        if (first) {
+            const loading = selectSet(first.id);
+            if (linked) openSetPage(true);
+            await loading;
+        }
         else {
             sweepView(false);
             renderSetList();
@@ -2451,6 +2575,8 @@ window.EFTForge.atlas = (function () {
             requestAnimationFrame(() => { feedPending = false; fillFeed(); });
         };
         window.addEventListener('scroll', onPageScroll, { passive: true });
+        // the set's own page scrolls in the narrow layout
+        document.querySelector('#atlas-app .atlas-main')?.addEventListener('scroll', onPageScroll, { passive: true });
         window.addEventListener('resize', onPageScroll);
         document.addEventListener('keydown', e => {
             if (e.key !== '[' && e.key !== ']') return;
@@ -2537,7 +2663,16 @@ window.EFTForge.atlas = (function () {
         });
         window.addEventListener('hashchange', () => {
             const id = location.hash.slice(1);
-            if (_index && id !== _setId && _index.sets.some(s => s.id === id)) selectSet(id);
+            if (_index && id !== _setId && _index.sets.some(s => s.id === id)) {
+                selectSet(id);
+                openSetPage(true);
+            }
+        });
+        $('atlas-side-back-btn')?.addEventListener('click', () => EFTForge.shell.closeSide());
+        initToTop();
+        // turning wide puts a set loaded behind the list in view
+        EFTForge.shell.onChange(({ layoutChanged }) => {
+            if (layoutChanged && _set && _setId && setOnScreen()) markRead(_setId);
         });
         reload();
     }

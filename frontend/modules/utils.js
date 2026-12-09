@@ -695,7 +695,7 @@ const _CS_AXES = {
 function setupCustomScrollbar(el, { axis = "y", inset = 2, minThumb = 24 } = {}) {
     if (!el || !el.parentNode) return null;
     if (el._customScrollbar) return el._customScrollbar;
-    if (window.matchMedia?.("(pointer: coarse)").matches) return null;
+    if (EFTForge.shell.input().coarse) return null;
     _csInstallPressGuard();
 
     const abort = new AbortController();
@@ -941,7 +941,7 @@ function _csAutoAttach(el) {
 // (walking up from the pointer, which covers nested scrollers) or first scroll, so
 // nothing has to register itself and big re-renders don't pay for a DOM scan.
 (function initAutoScrollbars() {
-    if (window.matchMedia?.("(pointer: coarse)").matches) return;
+    if (EFTForge.shell.input().coarse) return;
     document.addEventListener("pointerover", (e) => {
         for (let n = /** @type {Element} */ (e.target); n && n !== document.body; n = n.parentElement) _csAutoAttach(n);
     }, { passive: true });
@@ -1399,6 +1399,34 @@ function atlasReadIds(game = "eft") {
  * @param {string[]} listed
  * @param {string} [game]
  */
+// The nodes matching selector in container that are on screen right now, top to bottom: inside
+// every box that clips them (the container, each scrolling box around it) and the window. A list
+// taller than the screen (one the page scrolls instead of scrolling itself, as in the narrow
+// layout) only counts what's in view, so a staggered entrance never runs through rows nobody
+// can see. We take the window from the layout (the root's client size), the same layout the rows
+// are measured in: the window's inner size follows the pinch zoom, and on a scaled phone it can come out short.
+/**
+ * @param {Element} container
+ * @param {string} selector
+ * @returns {HTMLElement[]}
+ */
+function rowsOnScreen(container, selector) {
+    const root = document.documentElement;
+    let top = 0, left = 0, bottom = root.clientHeight, right = root.clientWidth;
+    for (let node = container; node && node !== document.body && node !== root; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        const clipsY = style.overflowY !== "visible", clipsX = style.overflowX !== "visible";
+        if (node !== container && !clipsX && !clipsY) continue;
+        const box = node.getBoundingClientRect();
+        if (node === container || clipsY) { top = Math.max(top, box.top); bottom = Math.min(bottom, box.bottom); }
+        if (node === container || clipsX) { left = Math.max(left, box.left); right = Math.min(right, box.right); }
+    }
+    return Array.from(/** @type {NodeListOf<HTMLElement>} */ (container.querySelectorAll(selector))).filter(node => {
+        const r = node.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.bottom > top && r.top < bottom && r.right > left && r.left < right;
+    });
+}
+
 function markAtlasRead(id, listed, game = "eft") {
     const read = atlasReadIds(game);
     if (read.has(id)) return;
@@ -1486,6 +1514,7 @@ EFTForge.utils._sleep              = _sleep;
 EFTForge.utils._initMarqueeText    = _initMarqueeText;
 EFTForge.utils.atlasReadIds        = atlasReadIds;
 EFTForge.utils.markAtlasRead       = markAtlasRead;
+EFTForge.utils.rowsOnScreen        = rowsOnScreen;
 EFTForge.utils.isAtlasUnread       = isAtlasUnread;
 EFTForge.utils.atlasBadgeHidden    = atlasBadgeHidden;
 EFTForge.utils.setAtlasBadgeHidden = setAtlasBadgeHidden;

@@ -19,7 +19,7 @@
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/images/EFTForge32x32.png">
 
-<link rel="stylesheet" href="./css/styles.css?v=d48f26feff">
+<link rel="stylesheet" href="./css/styles.css?v=327b9b2313">
 <link rel="stylesheet" href="./css/seasons.css?v=588b62706d">
 <script src="modules/page-swipe.js?v=61fd66f22b"></script>
 <!-- Before <body>, so <html data-layout> is right for the first paint -->
@@ -50,11 +50,11 @@ var _hmt = _hmt || [];
       </div>
     </div>
     <!-- PvP / Arena switch (arena.js): only shown where the server has Arena's item data -->
-    <div id="game-mode-switch" class="game-mode-switch" role="group" style="display:none;">
+    <div id="game-mode-switch" data-header-menu="mode" class="game-mode-switch" role="group" style="display:none;">
       <button type="button" class="toggle-btn" data-game-mode="pvp">Main</button>
       <button type="button" class="toggle-btn game-mode-arena" data-game-mode="arena">Arena</button>
     </div>
-    <div id="tarkov-clock">
+    <div id="tarkov-clock" data-header-menu="clock">
       <span id="tarkov-clock-label">TARKOV</span>
       <span class="tarkov-clock-entry">
         <span id="tarkov-dot-left"  class="tarkov-dot"></span>
@@ -66,17 +66,17 @@ var _hmt = _hmt || [];
         <span id="tarkov-time-right" class="tarkov-clock-time">--:--</span>
       </span>
     </div>
-    <div id="lang-switcher" style="margin-left:auto;">
+    <div id="lang-switcher" data-header-menu="settings" style="margin-left:auto;">
       <select id="lang-select" onchange="switchLang(this.value)">
         <option value="en">EN</option>
         <option value="zh">简中</option>
       </select>
     </div>
     <!-- Interface size, touch screens only, where shell.js scales the page -->
-    <div id="ui-size-switcher">
+    <div id="ui-size-switcher" data-header-menu="settings">
       <select id="ui-size-select" aria-label="Interface size"></select>
     </div>
-    <nav class="header-nav">
+    <nav class="header-nav" data-header-menu="nav">
       <button id="about-btn" class="header-nav-btn" onclick="showAboutDialog()">
         <span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="9" r="7.5" stroke="currentColor" stroke-width="1.5"/><line x1="9" y1="8" x2="9" y2="13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="5.5" r="0.85" fill="currentColor"/></svg></span>
         <span class="header-nav-btn-label">About</span>
@@ -127,10 +127,12 @@ var _hmt = _hmt || [];
   <div class="header-fade header-fade-left"></div>
   <div class="header-fade header-fade-right"></div>
 </header>
-<!-- The header's menu, for a bar too narrow for all of it (app.js _syncHeaderMenu): the bar's own
+<!-- The header's menu, for a bar too narrow for all of it (modules/header-menu.js): the bar's own
      game mode switch, pickers, nav buttons and clock move in here while it's in use -->
 <div id="header-drawer-backdrop"></div>
-<aside id="header-drawer" aria-hidden="true" aria-label="Menu">
+<!-- A nav button opens its page or dialog and the game mode switch changes the whole page, so
+     the menu gets out of the way; the pickers keep it open -->
+<aside id="header-drawer" aria-hidden="true" aria-label="Menu" data-header-menu-close=".header-nav-btn, [data-game-mode]">
   <div class="header-drawer-head">
     <div class="header-drawer-brand">
       <img class="header-drawer-logo" src="./assets/images/EFTForge1080x1080.png" alt="" draggable="false" />
@@ -142,15 +144,17 @@ var _hmt = _hmt || [];
     <button id="header-drawer-close" type="button" aria-label="Close">&#x2715;</button>
   </div>
   <div class="header-drawer-body">
-    <div class="header-drawer-mode"></div>
-    <div class="header-drawer-settings"></div>
-    <div class="header-drawer-nav"></div>
+    <div class="header-drawer-mode" data-header-menu-box="mode"></div>
+    <div class="header-drawer-settings" data-header-menu-box="settings"></div>
+    <div class="header-drawer-nav" data-header-menu-box="nav"></div>
     <div class="header-drawer-foot">
-      <div class="header-drawer-clock"></div>
+      <div class="header-drawer-clock" data-header-menu-box="clock"></div>
       <div id="header-drawer-version" class="header-drawer-version"></div>
     </div>
   </div>
 </aside>
+<!-- Fits the bar before the first paint, so the rest of the page loading never shows it overflowing -->
+<script src="modules/header-menu.js?v=53f2e92266"></script>
 <div id="tab-bar">
   <div id="tab-bar-scroll" role="tablist" aria-label="Open builds"></div>
   <div class="tab-bar-fade tab-bar-fade-left"></div>
@@ -447,20 +451,20 @@ var _hmt = _hmt || [];
 
 <div id="toast-container"></div>
 <!-- Cache-busting: the ?v= params below (and on styles.css at line 22) are content hashes, run frontend/release_prep.py before deploying -->
-<script src="modules/config.js?v=38e9df7fbb"></script>
+<script src="modules/config.js?v=41c4094634"></script>
 <script src="modules/state.js?v=03d5ff8867"></script>
 <script src="modules/lang.js?v=7227a5361f"></script>
 <script src="modules/arena.js?v=6df91551bf"></script>
-<script src="modules/utils.js?v=07bfa8d876"></script>
+<script src="modules/utils.js?v=febf3bd1b8"></script>
 <script src="modules/interact.js?v=3eda3c2c5f"></script>
 <script src="modules/media-viewer.js?v=cf890c9d21"></script>
 <script src="modules/calculations.js?v=719ee33adf"></script>
 <div id="eft-tooltip"></div>
 <script src="modules/api.js?v=e220fa41da"></script>
-<script src="modules/gun-list.js?v=2173f2dca6"></script>
+<script src="modules/gun-list.js?v=212de41def"></script>
 <script src="modules/stats-panel.js?v=ea28737e62"></script>
 <script src="modules/tree.js?v=ef1f3b25d2"></script>
-<script src="modules/attachment-grid.js?v=0259e19749"></script>
+<script src="modules/attachment-grid.js?v=e28b8e48d4"></script>
 <script src="modules/attachment-grid-devtool.js?v=0e9a05a64b"></script><!-- dev only -->
 <script src="modules/build-preview.js?v=6e6d1d0f05"></script>
 <script src="modules/slot-selector.js?v=7b0985cd28"></script>
@@ -477,7 +481,7 @@ var _hmt = _hmt || [];
 <script src="modules/builder-3d-panels.js?v=7d31e86452"></script>
 <script src="modules/profile.js?v=df93d26be0"></script>
 <script src="modules/screenshot-devtool.js?v=ff864eafc1"></script><!-- dev only -->
-<script src="app.js?v=becc62621d"></script>
+<script src="app.js?v=398f61c609"></script>
 <script src="lzstring.min.js?v=95f4d1cbf0"></script>
 <script src="marked.min.js?v=742ee84b0d"></script>
 <script src="modules/news.js?v=9ef53a9745"></script>

@@ -49,7 +49,6 @@
     "windowSize": 2
   },
   "modules/utils.js": {
-    "deviceCheck": 2,
     "windowSize": 4,
     "mouseOnly": 3
   }

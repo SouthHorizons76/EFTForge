@@ -5,8 +5,8 @@
 // (use EFTForge.shell / EFTForge.interact instead) and when it goes down (lock the gain in
 // with `npm run mobile-baseline`), so the baseline only ever shrinks to zero.
 //
-// Atlas is its own project with its own pages, and desktop app or localhost only files never
-// reach a phone, so none of them are counted.
+// Atlas's pages share the same shell, scale and input layer, so they're counted too. Desktop
+// app or localhost only files never reach a phone, so they aren't.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -41,11 +41,11 @@ function files() {
     const out = ["app.js", "index.html"];
     for (const name of fs.readdirSync(path.join(ROOT, "modules")).sort()) {
         if (!name.endsWith(".js")) continue;
-        if (name.startsWith("atlas") || name.endsWith("-devtool.js")) continue;
+        if (name.endsWith("-devtool.js")) continue;
         out.push("modules/" + name);
     }
     for (const name of fs.readdirSync(path.join(ROOT, "css")).sort()) {
-        if (name.endsWith(".css") && !name.startsWith("atlas")) out.push("css/" + name);
+        if (name.endsWith(".css")) out.push("css/" + name);
     }
     return out.filter(f => !EXEMPT.has(f));
 }

@@ -92,10 +92,8 @@
 }
 .atlas-status-close:hover,
 .atlas-status-close:focus-visible { opacity: 1; }
-@media (max-width: 760px) {
-  .atlas-status-strip { padding: 5px 36px 5px 12px; font-size: 12px; }
-  .atlas-status-close { right: 6px; }
-}
+html[data-layout="narrow"] .atlas-status-strip { padding: 5px 36px 5px 12px; font-size: 12px; }
+html[data-layout="narrow"] .atlas-status-close { right: 6px; }
 
 /* ---------- Atlas's header ----------
    Buttons + blue glow on the left, the logo on the right. */
@@ -133,6 +131,8 @@
   background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 20%, rgba(0, 0, 0, 0.72) 100%);
 }
 .atlas-page #lang-switcher { align-self: center; }
+/* The interface size picker beside it (touch screens only, styles.css shows it) */
+.atlas-page #ui-size-switcher .custom-select-wrapper.open .custom-select-trigger { color: var(--atlas-accent); }
 /* UTC+8 / Local, beside the language: which zone every time on Atlas is shown in */
 .atlas-tz-switch { display: flex; align-self: center; }
 .atlas-tz-switch .optimizer-segmented-btn { padding: 4px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -199,10 +199,59 @@
 }
 .atlas-header-pages { margin-left: auto; }
 .atlas-header-pages ~ .atlas-brand { margin-left: 6px; }
-/* too narrow to keep it clear of the controls on both sides: back in line, between them */
+/* too narrow to keep it clear of the controls on both sides: back in line, between them.
+   The header spans the window, so the window's width is the header's (a container query
+   would make the header the containing block of its fixed dropdown lists) */
 @media (max-width: 1280px) {
   .atlas-header-center { position: static; transform: none; margin-left: auto; }
 }
+
+/* ---------- the header menu (header-menu.js, its markup in each page) ----------
+   styles.css draws the button and drawer; Atlas's parts in it, in Atlas blue */
+/* The bar keeps the brand on the left, as EFTForge's does, and the hamburger on the right.
+   The boxes the drawer emptied would only push them around */
+.atlas-page header.header-menu .atlas-header-center,
+.atlas-page header.header-menu .atlas-header-nav:not(:has(*)) { display: none; }
+.atlas-page header.header-menu .atlas-brand { margin-left: 0; }
+@media (hover: hover) {
+  .atlas-page #header-menu-btn:hover { background: rgba(90, 176, 240, 0.08); color: var(--atlas-accent); }
+}
+.atlas-page #header-menu-btn:active,
+.atlas-page.header-drawer-open #header-menu-btn { background: rgba(90, 176, 240, 0.15); color: var(--atlas-accent); }
+.atlas-page #header-drawer-close:active { color: var(--atlas-accent); }
+.atlas-drawer-brand { gap: 12px; }
+.atlas-drawer-brand .atlas-brand-logo { width: 36px; height: 36px; }
+#header-drawer .atlas-mode-switch { margin: 12px 16px 0; height: 40px; }
+#header-drawer .atlas-mode-btn { flex: 1; min-width: 0; padding: 0 6px; }
+.header-drawer-tz { padding: 0 16px 12px; border-bottom: 1px solid #2a2a2a; }
+.header-drawer-tz:empty { display: none; }
+#header-drawer .atlas-tz-switch .optimizer-segmented { flex: 1; }
+#header-drawer .atlas-tz-switch .optimizer-segmented-btn { flex: 1; padding: 8px 10px; font-size: 13px; }
+/* the settings row and the time zone row read as one block */
+#header-drawer:has(.header-drawer-tz:not(:empty)) .header-drawer-settings { border-bottom: 0; }
+#header-drawer .atlas-header-nav { flex-direction: column; align-self: auto; border: 0; margin: 0; }
+/* a column, so the buttons moved in on their own (Access, Guide) stretch across it as the
+   nav's do, separators and all */
+.header-drawer-nav { display: flex; flex-direction: column; }
+/* the pages first, then Access and Guide, the way back to EFTForge last (they arrive in page order) */
+#header-drawer .atlas-header-pages { order: -1; }
+#header-drawer .atlas-home-btn { order: 1; }
+#header-drawer .header-nav-btn { flex-direction: row; min-width: 0; }
+#header-drawer .header-nav-btn-icon svg { width: 20px; height: 20px; }
+/* The way back to EFTForge: its own lockup, logo then wordmark, as its header has it */
+#header-drawer .atlas-home-btn { gap: 10px; align-items: center; text-decoration: none; }
+#header-drawer .atlas-home-btn::before {
+  content: "";
+  flex: none;
+  width: 26px;
+  height: 26px;
+  background: url("../assets/images/EFTForge1080x1080.png") center / contain no-repeat;
+}
+#header-drawer .atlas-home-label { display: none; }
+/* styles.css colors the wordmark gold only inside <header> */
+#header-drawer .atlas-home-btn h2 { margin: 0; color: #f5c542; font-weight: 700; font-size: 15px; letter-spacing: 2px; line-height: 1; }
+/* the key panel opens from its button in the drawer, so above it */
+.atlas-page.header-drawer-open .atlas-key-panel { z-index: 1003; }
 
 /* The game mode switch: angular plates like the game's own UI, each mode in its color
    (PvE, PvP and PvP Season as in the builder's price toggle; Arena its own).
@@ -316,7 +365,8 @@
   border-color: rgba(90, 176, 240, 0.55);
   box-shadow: 0 0 0 3px rgba(90, 176, 240, 0.08);
 }
-.atlas-page #lang-switcher .custom-select-trigger:hover {
+.atlas-page #lang-switcher .custom-select-trigger:hover,
+.atlas-page #ui-size-switcher .custom-select-trigger:hover {
   background: rgba(90, 176, 240, 0.1);
   color: var(--atlas-accent);
   border-color: rgba(90, 176, 240, 0.25);
@@ -709,7 +759,9 @@
 .atlas-toc-count { flex-shrink: 0; color: #666; font-variant-numeric: tabular-nums; }
 .atlas-toc-item.active .atlas-toc-count { color: inherit; opacity: 0.75; }
 
-@media (max-width: 1100px) {
+/* the contents column only beside a list with room to spare */
+.atlas-body { container: atlas-body / inline-size; }
+@container atlas-body (max-width: 819px) {
   .atlas-toc { display: none !important; }
 }
 
@@ -1214,7 +1266,8 @@
 .atlas-matching-stat.atlas-wait-ok,
 .atlas-matching-stat.atlas-wait-slow { opacity: 0.8; }
 
-@media (max-width: 760px) {
+.atlas-matching-table { container: atlas-matching / inline-size; }
+@container atlas-matching (max-width: 739px) {
   .atlas-matching-row { grid-template-columns: 40px minmax(0, 1fr) 76px minmax(70px, 1fr); gap: 8px; padding: 6px 12px; }
   .atlas-matching-stat { display: none; }
 }
@@ -1224,22 +1277,122 @@
   body.atlas-page { display: none !important; }
 }
 
-/* ---------- narrow screens ---------- */
+/* ---------- the narrow layout (shell.js: html[data-layout="narrow"]) ---------- */
 
-@media (max-width: 760px) {
-  body.atlas-page { height: auto; min-height: 100%; overflow: auto; }
-  html:has(body.atlas-page) { overflow: auto; }
-  .atlas-layout { display: block; }
-  .atlas-sidebar { border-right: none; border-bottom: 1px solid #1e1e1e; }
-  .atlas-set-list { max-height: 35vh; }
-  .atlas-set-bar, .atlas-controls { padding-left: 12px; padding-right: 12px; }
-  .atlas-viewbar { align-items: flex-start; }
-  .atlas-file-wrap { width: 100%; }
-  .atlas-groups { overflow: visible; }
-  .atlas-group-summary { padding: 6px 12px; }
-  .atlas-rows { padding: 0 12px 8px 16px; }
-  .atlas-raw-list { margin: 0 12px 12px; }
+html[data-layout="narrow"] .atlas-set-bar,
+html[data-layout="narrow"] .atlas-controls { padding-left: 12px; padding-right: 12px; }
+html[data-layout="narrow"] .atlas-viewbar { align-items: flex-start; }
+html[data-layout="narrow"] .atlas-file-wrap { width: 100%; }
+html[data-layout="narrow"] .atlas-group-summary { padding: 6px 12px; }
+html[data-layout="narrow"] .atlas-rows { padding: 0 12px 8px 16px; }
+html[data-layout="narrow"] .atlas-raw-list { margin: 0 12px 12px; }
+
+/* The server list: the regions over the table, and the page scrolls */
+html[data-layout="narrow"]:has(#atlas-matching-app) { overflow: auto; }
+html[data-layout="narrow"] body.atlas-page:has(#atlas-matching-app) { height: auto; min-height: 100%; overflow: auto; }
+html[data-layout="narrow"] #atlas-matching-app .atlas-layout { display: block; }
+html[data-layout="narrow"] #atlas-matching-app .atlas-sidebar { border-right: none; border-bottom: 1px solid #1e1e1e; }
+html[data-layout="narrow"] #atlas-matching-app .atlas-set-list { max-height: 35vh; }
+html[data-layout="narrow"] #atlas-matching-app .atlas-groups { overflow: visible; }
+
+/* The change tracker: the set list is the page, and a set opens over it as a page of its own
+   (shell.openSide, atlas.js), the way EFTForge's side page does, with a Back bar to the list.
+   The phone's back gesture closes it too, so a long set is never a scroll away from the list */
+html[data-layout="narrow"] #atlas-app .atlas-layout { position: relative; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+html[data-layout="narrow"] #atlas-app .atlas-sidebar { border-right: none; }
+html[data-layout="narrow"] #atlas-app .atlas-set-list { padding-bottom: var(--safe-bottom); }
+html[data-layout="narrow"] #atlas-app .atlas-main {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: block;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #111;
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s;
 }
+html[data-layout="narrow"] body.side-open #atlas-app .atlas-main {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
+}
+/* the whole page scrolls, the set's header and filters with it */
+html[data-layout="narrow"] #atlas-app .atlas-body { display: block; }
+html[data-layout="narrow"] #atlas-app .atlas-groups { overflow: visible; padding-bottom: calc(40px + var(--safe-bottom)); }
+html[data-layout="narrow"] #atlas-app .atlas-file-heading { top: var(--atlas-back-h); }
+
+/* The Back bar, stuck to the top of the set's page, as EFTForge's (styles.css #side-back) in Atlas blue */
+.atlas-page { --atlas-back-h: 44px; }
+.atlas-side-back { display: none; }
+html[data-layout="narrow"] #atlas-app .atlas-side-back {
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: var(--atlas-back-h);
+  padding: 0 12px;
+  box-sizing: border-box;
+  background: #111;
+  border-bottom: 1px solid #222;
+}
+.atlas-side-back-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--atlas-accent);
+  border-radius: 4px;
+  background-color: #0f1c28;
+  color: var(--atlas-accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+/* a finger's hit area stays --hit tall around the slimmer button */
+.atlas-side-back-btn::before { content: ""; position: absolute; inset: calc((32px - var(--hit)) / 2) 0; }
+@media (hover: hover) { .atlas-side-back-btn:hover { background-color: var(--atlas-accent); color: #111; } }
+.atlas-side-back-btn:active { background-color: var(--atlas-accent); color: #111; transform: scale(0.95); transition: transform 0.08s ease; }
+
+/* Back to the top of the set's page, in the corner once it's a screen down (atlas.js initToTop) */
+.atlas-to-top { display: none; }
+html[data-layout="narrow"] body.side-open .atlas-to-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: fixed;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(16px + var(--safe-bottom));
+  z-index: 6;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--atlas-accent);
+  border-radius: 50%;
+  background: #0f1c28;
+  color: var(--atlas-accent);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s, background-color 0.15s ease, color 0.15s ease;
+}
+html[data-layout="narrow"] body.side-open .atlas-to-top.show {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s, background-color 0.15s ease, color 0.15s ease;
+}
+@media (hover: hover) { .atlas-to-top:hover { background: var(--atlas-accent); color: #111; } }
+.atlas-to-top:active { background: var(--atlas-accent); color: #111; }
 
 /* ---------- first-visit tour and the quick start guide (atlas.js) ---------- */
 
@@ -2395,22 +2548,28 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-st-list-name { flex-shrink: 0; min-width: 180px; font-weight: 700; color: #ddd; }
 .atlas-st-list-text { flex: 1; min-width: 0; color: #9aa0a8; }
 
-@media (max-width: 1100px) {
+/* The modes side by side while each still gets a full card's width, and each card laid out
+   by its own width, so a phone gets what a window of the same width does */
+.atlas-status-body { container: atlas-status / inline-size; }
+.atlas-st-mode { container: atlas-st-mode / inline-size; }
+@container atlas-status (max-width: 1051px) {
   .atlas-st-modes { grid-template-columns: minmax(0, 1fr); }
 }
-@media (min-width: 1101px) and (max-width: 1400px) {
+@container atlas-st-mode (max-width: 499px) {
   .atlas-st-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 760px) {
-  .atlas-status-body { padding: 14px 12px 32px; }
-  .atlas-st-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .atlas-st-mode-grid { grid-template-columns: minmax(0, 1fr); }
+  .atlas-st-row { grid-template-columns: 1fr 80px 50px 90px; }
+}
+@container atlas-st-mode (max-width: 379px) {
+  .atlas-st-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container atlas-status (max-width: 699px) {
   .atlas-st-list-row { flex-wrap: wrap; gap: 4px 10px; }
   .atlas-st-list-name { min-width: 0; }
   .atlas-st-overall-title { font-size: 18px; }
   .atlas-st-hero-title { font-size: 19px; letter-spacing: 2px; }
-  .atlas-st-row { grid-template-columns: 1fr 80px 50px 90px; }
 }
+html[data-layout="narrow"] .atlas-status-body { padding: 14px 12px 32px; }
 
 /* ---------- Guide for key holders (/atlas/docs) ----------
    The guide's own markup (.card, .intro, .get, .c-red...) comes from the server as it is. */
@@ -2473,10 +2632,9 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-docs-body .c-yel { color: var(--atlas-changed); font-weight: 700; }
 .atlas-docs-body .c-gry { color: #9aa0a6; font-weight: 700; }
 .atlas-docs-body .caps { font-size: 12px; color: #8a929b; }
-@media (max-width: 900px) {
-  .atlas-docs-layout { display: block; }
-  .atlas-docs-toc { display: none; }
-  .atlas-docs-head { flex-wrap: wrap; }
-  .atlas-docs-body { padding: 16px 12px 40px; }
-  .atlas-docs-body td.m { white-space: normal; }
-}
+/* the guide's contents column only in the wide layout */
+html[data-layout="narrow"] .atlas-docs-layout { display: block; }
+html[data-layout="narrow"] .atlas-docs-toc { display: none; }
+html[data-layout="narrow"] .atlas-docs-head { flex-wrap: wrap; }
+html[data-layout="narrow"] .atlas-docs-body { padding: 16px 12px 40px; }
+html[data-layout="narrow"] .atlas-docs-body td.m { white-space: normal; }

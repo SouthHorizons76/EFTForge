@@ -1448,7 +1448,8 @@ function _clearAllSlotEls(node) {
     }
 }
 
-function _createSlotCell(slot, parentNode, installed) {
+// readOnly: a grid that only shows a build (Atlas's player lookup), with nothing to open or remove
+function _createSlotCell(slot, parentNode, installed, readOnly = false) {
     const { tSlot } = EFTForge.lang;
 
     const cell = document.createElement("div");
@@ -1470,6 +1471,11 @@ function _createSlotCell(slot, parentNode, installed) {
     // .tree-slot-item needed by: updateSlotIcon (querySelector(".tree-slot-item"))
     cell.innerHTML = `<div class="tree-slot-inner"><div class="tree-slot-item">${innerContent}</div></div><div class="ag-label"><span class="marquee-text">${escapeHtml(tSlot(slot.slot_name))}</span></div>`;
 
+    if (readOnly) {
+        cell.style.cursor = "default";
+        return cell;
+    }
+
     // Click: open slot selector
     cell.onclick = (e) => {
         e.stopPropagation();
@@ -1490,7 +1496,8 @@ function _createSlotCell(slot, parentNode, installed) {
     return cell;
 }
 
-function _buildGridDOM(slotEntries, positions, gunRow, totalRows, container) {
+// readOnly: see _createSlotCell
+function _buildGridDOM(slotEntries, positions, gunRow, totalRows, container, { readOnly = false } = {}) {
     const wrapper = document.createElement("div");
     wrapper.className = "attachment-grid-wrapper";
 
@@ -1533,7 +1540,7 @@ function _buildGridDOM(slotEntries, positions, gunRow, totalRows, container) {
         const { slot, parentNode } = slotEntries[i];
         const pos       = positions.get(i);
         const installed = parentNode.children[slot.id];
-        const cell      = _createSlotCell(slot, parentNode, installed);
+        const cell      = _createSlotCell(slot, parentNode, installed, readOnly);
 
         // Unique cell ID for the parent-pulse lookup
         const uid = ++_uidSeq;

@@ -652,7 +652,9 @@ function renderGunList(guns, forceStagger = false) {
     requestAnimationFrame(() => {
       const ws = document.getElementById("weapon-selector");
       if (!ws) return;
-      const wsBottom = ws.getBoundingClientRect().bottom;
+      // Only the cards on screen rise in: below the list's box or the window's bottom, whichever
+      // comes first (in the narrow layout the panel scrolls, and the list runs far below the screen)
+      const wsBottom = Math.min(ws.getBoundingClientRect().bottom, EFTForge.shell.viewport().height);
       list.querySelectorAll(".gun-card-entering").forEach(card => {
         if (card.getBoundingClientRect().top >= wsBottom) {
           card.classList.remove("gun-card-entering");

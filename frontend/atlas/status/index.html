@@ -8,8 +8,10 @@
 <title>Atlas - Service Status</title>
 <link rel="icon" type="image/svg+xml" href="/assets/images/atlas-logo.svg">
 <!-- Cache-busting: the ?v= params are content hashes, scripts/release_prep.py rewrites them -->
-<link rel="stylesheet" href="/css/styles.css?v=b978e444fc">
-<link rel="stylesheet" href="/css/atlas.css?v=610d97fab0">
+<link rel="stylesheet" href="/css/styles.css?v=327b9b2313">
+<link rel="stylesheet" href="/css/atlas.css?v=51ecefbdbe">
+<!-- Before <body>: scales a touch screen the way EFTForge's pages are, so the size holds across the page swipe -->
+<script src="/modules/shell.js?v=4f1f73d61a"></script>
 <script src="/modules/page-swipe.js?v=61fd66f22b"></script>
 </head>
 
@@ -20,32 +22,32 @@
   <div class="header-scroll">
   <div class="header-content">
     <nav class="atlas-header-nav" aria-label="Atlas">
-    <a id="atlas-home-btn" class="header-nav-btn atlas-home-btn" href="/" aria-label="EFTForge">
+    <a id="atlas-home-btn" data-header-menu="nav" class="header-nav-btn atlas-home-btn" href="/" aria-label="EFTForge">
       <span class="atlas-home-label" data-atlas-text="returnTo"></span>
       <h2>EFTForge</h2>
     </a>
     </nav>
-    <div id="lang-switcher">
+    <div id="lang-switcher" data-header-menu="settings">
       <select id="lang-select">
         <option value="en">EN</option>
         <option value="zh">简中</option>
       </select>
     </div>
-    <div id="atlas-tz-switch" class="atlas-tz-switch" role="group">
+    <div id="atlas-tz-switch" data-header-menu="tz" class="atlas-tz-switch" role="group">
       <span class="optimizer-segmented">
         <button class="optimizer-segmented-btn" type="button" data-atlas-tz="utc8">UTC+8</button>
         <button class="optimizer-segmented-btn" type="button" data-atlas-tz="local" data-atlas-text="tzLocal"></button>
       </span>
     </div>
     <div class="atlas-header-center">
-    <nav id="atlas-mode-switch" class="atlas-mode-switch">
+    <nav id="atlas-mode-switch" data-header-menu="mode" class="atlas-mode-switch">
       <a class="atlas-mode-btn" data-atlas-gamemode="pve">PvE</a>
       <a class="atlas-mode-btn" data-atlas-gamemode="pvp">PvP</a>
       <a class="atlas-mode-btn" data-atlas-gamemode="season">PvP S</a>
       <a class="atlas-mode-btn" data-atlas-gamemode="arena">Arena</a>
     </nav>
     </div>
-    <nav class="atlas-header-nav atlas-header-pages" aria-label="Atlas">
+    <nav class="atlas-header-nav atlas-header-pages" data-header-menu="nav" aria-label="Atlas">
     <a class="header-nav-btn atlas-page-btn" href="/atlas" data-atlas-page="changes">
       <span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 4v4.5H8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
       <span class="profile-nav-label"></span>
@@ -64,9 +66,33 @@
       <img class="atlas-brand-wordmark" src="/assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false">
       <img class="atlas-brand-logo" src="/assets/images/atlas-logo.svg" alt="" draggable="false">
     </a>
+    <!-- Shown when the bar is too narrow for everything above: opens #header-drawer -->
+    <button id="header-menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="header-drawer">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><line x1="3" y1="5.5" x2="17" y2="5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="3" y1="14.5" x2="17" y2="14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
   </div>
   </div>
 </header>
+<!-- The header's menu, for a bar too narrow for all of it (modules/header-menu.js): the bar's
+     brand stays, everything marked data-header-menu moves in here while it's in use -->
+<div id="header-drawer-backdrop"></div>
+<aside id="header-drawer" aria-hidden="true" aria-label="Menu" data-header-menu-close=".atlas-page-btn, .atlas-guide-btn, .atlas-mode-btn:not(.is-disabled)">
+  <div class="header-drawer-head">
+    <div class="header-drawer-brand atlas-drawer-brand">
+      <img class="atlas-brand-wordmark" src="/assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false">
+      <img class="atlas-brand-logo" src="/assets/images/atlas-logo.svg" alt="" draggable="false">
+    </div>
+    <button id="header-drawer-close" type="button" aria-label="Close menu">&#x2715;</button>
+  </div>
+  <div class="header-drawer-body">
+    <div class="header-drawer-mode" data-header-menu-box="mode"></div>
+    <div class="header-drawer-settings" data-header-menu-box="settings"></div>
+    <div class="header-drawer-tz" data-header-menu-box="tz"></div>
+    <div class="header-drawer-nav" data-header-menu-box="nav"></div>
+  </div>
+</aside>
+<!-- Fits the bar before the first paint, so the rest of the page loading never shows it overflowing -->
+<script src="/modules/header-menu.js?v=53f2e92266"></script>
 <div class="header-spacer"></div>
 
 <!-- background: the shared dots and vignette, with the blob in the bottom left -->
@@ -78,9 +104,10 @@
 
 <div id="eft-tooltip"></div>
 
-<script src="/modules/config.js?v=90b6ff34d0"></script>
-<script src="/modules/utils.js?v=5d42287ff7"></script>
-<script src="/modules/atlas-mode.js?v=03aeaad4c8"></script>
-<script src="/modules/atlas-status-page.js?v=cff718cb4f"></script>
+<script src="/modules/config.js?v=41c4094634"></script>
+<script src="/modules/utils.js?v=febf3bd1b8"></script>
+<script src="/modules/interact.js?v=3eda3c2c5f"></script>
+<script src="/modules/atlas-mode.js?v=678dd98508"></script>
+<script src="/modules/atlas-status-page.js?v=eda0ac83d1"></script>
 </body>
 </html>

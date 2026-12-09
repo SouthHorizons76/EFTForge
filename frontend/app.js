@@ -13,16 +13,6 @@ let _headerAnimating    = false;
 // instead of snapping straight to fully visible.
 const HEADER_FADE_DISTANCE = 40;
 let _headerMaxScroll = 0;
-// The header menu (see HEADER MENU below): [selector, the drawer section it goes in], and each
-// moved element's marker comment in the bar
-const HEADER_MENU_PARTS = [
-    ["#game-mode-switch", ".header-drawer-mode"],
-    ["#lang-switcher", ".header-drawer-settings"],
-    ["#ui-size-switcher", ".header-drawer-settings"],
-    [".header-nav", ".header-drawer-nav"],
-    ["#tarkov-clock", ".header-drawer-clock"],
-];
-const _headerMenuSpots = new Map();
 
 // Strip the cache-busting _v param added by the update checker so it doesn't
 // linger in the address bar after a forced reload.
@@ -318,85 +308,17 @@ function _headerFadeEls() {
 
 /* ===========================
    HEADER MENU
-   A bar too narrow for everything in it keeps the logo and the game mode switch, and a
-   hamburger button opens a drawer with the rest: the pickers, the nav buttons and the clock.
-   They're the bar's own elements moved into the drawer, so their handlers, badges and
-   translations carry on as they are, and they move back once the bar has room again.
+   A bar too narrow for everything in it keeps the logo and wordmark, and a hamburger button
+   opens a drawer with the rest: the game mode switch, the pickers, the nav buttons and the
+   clock (each marked data-header-menu in index.html). modules/header-menu.js does the
+   moving, shared with Atlas's header.
 =========================== */
 
 
-function _headerMenuMoveOut() {
-    const drawer = document.getElementById("header-drawer");
-    if (!drawer) return;
-    for (const [selector, section] of HEADER_MENU_PARTS) {
-        const el = document.querySelector(selector);
-        const box = drawer.querySelector(section);
-        if (!el || !box || box.contains(el)) continue;
-        let spot = _headerMenuSpots.get(el);
-        if (!spot) {
-            spot = document.createComment(" header menu: " + selector + " ");
-            _headerMenuSpots.set(el, spot);
-        }
-        el.before(spot);
-        box.appendChild(el);
-    }
-    document.querySelector("header")?.classList.add("header-menu");
-}
-
-function _headerMenuMoveBack() {
-    for (const [el, spot] of _headerMenuSpots) {
-        if (spot.parentNode) {
-            spot.replaceWith(el);
-        }
-    }
-    document.querySelector("header")?.classList.remove("header-menu");
-}
-
-function _headerMenuOpen() {
-    return document.body.classList.contains("header-drawer-open");
-}
-
-function _setHeaderMenuOpen(open) {
-    document.body.classList.toggle("header-drawer-open", open);
-    document.getElementById("header-drawer")?.setAttribute("aria-hidden", String(!open));
-    document.getElementById("header-menu-btn")?.setAttribute("aria-expanded", String(open));
-}
-
-// Put everything back in the bar, see whether it fits, and move it out again if it doesn't.
-// It all happens before the browser paints, so the bar never flickers.
-function _syncHeaderMenu() {
-    const header = document.querySelector("header");
-    const scroll = header?.querySelector(".header-scroll");
-    const content = header?.querySelector(".header-content");
-    // The desktop app's titlebar fits its header itself (window-controls.js _fitHeader)
-    if (!header || !scroll || !content || header.classList.contains("has-window-controls")) return;
-    const wasMenu = header.classList.contains("header-menu");
-    if (wasMenu) _headerMenuMoveBack();
-    if (content.scrollWidth > scroll.clientWidth + 1) {
-        _headerMenuMoveOut();
-    } else if (wasMenu) {
-        _setHeaderMenuOpen(false);
-    }
-}
-
+// The menu itself runs from its markup (header-menu.js); the drawer's foot shows our version
 function initHeaderMenu() {
-    const btn = document.getElementById("header-menu-btn");
-    const drawer = document.getElementById("header-drawer");
-    if (!btn || !drawer) return;
-    btn.addEventListener("click", () => _setHeaderMenuOpen(!_headerMenuOpen()));
-    document.getElementById("header-drawer-close")?.addEventListener("click", () => _setHeaderMenuOpen(false));
-    document.getElementById("header-drawer-backdrop")?.addEventListener("click", () => _setHeaderMenuOpen(false));
-    // A nav button opens its page or dialog and the game mode switch changes the whole page, so
-    // the menu gets out of the way; the pickers stay
-    drawer.addEventListener("click", e => {
-        if (/** @type {Element} */ (e.target).closest?.(".header-nav-btn, [data-game-mode]")) _setHeaderMenuOpen(false);
-    });
     const version = document.getElementById("header-drawer-version");
     if (version) version.textContent = `${EFTForge.config.APP_VERSION} - ${EFTForge.config.APP_BUILD_DATE.slice(0, 10)}`;
-    document.addEventListener("keydown", e => {
-        if (e.key === "Escape" && _headerMenuOpen()) _setHeaderMenuOpen(false);
-    });
-    _syncHeaderMenu();
 }
 
 function _setHeaderExpanded(expanded) {
@@ -526,7 +448,7 @@ function _syncHeaderOverflow() {
 
 // The menu first; whatever still doesn't fit (a very long translation) scrolls
 function _syncHeaderFit() {
-    _syncHeaderMenu();
+    EFTForge.headerMenu.sync();
     _syncHeaderOverflow();
 }
 

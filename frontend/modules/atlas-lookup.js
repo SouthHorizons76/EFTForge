@@ -1162,6 +1162,7 @@ window.EFTForge.atlasLookup = (function () {
     // An ammo cell built like the grid's own (.ag-cell), with the count in its corner, no hover card
     function ammoCell(round, label, count) {
         const cell = el('div', 'tree-slot ag-cell atlas-lookup-ammo-cell');
+        cell.style.cursor = 'default';
         const inner = el('div', 'tree-slot-inner');
         const item = el('div', 'tree-slot-item');
         if (round.icon) item.appendChild(img(round.icon, 'ag-icon'));
@@ -1209,7 +1210,8 @@ window.EFTForge.atlasLookup = (function () {
         try {
             const { positions, gunRow, totalRows } = computeGridPositions(entries);
             box.replaceChildren();
-            _buildGridDOM(entries, positions, gunRow, totalRows, box);
+            // nothing here installs or removes parts: the cells only show what's in them
+            _buildGridDOM(entries, positions, gunRow, totalRows, box, { readOnly: true });
         } finally {
             state.buildTree = saved.buildTree;
             state.currentGun = saved.currentGun;
@@ -1228,13 +1230,6 @@ window.EFTForge.atlasLookup = (function () {
             for (const round of ammo.mag) extras.appendChild(ammoCell(round, t('ammoSlot'), round.count));
             for (const round of ammo.chamber) extras.appendChild(ammoCell(round, t('chamberSlot'), 0));
         }
-        // Nothing here installs or removes parts: the cells only show what's in them
-        box.querySelectorAll('.ag-cell').forEach(cell => {
-            const c = /** @type {HTMLElement} */ (cell);
-            c.onclick = null;
-            c.oncontextmenu = null;
-            c.style.cursor = 'default';
-        });
         if (typeof _initMarqueeText === 'function') {
             _initMarqueeText(box, { hoverOnly: true, hoverTarget: '.ag-cell, .ag-gun-cell' });
         }
@@ -1557,10 +1552,11 @@ window.EFTForge.atlasLookup = (function () {
         const header = 76;   // the fixed site header and a little air
         const rect = tile.getBoundingClientRect();
         const width = pop.offsetWidth;
+        const view = EFTForge.shell.viewport();
         let left = rect.right + margin;
-        if (left + width + margin > window.innerWidth) left = Math.max(margin, rect.left - width - margin);
+        if (left + width + margin > view.width) left = Math.max(margin, rect.left - width - margin);
         // Level with the tile, lifted as far as it takes to open fully in view (never under the header)
-        const fits = window.innerHeight - margin - pop.offsetHeight;
+        const fits = view.height - margin - pop.offsetHeight;
         const top = Math.max(header, Math.min(rect.top, fits));
         pop.style.left = `${left + window.scrollX}px`;
         pop.style.top = `${top + window.scrollY}px`;

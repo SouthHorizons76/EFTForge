@@ -65,6 +65,8 @@ interface EFTForgeNamespace {
     tracker?: any;
     // modules/interact.js: input that works the same under a mouse and a finger
     interact?: EFTForgeInteract;
+    // modules/header-menu.js: a header bar too narrow for its contents moves them into a drawer
+    headerMenu?: { sync(): void; isOpen(): boolean; setOpen(open: boolean): void; };
     utils?: any;
 }
 

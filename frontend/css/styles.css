@@ -962,7 +962,7 @@ header:is(:not(.header-expanded), .header-tight) .header-nav-btn-icon {
 }
 
 /* =========================
-   HEADER MENU (app.js _syncHeaderMenu)
+   HEADER MENU (modules/header-menu.js)
    A bar too narrow for everything keeps the logo and game mode switch; the hamburger
    opens a drawer, sliding in like the side page, with the pickers, nav and clock moved in.
 ========================= */

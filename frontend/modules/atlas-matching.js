@@ -315,11 +315,8 @@ window.EFTForge.atlasMatching = (function () {
      */
     function staggerVisible(container, selector) {
         container.querySelectorAll('.atlas-entering').forEach(node => node.classList.remove('atlas-entering'));
-        const bounds = container.getBoundingClientRect();
-        const visible = Array.from(/** @type {NodeListOf<HTMLElement>} */ (container.querySelectorAll(selector))).filter(node => {
-            const r = node.getBoundingClientRect();
-            return r.width > 0 && r.height > 0 && r.bottom > bounds.top && r.top < bounds.bottom;
-        });
+        // only the rows on screen (the narrow layout scrolls the page, not the table)
+        const visible = EFTForge.utils.rowsOnScreen(container, selector);
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return visible.length > 0;
         visible.forEach((node, i) => {
             node.style.setProperty('--atlas-entrance-delay', `${i * 22}ms`);
@@ -726,12 +723,8 @@ window.EFTForge.atlasMatching = (function () {
             clientX = r.left + bucketX(i, _view.count) * r.width;
             clientY = r.bottom;
         }
-        // keep it inside the window, to the side of the pointer away from the nearer edge
-        const w = node.offsetWidth;
-        const h = node.offsetHeight;
-        const left = clientX + 14 + w > window.innerWidth - 8 ? clientX - 14 - w : clientX + 14;
-        node.style.left = `${Math.max(8, left)}px`;
-        node.style.top = `${Math.max(8, Math.min(clientY + 14, window.innerHeight - h - 8))}px`;
+        // beside the pointer, on whichever side has room, kept inside the window
+        EFTForge.interact.place(node, { x: clientX, y: clientY }, { side: 'right', align: 'start', gap: 14, margin: 8 });
     }
 
     function clearCross() {

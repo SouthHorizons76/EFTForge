@@ -657,7 +657,8 @@ window.EFTForge.atlasStatusPage = (function () {
     // The other Atlas pages' staggered entrance, once per visit
     function startPageEntrances() {
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-        const cards = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#atlas-status-body .atlas-st-card'));
+        // only the cards on screen: on a phone the page runs far below it
+        const cards = EFTForge.utils.rowsOnScreen($('atlas-status-body'), '.atlas-st-card');
         cards.forEach((node, i) => {
             node.style.setProperty('--atlas-entrance-delay', `${i * 40}ms`);
             node.classList.add('atlas-entering');

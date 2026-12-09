@@ -35,13 +35,15 @@ window.EFTForge.atlasMode = (function () {
               changes: 'Changes', servers: 'Servers', players: 'Players', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
               allModes: 'The status page covers every game mode',
-              docsModes: 'This guide covers every game mode' },
+              docsModes: 'This guide covers every game mode',
+              sizeAuto: 'Auto', sizeLabel: 'Interface size', menu: 'Menu', menuClose: 'Close menu' },
         zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
               label: '游戏模式', soon: '即将推出', closed: '本赛季已结束',
               changes: '变动', servers: '服务器', players: '玩家', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
               allModes: '状态页面涵盖所有游戏模式',
-              docsModes: '本说明涵盖所有游戏模式' },
+              docsModes: '本说明涵盖所有游戏模式',
+              sizeAuto: '自动', sizeLabel: '界面大小', menu: '菜单', menuClose: '关闭菜单' },
     };
 
     const STATUS_STRINGS = {
@@ -291,8 +293,89 @@ window.EFTForge.atlasMode = (function () {
 
     const samePath = href => href.replace(/\/+$/, '') === location.pathname.replace(/\/+$/, '');
 
+    /* --- Interface size ---
+       Touch screens only (styles.css hides it for a mouse), where shell.js scales the page.
+       It's EFTForge's own picker and stored size, so a page swipe between the two keeps it. */
+
+    let _sizeLang = '';
+
+    function fillSizeOptions() {
+        const select = /** @type {HTMLSelectElement | null} */ (document.getElementById('ui-size-select'));
+        const shell = window.EFTForge.shell;
+        if (!select || !shell || _sizeLang === lang()) return;
+        _sizeLang = lang();
+        const s = /** @type {Record<string, string>} */ (STRINGS[lang()]);
+        const { mode, modes } = shell.uiScale();
+        // replacing the options makes the custom select rebuild its list
+        select.replaceChildren(...modes.map(m => {
+            const opt = document.createElement('option');
+            opt.value = m;
+            opt.textContent = m === 'auto' ? s.sizeAuto : Math.round(Number(m) * 100) + '%';
+            opt.selected = m === mode;
+            return opt;
+        }));
+        select.setAttribute('aria-label', s.sizeLabel);
+    }
+
+    function sizePicker() {
+        const shell = window.EFTForge.shell;
+        const langBox = document.getElementById('lang-switcher');
+        if (!shell || !langBox || document.getElementById('ui-size-switcher')) return;
+        const box = document.createElement('div');
+        box.id = 'ui-size-switcher';
+        // into the header menu's drawer with the language when the bar is too narrow
+        box.dataset.headerMenu = 'settings';
+        const select = document.createElement('select');
+        select.id = 'ui-size-select';
+        box.appendChild(select);
+        langBox.after(box);
+        fillSizeOptions();
+        select.addEventListener('change', () => shell.setUiScale(select.value));
+        if (typeof setupCustomSelect === 'function') setupCustomSelect('ui-size-select');
+    }
+
+    // Where the header scrolls sideways (narrow screens) it would cut a dropdown's list off,
+    // so the list opens fixed under its trigger instead
+    function floatHeaderSelect(selectId) {
+        const custom = document.getElementById(selectId + '-custom');
+        const trigger = /** @type {HTMLElement | null} */ (custom?.querySelector('.custom-select-trigger') || null);
+        const list = /** @type {HTMLElement | null} */ (custom?.querySelector('.custom-select-list') || null);
+        if (!custom || !trigger || !list) return;
+        trigger.addEventListener('click', () => requestAnimationFrame(() => {
+            if (!custom.classList.contains('open')) return;
+            // the menu's drawer scrolls too
+            const scroller = custom.closest('.header-scroll');
+            const clips = Boolean(custom.closest('#header-drawer'))
+                || Boolean(scroller && getComputedStyle(scroller).overflowX !== 'visible');
+            if (!clips) {
+                list.style.position = list.style.top = list.style.left = list.style.right = list.style.minWidth = '';
+                return;
+            }
+            const rect = trigger.getBoundingClientRect();
+            list.style.position = 'fixed';
+            list.style.top = (rect.bottom + 4) + 'px';
+            list.style.left = rect.left + 'px';
+            list.style.right = 'auto';
+            list.style.minWidth = rect.width + 'px';
+        }));
+    }
+
+    /* --- The header menu (header-menu.js, shared with EFTForge's header) ---
+       Each page's markup has it: a bar too narrow for everything keeps Atlas's brand with its
+       status light on the left, as EFTForge keeps its own, and the hamburger opens a drawer
+       with the rest, the way back to EFTForge last. We only label it. */
+
+    function renderMenu() {
+        const s = /** @type {Record<string, string>} */ (STRINGS[lang()]);
+        document.getElementById('header-menu-btn')?.setAttribute('aria-label', s.menu);
+        document.getElementById('header-drawer')?.setAttribute('aria-label', s.menu);
+        document.getElementById('header-drawer-close')?.setAttribute('aria-label', s.menuClose);
+        window.EFTForge.headerMenu?.sync();
+    }
+
     function render() {
         const s = /** @type {Record<string, string>} */ (STRINGS[lang()]);
+        fillSizeOptions();
         renderDocsButton();
         const root = document.getElementById('atlas-mode-switch');
         if (root) {
@@ -326,6 +409,7 @@ window.EFTForge.atlasMode = (function () {
             if (page === _opts.page) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
         });
         renderStatus();
+        renderMenu();
     }
 
     function pick(mode) {
@@ -399,6 +483,9 @@ window.EFTForge.atlasMode = (function () {
         });
         const select = document.getElementById('lang-select');
         if (select) select.addEventListener('change', render);
+        sizePicker();
+        floatHeaderSelect('lang-select');
+        floatHeaderSelect('ui-size-select');
         // the last answer shows the Docs button at once
         try { _docs = JSON.parse(sessionStorage.getItem(DOCS_STATE_STORAGE) || 'null'); } catch { /* none */ }
         startStatus();
