@@ -79,19 +79,10 @@ cd EFTForge
 
 在运行任何命令之前，用文本编辑器打开 `launch.bat`。
 
-**浏览器路径** - 启动器会自动打开浏览器标签页。默认路径指向 Windows 上的 Chrome。如果你使用其他浏览器，请修改这行：
+**浏览器** - 启动器会自动打开浏览器标签页，默认使用 Chrome。如果你使用其他浏览器，请取消注释 `BROWSER` 这一行，并将其指向该浏览器：
 
 ```bat
-start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --new-window ...
-```
-
-其他浏览器示例：
-```bat
-# Firefox
-start "" "C:\Program Files\Mozilla Firefox\firefox.exe" -new-window ...
-
-# Microsoft Edge
-start "" "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --new-window ...
+set "BROWSER=C:\Program Files\Mozilla Firefox\firefox.exe"
 ```
 
 **安装 Python 依赖**，在 `backend/` 目录下执行：
@@ -151,9 +142,11 @@ launch.bat
 - **后续运行**：直接基于已有的本地数据库立即启动 FastAPI 后端，同时在后台重新同步 tarkov.dev 数据
 - 在 `http://127.0.0.1:8000` 启动 FastAPI 后端
 - 在 `http://127.0.0.1:5500` 提供前端服务
-- 自动打开浏览器标签页
+- 在浏览器中打开位于 `http://127.0.0.1:5599` 的开发控制台
 
-后端控制台显示 **"Application startup complete"** 后即可使用网站。如果后台同步发现了新数据，会弹出提示引导你刷新页面；否则不会有任何变化，你可以继续使用已有数据。此时EFTForge已经成功运行了。
+整个过程不会打开任何终端窗口。开发控制台标签页会显示每个服务的输出，每个服务都有重启和停止按钮，另有一个全部停止按钮，以及网站和 API 文档的链接。服务运行期间再次运行 `launch.bat` 只会重新打开该标签页。
+
+控制台的 Backend 标签页显示 **"Application startup complete"** 后即可使用网站。如果后台同步发现了新数据，会弹出提示引导你刷新页面；否则不会有任何变化，你可以继续使用已有数据。此时EFTForge已经成功运行了。
 
 > **3D 改装界面：** 本地运行时，3D 视图需要在 `http://127.0.0.1:8765` 上运行 Kitbash! 查看器，否则使用 2D。
 

@@ -16,7 +16,7 @@ For feature-level documentation see [README.md](README.md) (English) / [README_Z
 | `template/` | Seed/template JSON (e.g. `announcements.json`) used when provisioning a fresh environment. |
 | `local-app/` | Empty except `node_modules/` - not tracked in git, not part of the shipped project. Leftover/scratch; don't treat it as a real module. |
 | `readme-assets/` | Images/SVGs referenced by the READMEs. |
-| `launch.bat` | One-shot local dev launcher: builds/syncs the DB on first run, starts the FastAPI backend on `127.0.0.1:8000`, serves the frontend on `127.0.0.1:5500`, opens the browser. |
+| `launch.bat` | One-shot local dev launcher: builds/syncs the DB on first run, starts the FastAPI backend on `127.0.0.1:8000`, serves the frontend on `127.0.0.1:5500`, opens a dev console in the browser. It runs `scripts/dev_console.py` with no window, which starts every server hidden in one Windows job (they all end with it) and shows their output, with Restart / Stop buttons, in a browser tab at `127.0.0.1:5599`. |
 
 ---
 

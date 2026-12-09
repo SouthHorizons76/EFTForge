@@ -1,17 +1,12 @@
 @echo off
+:: Starts the backend, the frontend server and the Kitbash! viewer with no console windows,
+:: and opens their output in a browser tab at http://127.0.0.1:5599 (scripts/dev_console.py),
+:: which links to the site and the API docs. Running this again only reopens that tab.
+::
+:: Opens Chrome. For another browser, uncomment this line and point it at that browser:
+:: set "BROWSER=C:\Program Files\Mozilla Firefox\firefox.exe"
+::
+:: The Kitbash! 3D viewer runs on 8765 (config.js VIEWER_URL in local dev) from KITBASH_REPO
+:: or a Kitbash folder beside this repo, and is skipped when there is no viewer there.
 
-:: Open Chrome tabs
-start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --new-window "http://127.0.0.1:8000/docs" "http://127.0.0.1:5500"
-
-:: Launch backend in its own window
-start "EFTForge Backend" cmd /k "cd /d "%~dp0backend" && call venv\Scripts\activate && python reset.py"
-
-:: Launch frontend in its own window
-start "EFTForge Frontend" cmd /k "cd /d "%~dp0frontend" && "%~dp0backend\venv\Scripts\python.exe" "%~dp0scripts\serve_frontend.py" 5500"
-
-:: Launch the Kitbash! 3D viewer on 8765 (config.js VIEWER_URL in local dev), from KITBASH_REPO
-:: or a Kitbash folder beside this repo. Skipped when there is no viewer there.
-if not defined KITBASH_REPO set "KITBASH_REPO=%~dp0..\Kitbash"
-if exist "%KITBASH_REPO%\viewer\frame.html" (
-    start "Kitbash! Viewer" cmd /k "cd /d "%KITBASH_REPO%" && "%~dp0backend\venv\Scripts\python.exe" -m http.server 8765"
-)
+start "" "%~dp0backend\venv\Scripts\pythonw.exe" "%~dp0scripts\dev_console.py"

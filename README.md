@@ -79,19 +79,10 @@ cd EFTForge
 
 Open `launch.bat` in a text editor before running anything.
 
-**Browser path** - the launcher opens browser tabs automatically. The default path targets Chrome on Windows. If you use a different browser, update this line:
+**Browser** - the launcher opens browser tabs automatically, in Chrome by default. To use a different browser, uncomment the `BROWSER` line and point it at that browser:
 
 ```bat
-start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --new-window ...
-```
-
-Examples for other browsers:
-```bat
-# Firefox
-start "" "C:\Program Files\Mozilla Firefox\firefox.exe" -new-window ...
-
-# Microsoft Edge
-start "" "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --new-window ...
+set "BROWSER=C:\Program Files\Mozilla Firefox\firefox.exe"
 ```
 
 **Install Python dependencies** inside the `backend/` folder:
@@ -151,9 +142,11 @@ This single .bat file will:
 - **Subsequent runs**: start the FastAPI backend immediately against your existing local database, then re-sync tarkov.dev data in the background
 - Start the FastAPI backend at `http://127.0.0.1:8000`
 - Serve the frontend at `http://127.0.0.1:5500`
-- Open your browser to both
+- Open a dev console at `http://127.0.0.1:5599` in your browser
 
-The site is usable as soon as the backend console shows **"Application startup complete"**. If the background sync finds new data, a toast prompts you to refresh; otherwise nothing changes and you keep working on the data you already had. That's it!
+Nothing opens a terminal window. The dev console tab shows each server's output, with Restart and Stop buttons for each, a Stop everything button, and links to the site and the API docs. Running `launch.bat` again while they run only reopens that tab.
+
+The site is usable as soon as the console's Backend tab shows **"Application startup complete"**. If the background sync finds new data, a toast prompts you to refresh; otherwise nothing changes and you keep working on the data you already had. That's it!
 
 > **3D builder:** locally, the 3D view needs the Kitbash! viewer running on `http://127.0.0.1:8765`. Without it, the builder uses 2D.
 

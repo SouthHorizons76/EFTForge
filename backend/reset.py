@@ -179,7 +179,8 @@ def seed_other():
 def start_server_dev():
     print("Starting server (dev mode with --reload)...")
     env = {**os.environ, "EFTFORGE_LOCAL_DEV": "1"}
-    subprocess.run([sys.executable, "-m", "uvicorn", "main:app", "--reload"], env=env)
+    # Listen on the network too, so a phone on the same Wi-Fi can test the site against it
+    subprocess.run([sys.executable, "-m", "uvicorn", "main:app", "--reload", "--host", "0.0.0.0"], env=env)
 
 
 def start_server_prod():

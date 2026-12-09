@@ -6,7 +6,12 @@ window.EFTForge = window.EFTForge || {};
 // it's the user's own machine and own data.
 const _desktop = window.__EFTFORGE_DESKTOP__ || null;
 
-const _isLocalDev = ["localhost", "127.0.0.1"].includes(location.hostname);
+// Local dev opened from another device (a phone) by the PC's private address, its .local
+// name, or its Tailscale address (100.64.0.0/10) or name. The backend and the 3D viewer run
+// on that PC too.
+const _isLanDev = /^(?:10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|[a-z0-9-]+\.local|[a-z0-9.-]+\.ts\.net)$/i.test(location.hostname);
+const _isLocalDev = ["localhost", "127.0.0.1"].includes(location.hostname) || _isLanDev;
+const _devHost = _isLanDev ? location.hostname : "127.0.0.1";
 
 // The beta is a second copy of the site served under /beta/ with its own backend
 const _isBeta = !_desktop && /^\/beta(\/|$)/.test(location.pathname);
@@ -15,7 +20,7 @@ window.EFTForge.config = {
     // On localhost the backend runs on a separate port; in production and in
     // the desktop app the API is served from the same origin, so relative
     // paths work. The beta's backend sits behind /beta on that same origin.
-    API_BASE: (_isLocalDev && !_desktop) ? "http://127.0.0.1:8000" : _isBeta ? "/beta" : "",
+    API_BASE: (_isLocalDev && !_desktop) ? `http://${_devHost}:8000` : _isBeta ? "/beta" : "",
 
     IS_LOCAL_DEV: _isLocalDev,
 
@@ -41,7 +46,7 @@ window.EFTForge.config = {
     VIEWER_URL: _isBeta ? null
         : _desktop
         ? (_desktop.communityMode === "connected" ? "https://kitbash.eftforge.com/viewer/frame.html" : null)
-        : _isLocalDev ? "http://127.0.0.1:8765/viewer/frame.html"
+        : _isLocalDev ? `http://${_devHost}:8765/viewer/frame.html`
         : "https://kitbash.eftforge.com/viewer/frame.html",
 
     // The same viewer served beside our own pages, for its game files mode: a browser only
