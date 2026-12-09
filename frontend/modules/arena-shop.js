@@ -507,7 +507,7 @@ window.EFTForge.arenaShop = (function () {
         });
         _mountBoard(side, before);
         _left.querySelector('#arena-shop-open-mobile')?.addEventListener('click', function () {
-            if (typeof openMobileRightPanel === 'function') openMobileRightPanel();
+            EFTForge.shell.openSide();
         });
         EFTForge.arenaLoadout && EFTForge.arenaLoadout.wireClassTabs(_left);
     }
@@ -638,7 +638,7 @@ window.EFTForge.arenaShop = (function () {
             const toggle = function () {
                 _active = _activeSlot() === slot ? null : type ? { type: type, index: 0 } : { gear: slot };
                 _redraw();
-                if (_active && document.body.dataset.mobile === 'true' && typeof openMobileRightPanel === 'function') openMobileRightPanel();
+                if (_active) EFTForge.shell.openSide();
             };
             tile.addEventListener('click', toggle);
             // Right click empties the slot, as the game's does

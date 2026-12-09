@@ -43,6 +43,32 @@
   --page-bg-bottom: #0f0e0b;
   --page-dot-color: rgba(255, 255, 255, 0.11);
   --header-glow-color: rgba(245, 197, 66, 0.07);
+
+  /* Sizing tokens for layouts that work under a mouse and a finger alike (shell.js,
+     interact.js): the smallest hit area a control may have, and the screen's safe area */
+  --hit: 24px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* A finger needs a bigger target than a cursor */
+@media (pointer: coarse) {
+  :root { --hit: 44px; }
+}
+
+/* Long press is a secondary action there (interact.js onSecondary), not the browser's
+   link and image callout or a text selection */
+.ix-secondary { -webkit-touch-callout: none; }
+html[data-input="touch"] .ix-secondary { -webkit-user-select: none; user-select: none; }
+
+/* A long press about to take something away turns it red while the finger holds; letting
+   go in time leaves it as it was (onSecondary's removes option) */
+.ix-removing,
+tr.ix-removing > td {
+  background-color: rgba(192, 57, 43, 0.55) !important;
+  transition: background-color var(--ix-press-ms, 330ms) linear !important;
 }
 
 html, body {
@@ -582,14 +608,9 @@ header.header-expanded ~ #tab-bar {
 #tab-preview-tooltip .ammo-loading,
 #tab-preview-tooltip .ammo-error { padding: 12px 0; text-align: center; font-size: 11px; }
 
-body[data-mobile="true"] #tab-bar {
-  display: none !important;
-}
-
-/* Optimizer is desktop-only, same as community publishing/comments (see
-   #profile-nav-btn below) - its drag-plot and constraint sliders aren't
-   built for touch, and showPanel() refuses to open there anyway. */
-body[data-mobile="true"] #optimizer-open-btn {
+/* The optimizer doesn't fit a narrow screen yet (its drag plot and constraint sliders
+   need the room), and showPanel() refuses to open there */
+html[data-layout="narrow"] body #optimizer-open-btn {
   display: none !important;
 }
 
@@ -767,6 +788,33 @@ header.header-expanded .header-logo-img {
 #lang-switcher .custom-select-trigger:hover::before,
 #lang-switcher .custom-select-wrapper.open .custom-select-trigger::before {
   filter: none;
+}
+
+/* The interface size picker beside it: touch screens only, where shell.js scales the page */
+#ui-size-switcher {
+  display: none;
+  align-self: center;
+  margin-left: 8px;
+  transition: opacity 0.15s ease;
+}
+html[data-input="touch"] #ui-size-switcher { display: flex; }
+#ui-size-switcher .custom-select-wrapper { height: auto; }
+#ui-size-switcher .custom-select-trigger {
+  background: #222;
+  border-color: #333;
+  color: #aaa;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  height: auto;
+  padding: 5px 28px 5px 12px;
+}
+#ui-size-switcher .custom-select-trigger::before {
+  content: "Aa";
+  flex: 0 0 auto;
+  margin-right: 6px;
+  font-size: 11px;
+  letter-spacing: 0;
 }
 
 .header-btn:hover {
@@ -989,6 +1037,7 @@ header:is(:not(.header-expanded), .header-tight) .header-nav-btn-icon {
 .panel-resizer {
   position: relative;
   flex: 0 0 16px;
+  touch-action: none; /* a finger drags it (app.js initPanelResizer) instead of scrolling */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1762,6 +1811,7 @@ html.cs-drag-active * {
 #ammo-select,
 #ubgl-ammo-select,
 #lang-select,
+#ui-size-select,
 #cb-sort-select,
 #dt-src-select,
 #mf-cat-select,
@@ -3498,26 +3548,26 @@ header:is(:not(.header-expanded), .header-tight) .header-nav-btn[data-badge]:not
    fourth and the 2D/3D switch the fifth. A build control column is
    (100% - 4 gaps) / 5, so each of Build and Price is one and a half of those
    plus half a gap. Mobile keeps its wrapping flex rows. */
-body:not([data-mobile="true"]) #build-controls {
+html[data-layout="wide"] body #build-controls {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
-body:not([data-mobile="true"]) #view-toggle {
+html[data-layout="wide"] body #view-toggle {
   display: grid;
   grid-template-columns: repeat(2, calc((100% - 32px) * 0.3 + 4px)) repeat(2, minmax(0, 1fr));
 }
 
 /* The switch's divider moves into the column gap before it, so its 2D button
    still starts where the button above does. */
-body:not([data-mobile="true"]) #view-toggle #b3d-mode-toggle {
+html[data-layout="wide"] body #view-toggle #b3d-mode-toggle {
   position: relative;
   margin-left: 0;
   padding-left: 0;
   border-left: none;
 }
 
-body:not([data-mobile="true"]) #view-toggle #b3d-mode-toggle::before {
+html[data-layout="wide"] body #view-toggle #b3d-mode-toggle::before {
   content: "";
   position: absolute;
   top: 0;
@@ -3527,7 +3577,7 @@ body:not([data-mobile="true"]) #view-toggle #b3d-mode-toggle::before {
   background: #333;
 }
 
-body:not([data-mobile="true"]) #view-toggle #b3d-mode-toggle .toggle-btn {
+html[data-layout="wide"] body #view-toggle #b3d-mode-toggle .toggle-btn {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -4062,18 +4112,6 @@ body:not([data-mobile="true"]) #view-toggle #b3d-mode-toggle .toggle-btn {
   to { transform: rotate(360deg); }
 }
 
-/* Mid-build highlight is a mobile-only safety net - desktop uses the tab strip instead */
-body[data-mobile="true"] .gun-card.mid-build {
-  border-color: #c8a84b;
-  background: #191408;
-  animation: mid-build-pulse 2.4s ease-in-out infinite;
-}
-
-@keyframes mid-build-pulse {
-  0%, 100% { box-shadow: 0 0 0 0px rgba(200, 168, 75, 0); }
-  55%       { box-shadow: 0 0 0 3px rgba(200, 168, 75, 0.18); }
-}
-
 .caliber-header {
   grid-column: 1 / -1;
   margin-top: 18px;
@@ -4271,7 +4309,7 @@ body[data-mobile="true"] .gun-card.mid-build {
     background: #1e1b12;
 }
 
-/* Inner wrapper - needed by flash CSS (::after) and removeAttachment swipe strip */
+/* Inner wrapper - needed by flash CSS (::after) and the long press remove tint */
 .ag-cell .tree-slot-inner {
     display: flex;
     flex-direction: column;
@@ -8273,7 +8311,7 @@ body.atlas-entry-shown .tracker-note-atlas { display: block; }
    A sticky header stops at the panel's padding, so pull it up by the panel's 20px top
    padding to sit flush with the top edge (the phone drawer has no top padding). */
 #ballistics-right .ammo-th { top: -20px; }
-body[data-mobile="true"] #ballistics-right .ammo-th { top: 0; }
+html[data-layout="narrow"] body #ballistics-right .ammo-th { top: var(--side-back-h); }
 .bw-ammo-picker .ammo-data-row { cursor: pointer; }
 .bw-ammo-picker .ammo-data-row:focus-visible { background: #252525; outline: none; }
 .bw-ammo-picker .ammo-data-row.attachment-row-installed:hover { background: rgba(255, 196, 0, 0.12); }
@@ -8362,9 +8400,9 @@ body[data-mobile="true"] #ballistics-right .ammo-th { top: 0; }
 .bw-scope-readout { margin-top: 12px; overflow-x: auto; }
 .bw-scope-round { display: inline-flex; align-items: center; color: #ddd; }
 .attachment-table.bw-scope-table tbody tr,
-body[data-mobile="true"] .attachment-table.bw-scope-table tbody tr { height: auto; }
+html[data-layout="narrow"] body .attachment-table.bw-scope-table tbody tr { height: auto; }
 .attachment-table.bw-scope-table td,
-body[data-mobile="true"] .attachment-table.bw-scope-table td { padding: 5px 8px; }
+html[data-layout="narrow"] body .attachment-table.bw-scope-table td { padding: 5px 8px; }
 .bw-scope-table th { white-space: normal; padding-left: 8px; padding-right: 8px; vertical-align: bottom; }
 .bw-scope-table td { white-space: nowrap; }
 .bw-scope-table strong { color: #eee; }
@@ -8372,9 +8410,9 @@ body[data-mobile="true"] .attachment-table.bw-scope-table td { padding: 5px 8px;
 
 /* Compact rows like the armor simulator's tables, and the row the scope is looking at */
 .attachment-table.bw-flight-table tbody tr,
-body[data-mobile="true"] .attachment-table.bw-flight-table tbody tr { height: auto; }
+html[data-layout="narrow"] body .attachment-table.bw-flight-table tbody tr { height: auto; }
 .attachment-table.bw-flight-table td,
-body[data-mobile="true"] .attachment-table.bw-flight-table td { padding: 4px 10px; }
+html[data-layout="narrow"] body .attachment-table.bw-flight-table td { padding: 4px 10px; }
 .bw-flight-table th,
 .bw-flight-table td { white-space: nowrap; }
 .bw-flight-table tbody tr[tabindex] { cursor: pointer; }
@@ -8435,16 +8473,16 @@ body[data-mobile="true"] .attachment-table.bw-flight-table td { padding: 4px 10p
 /* The item picker's header sticks like the builder's attachment table, flush with the
    panel's edge rather than inside its 20px padding */
 .bw-picker-table th { cursor: pointer; position: sticky; top: -20px; }
-body[data-mobile="true"] .bw-picker-table th { top: 0; }
+html[data-layout="narrow"] body .bw-picker-table th { top: var(--side-back-h); }
 .bw-sort-button { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-transform: inherit; letter-spacing: inherit; }
 .bw-picker .search-input { width: 100%; box-sizing: border-box; }
 /* Results only: nothing to click, so no pointer or hover */
 .bw-static-table tbody tr { cursor: default; }
 .bw-static-table tbody tr:hover { background-color: transparent; }
 .attachment-table.bw-shot-table tbody tr,
-body[data-mobile="true"] .attachment-table.bw-shot-table tbody tr { height: auto; }
+html[data-layout="narrow"] body .attachment-table.bw-shot-table tbody tr { height: auto; }
 .attachment-table.bw-shot-table td,
-body[data-mobile="true"] .attachment-table.bw-shot-table td { padding: 4px 10px; }
+html[data-layout="narrow"] body .attachment-table.bw-shot-table td { padding: 4px 10px; }
 /* The shot number stays narrow and the kill chance bar takes the leftover width */
 .bw-table.bw-shot-table th:first-child,
 .bw-table.bw-shot-table td:first-child { width: 1%; white-space: nowrap; }
@@ -8452,9 +8490,9 @@ body[data-mobile="true"] .attachment-table.bw-shot-table td { padding: 4px 10px;
 .bw-shot-table td:nth-child(2) { width: 100%; min-width: 150px; }
 /* Compare rows stay short: small icon, no short name overlay, tight padding */
 .attachment-table.bw-compare-table tbody tr,
-body[data-mobile="true"] .attachment-table.bw-compare-table tbody tr { height: auto; }
+html[data-layout="narrow"] body .attachment-table.bw-compare-table tbody tr { height: auto; }
 .attachment-table.bw-compare-table td,
-body[data-mobile="true"] .attachment-table.bw-compare-table td { padding: 3px 10px; }
+html[data-layout="narrow"] body .attachment-table.bw-compare-table td { padding: 3px 10px; }
 .bw-compare-table .attachment-icon-wrapper,
 .bw-compare-table .attachment-icon { width: 26px; height: 26px; }
 .bw-compare-table .slot-shortname { display: none; }
@@ -8499,21 +8537,21 @@ body[data-mobile="true"] .attachment-table.bw-compare-table td { padding: 3px 10
 /* Stick to the panel's edge, not inside its 20px padding, the way the header's top: -20px does */
 #ballistics-right .bw-chart-table .bw-sticky-col { left: -20px; }
 #ballistics-right .bw-chart-table .bw-sticky-col-2 { left: 18px; }
-body[data-mobile="true"] #ballistics-right .bw-chart-table .bw-sticky-col { left: 0; }
-body[data-mobile="true"] #ballistics-right .bw-chart-table .bw-sticky-col-2 { left: 38px; }
+html[data-layout="narrow"] body #ballistics-right .bw-chart-table .bw-sticky-col { left: 0; }
+html[data-layout="narrow"] body #ballistics-right .bw-chart-table .bw-sticky-col-2 { left: 38px; }
 #ballistics-right .bw-chart-table .bw-sticky-label { left: -12px; }
-body[data-mobile="true"] #ballistics-right .bw-chart-table .bw-sticky-label { left: 8px; }
+html[data-layout="narrow"] body #ballistics-right .bw-chart-table .bw-sticky-label { left: 8px; }
 .bw-chart-table thead .bw-sticky-col { z-index: 3; background: #1e1e1e; }
 .bw-chart-table .ammo-data-row:hover .bw-sticky-col { background: #252525; }
 .bw-sticky-label { position: sticky; left: 8px; }
 
 .bw-mobile-only { display: none; }
-body[data-mobile="true"] .bw-mobile-only { display: block; }
-body[data-mobile="true"] .bw-controls,
-body[data-mobile="true"] .bw-nav { margin-right: 0; }
-body[data-mobile="true"] .bw-picker .att-table-close-btn { display: block; }
-body[data-mobile="true"] .bw-table .slot-shortname { display: none; }
-body[data-mobile="true"] .bw-table .attachment-name-wrapper { min-width: 140px; }
+html[data-layout="narrow"] body .bw-mobile-only { display: block; }
+html[data-layout="narrow"] body .bw-controls,
+html[data-layout="narrow"] body .bw-nav { margin-right: 0; }
+html[data-layout="narrow"] body .bw-picker .att-table-close-btn { display: block; }
+html[data-layout="narrow"] body .bw-table .slot-shortname { display: none; }
+html[data-layout="narrow"] body .bw-table .attachment-name-wrapper { min-width: 140px; }
 
 /* The stats panel's "vs armor" button, next to the ammo picker. It wears the
    build controls' look (.back-button, sized as in #build-controls) without
@@ -10027,10 +10065,10 @@ body[data-mobile="true"] .bw-table .attachment-name-wrapper { min-width: 140px; 
 .optimizer-results-statsblock .stats-divider {
   margin: 0;
 }
-body[data-mobile="true"] .optimizer-results-split {
+html[data-layout="narrow"] body .optimizer-results-split {
   display: block;
 }
-body[data-mobile="true"] .optimizer-results-statsblock {
+html[data-layout="narrow"] body .optimizer-results-statsblock {
   flex-basis: auto;
   margin-top: 12px;
 }
@@ -10063,7 +10101,7 @@ body[data-mobile="true"] .optimizer-results-statsblock {
 .optimizer-explore-preview-col .cost-total-row {
   width: 100%;
 }
-body[data-mobile="true"] .optimizer-explore-merged-body {
+html[data-layout="narrow"] body .optimizer-explore-merged-body {
   flex-direction: column;
 }
 
@@ -10368,58 +10406,59 @@ body[data-mobile="true"] .optimizer-explore-merged-body {
 }
 
 /* =============================================
-   MOBILE LAYOUT
-   Uses body[data-mobile="true"] (set by JS via
-   isMobileLayout()) so it applies on ALL touch
-   devices regardless of screen orientation.
-   Portrait-specific cosmetic rules use a media
-   query as well.
+   NARROW LAYOUT (shell.js)
+   html[data-layout="narrow"]: under 960px wide, or as short as a phone held
+   sideways, whatever the device. The main region (.left-panel) fills the
+   screen and the side region (.right-panel) is a page of its own that slides
+   in over it (shell.openSide), with a back bar on top.
+   html[data-input="touch"]: the primary pointer is a finger, whatever the
+   layout (a tablet in the wide layout included).
 ============================================= */
 
-/* --- Core single-panel layout (all touch devices, portrait AND landscape) --- */
+/* --- The main region fills the screen --- */
 
 /* Portrait: whole panel scrolls as one column; landscape: individual grid cells scroll */
-body[data-mobile="true"] .left-panel { width: 100% !important; overflow-y: auto; overflow-x: hidden; }
-body[data-mobile="true"] .panel-resizer { display: none !important; }
+html[data-layout="narrow"] body .left-panel { width: 100% !important; overflow-y: auto; overflow-x: hidden; }
+html[data-layout="narrow"] body .panel-resizer { display: none !important; }
 
-/* Profile exists to attribute published builds/comments - neither is possible on mobile */
-body[data-mobile="true"] #profile-nav-btn { display: none; }
+/* Profile exists to attribute published builds and comments, neither of which a narrow screen offers yet */
+html[data-layout="narrow"] body #profile-nav-btn { display: none; }
 
 /* Portrait: single-column, full-panel scroll */
-body[data-mobile="true"] #left-build-area {
+html[data-layout="narrow"] body #left-build-area {
   flex: none;
   min-height: 0;
 }
-body[data-mobile="true"] #slots {
+html[data-layout="narrow"] body #slots {
   overflow: visible;
   flex: none;
 }
-body[data-mobile="true"] #price-overview {
+html[data-layout="narrow"] body #price-overview {
   overflow: visible;
   flex: none;
 }
-body[data-mobile="true"] .ballistics-left,
-body[data-mobile="true"] .bw-left-tool {
+html[data-layout="narrow"] body .ballistics-left,
+html[data-layout="narrow"] body .bw-left-tool {
   overflow: visible;
   flex: none;
 }
 
 /* Landscape: two-column grid (stats left | slot tree right),
    both columns scroll independently within the panel height. */
-@media (orientation: landscape) {
-  body[data-mobile="true"] .left-panel { overflow: hidden; }
-  body[data-mobile="true"] .ballistics-left { flex: 1; min-height: 0; }
-  body[data-mobile="true"] .bw-left-tool { flex: 1; min-height: 0; overflow-y: auto; }
-  body[data-mobile="true"] #left-build-area {
+@media (orientation: landscape) and (min-width: 600px) {
+  html[data-layout="narrow"] body .left-panel { overflow: hidden; }
+  html[data-layout="narrow"] body .ballistics-left { flex: 1; min-height: 0; }
+  html[data-layout="narrow"] body .bw-left-tool { flex: 1; min-height: 0; overflow-y: auto; }
+  html[data-layout="narrow"] body #left-build-area {
     flex: 1;
     min-height: 0;
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: auto auto 1fr;
   }
-  body[data-mobile="true"] #build-controls { grid-column: 1 / -1; }
-  body[data-mobile="true"] #view-toggle    { grid-column: 1 / -1; }
-  body[data-mobile="true"] #stats {
+  html[data-layout="narrow"] body #build-controls { grid-column: 1 / -1; }
+  html[data-layout="narrow"] body #view-toggle    { grid-column: 1 / -1; }
+  html[data-layout="narrow"] body #stats {
     grid-column: 1;
     grid-row: 3;
     overflow-y: auto;
@@ -10427,7 +10466,7 @@ body[data-mobile="true"] .bw-left-tool {
     padding-right: 8px;
     border-right: 1px solid #1e1e1e;
   }
-  body[data-mobile="true"] #slots {
+  html[data-layout="narrow"] body #slots {
     grid-column: 2;
     grid-row: 3;
     overflow-y: auto;
@@ -10436,7 +10475,7 @@ body[data-mobile="true"] .bw-left-tool {
     flex: none;
     overflow-x: hidden;
   }
-  body[data-mobile="true"] #price-overview {
+  html[data-layout="narrow"] body #price-overview {
     grid-column: 1 / -1;
     grid-row: 3;
     overflow-y: auto;
@@ -10446,123 +10485,126 @@ body[data-mobile="true"] .bw-left-tool {
 
 }
 
-body[data-mobile="true"] .right-panel {
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  top: 25%;
+/* --- Short screens, wide layout (a phone held sideways, a small laptop) ---
+   The build's stats would stay put and leave the slots under them a sliver, so the
+   whole column scrolls as one instead, as the narrow layout's does. Not in 3D, whose
+   pieces float over the view. */
+@media (max-height: 700px) {
+  html[data-layout="wide"] body:not(.builder-3d) .left-panel { overflow-y: auto; overflow-x: hidden; }
+  html[data-layout="wide"] body:not(.builder-3d) #left-build-area { flex: none; }
+  html[data-layout="wide"] body:not(.builder-3d) #slots,
+  html[data-layout="wide"] body:not(.builder-3d) #price-overview {
+    flex: none;
+    overflow: visible;
+    /* No scrollbar of their own any more: pad as #stats does so both line up */
+    padding-right: 20px;
+  }
+  html[data-layout="wide"] body:not(.builder-3d) .ballistics-left,
+  html[data-layout="wide"] body:not(.builder-3d) .bw-left-tool { flex: none; overflow: visible; }
+}
+
+/* --- The side region is a page of its own --- */
+html[data-layout="narrow"] .container { overflow: hidden; }
+html[data-layout="narrow"] body .right-panel {
+  position: absolute;
+  inset: 0;
   z-index: 150;
-  transform: translateY(100%);
-  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s linear 0.28s;
   background: #111;
-  padding: 0 12px 16px;
-  contain: none; /* remove paint containment so fixed children use the viewport */
+  padding: 0 12px calc(16px + var(--safe-bottom));
   overflow-y: auto;
   overflow-x: auto;
 }
-
-body[data-mobile="true"].mobile-right-open .right-panel { transform: translateY(0); }
-body[data-mobile="true"] .container:not(.no-gun) .right-panel { background-color: #111; }
-
-/* Dim backdrop behind the open drawer */
-#mobile-panel-backdrop {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  z-index: 149;
+html[data-layout="narrow"] body.side-open .right-panel {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), visibility 0s;
 }
-body[data-mobile="true"].mobile-right-open #mobile-panel-backdrop { display: block; }
+html[data-layout="narrow"] body .container:not(.no-gun) .right-panel { background-color: #111; }
 
-/* Drag-handle pip: hidden by default, shown as sticky bar on mobile */
-.mobile-drag-handle { display: none; }
-body[data-mobile="true"] .mobile-drag-handle {
+/* The side page's back bar, stuck to its top; sticky headers inside the page sit under it */
+:root { --side-back-h: 44px; }
+#side-back { display: none; }
+html[data-layout="narrow"] body #side-back {
   display: flex;
-  justify-content: center;
   align-items: center;
-  padding: 12px 0 8px;
   position: sticky;
   top: 0;
   left: 0;
-  right: 0;
-  margin: 0 -12px;
-  z-index: 2;
+  z-index: 3;
+  height: var(--side-back-h);
+  /* Out to the page's edges, past its 12px left and 10px right padding */
+  margin: 0 -10px 0 -12px;
+  padding: 0 12px;
   background: #111;
-  flex-shrink: 0;
+  border-bottom: 1px solid #222;
+  box-sizing: border-box;
 }
-body[data-mobile="true"] .mobile-drag-handle::after {
-  content: "";
-  width: 36px;
-  height: 4px;
-  background: #333;
-  border-radius: 2px;
-}
-
-/* Back button hidden on mobile - swipe down closes the drawer instead */
-body[data-mobile="true"] #mobile-drawer-back { display: none; }
-
-/* Scrollbars: hidden on touch */
-body[data-mobile="true"] .right-panel,
-body[data-mobile="true"] .left-panel,
-body[data-mobile="true"] #slots,
-body[data-mobile="true"] #stats,
-body[data-mobile="true"] #weapon-selector,
-body[data-mobile="true"] #price-overview,
-body[data-mobile="true"] .bw-left-tool { scrollbar-width: none; padding-right: 10px; }
-body[data-mobile="true"] .right-panel::-webkit-scrollbar,
-body[data-mobile="true"] .left-panel::-webkit-scrollbar,
-body[data-mobile="true"] #slots::-webkit-scrollbar,
-body[data-mobile="true"] #stats::-webkit-scrollbar,
-body[data-mobile="true"] .bw-left-tool::-webkit-scrollbar { display: none; }
-
-/* Swipe-to-remove: reveal strip */
-body[data-mobile="true"] .swipe-removable {
-  position: relative;
-  overflow: hidden;
-  transition: transform 0.12s ease;
-}
-body[data-mobile="true"] .swipe-removable::after {
-  content: "Remove";
-  position: absolute;
-  right: 0; top: 0; bottom: 0;
-  width: 80px;
-  background: #c0392b;
-  color: #fff;
-  font-size: 11px;
+#side-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--hit);
+  padding: 0 12px 0 0;
+  border: 0;
+  background: transparent;
+  color: #ccc;
+  font: inherit;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 1px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   text-transform: uppercase;
-  transform: translateX(100%);
-  transition: transform 0.12s ease;
-  pointer-events: none;
+  cursor: pointer;
 }
-body[data-mobile="true"] .swipe-removable.swipe-revealing::after { transform: translateX(0); }
+#side-back-btn:active { color: #f5c542; }
 
-/* Modals: centered, constrained to screen on all mobile orientations */
-body[data-mobile="true"] .modal-window {
+/* Scrollbars: the OS draws its own transient ones under a finger */
+html[data-input="touch"] body .right-panel,
+html[data-input="touch"] body .left-panel,
+html[data-input="touch"] body #slots,
+html[data-input="touch"] body #stats,
+html[data-input="touch"] body #weapon-selector,
+html[data-input="touch"] body #price-overview,
+html[data-input="touch"] body .bw-left-tool { scrollbar-width: none; }
+html[data-layout="narrow"] body .right-panel,
+html[data-layout="narrow"] body .left-panel,
+html[data-layout="narrow"] body #slots,
+html[data-layout="narrow"] body #stats,
+html[data-layout="narrow"] body #weapon-selector,
+html[data-layout="narrow"] body #price-overview,
+html[data-layout="narrow"] body .bw-left-tool { padding-right: 10px; }
+html[data-input="touch"] body .right-panel::-webkit-scrollbar,
+html[data-input="touch"] body .left-panel::-webkit-scrollbar,
+html[data-input="touch"] body #slots::-webkit-scrollbar,
+html[data-input="touch"] body #stats::-webkit-scrollbar,
+html[data-input="touch"] body .bw-left-tool::-webkit-scrollbar { display: none; }
+
+
+/* Modals: centered, constrained to the screen */
+html[data-layout="narrow"] body .modal-window {
   min-width: unset;
   max-width: calc(100vw - 32px) !important;
   max-height: 85vh;
   overflow-y: auto;
 }
 
-/* Tabbed modals: stack vertically on mobile (tab rail becomes top bar) */
-body[data-mobile="true"] .modal-outer {
+/* Tabbed modals: stack vertically (the tab rail becomes a top bar) */
+html[data-layout="narrow"] body .modal-outer {
   flex-direction: column;
   align-items: stretch;
   max-width: calc(100vw - 32px);
   max-height: 90vh;
 }
-body[data-mobile="true"] .modal-tab-rail {
+html[data-layout="narrow"] body .modal-tab-rail {
   flex-direction: row;
   padding: 8px 8px 0;
   gap: 4px;
   width: 100%;
   box-sizing: border-box;
 }
-body[data-mobile="true"] .modal-tab {
+html[data-layout="narrow"] body .modal-tab {
   writing-mode: horizontal-tb;
   border-radius: 4px;
   border: 1px solid #2a2a2a;
@@ -10571,7 +10613,7 @@ body[data-mobile="true"] .modal-tab {
   padding: 8px 4px;
   text-align: center;
 }
-body[data-mobile="true"] .modal-tab.active {
+html[data-layout="narrow"] body .modal-tab.active {
   margin-right: 0;
   border-right: 1px solid #333;
   border-color: #333;
@@ -10580,13 +10622,13 @@ body[data-mobile="true"] .modal-tab.active {
 }
 
 /* Community builds: 1 column on mobile */
-body[data-mobile="true"] #public-builds-list,
-body[data-mobile="true"] #my-community-list { grid-template-columns: 1fr; }
+html[data-layout="narrow"] body #public-builds-list,
+html[data-layout="narrow"] body #my-community-list { grid-template-columns: 1fr; }
 
-/* Touch targets (apply on all touch devices) */
-body[data-mobile="true"] .tree-slot-inner { padding: 5px 8px; font-size: 13px; }
-.tree-swipe-hint { display: none; }
-body[data-mobile="true"] .tree-swipe-hint {
+/* Bigger targets: these paddings are tuned for the narrow layout, where phones land */
+html[data-layout="narrow"] body .tree-slot-inner { padding: 5px 8px; font-size: 13px; }
+.tree-press-hint { display: none; }
+html[data-input="touch"] body .tree-press-hint {
   display: inline;
   font-size: 10px;
   font-weight: 400;
@@ -10596,106 +10638,110 @@ body[data-mobile="true"] .tree-swipe-hint {
   text-transform: none;
   vertical-align: middle;
 }
-body[data-mobile="true"] .toggle-btn { padding: 10px 0; font-size: 13px; }
-body[data-mobile="true"] .modal-close-btn { padding: 8px 10px; }
-body[data-mobile="true"] .custom-select-option { padding: 10px 12px; }
-body[data-mobile="true"] .back-button { padding: 8px 10px; }
-body[data-mobile="true"] .saved-build-btn { padding: 8px 10px; }
+html[data-layout="narrow"] body .toggle-btn { padding: 10px 0; font-size: 13px; }
+html[data-layout="narrow"] body .modal-close-btn { padding: 8px 10px; }
+html[data-layout="narrow"] body .custom-select-option { padding: 10px 12px; }
+html[data-layout="narrow"] body .back-button { padding: 8px 10px; }
+html[data-layout="narrow"] body .saved-build-btn { padding: 8px 10px; }
 
-/* Attachment table: sticky header fix */
-body[data-mobile="true"] .attachment-table th { top: 24px; padding-top: 10px; background: #111; }
+/* Attachment table: its sticky header sits under the side page's back bar */
+html[data-layout="narrow"] body .attachment-table th { top: var(--side-back-h); padding-top: 10px; background: #111; }
 
-/* Gun cards: disable mouse-only effects, add tap feedback */
-body[data-mobile="true"] .gun-card::before,
-body[data-mobile="true"] .gun-card::after { display: none; }
-body[data-mobile="true"] .gun-card:hover img { filter: none; }
-body[data-mobile="true"] .gun-card:active { border-color: #f5c542; opacity: 0.85; }
-body[data-mobile="true"] .gun-card-corners { display: none; }
-body[data-mobile="true"] .gun-card-light { display: none; }
+/* Gun cards: no hover effects under a finger, tap feedback instead */
+html[data-input="touch"] body .gun-card::before,
+html[data-input="touch"] body .gun-card::after { display: none; }
+html[data-input="touch"] body .gun-card:hover img { filter: none; }
+html[data-input="touch"] body .gun-card:active { border-color: #f5c542; opacity: 0.85; }
+html[data-input="touch"] body .gun-card-corners { display: none; }
+html[data-input="touch"] body .gun-card-light { display: none; }
 
-/* Toasts: nudge position on mobile */
-body[data-mobile="true"] #toast-container { right: 12px; bottom: 12px; }
+/* Toasts: nudged in from the edges */
+html[data-layout="narrow"] body #toast-container { right: 12px; bottom: 12px; }
 
 /* Tree: reduced indentation */
-body[data-mobile="true"] .tree-children { margin-left: 12px; padding-left: 8px; }
-body[data-mobile="true"] .tree-slot-name { font-size: 13px; }
+html[data-layout="narrow"] body .tree-children { margin-left: 12px; padding-left: 8px; }
+html[data-layout="narrow"] body .tree-slot-name { font-size: 13px; }
 
 /* Community builds: keep 2 columns, scaled-down cards */
-body[data-mobile="true"] #public-builds-list,
-body[data-mobile="true"] #my-community-list { grid-template-columns: repeat(2,1fr); }
-body[data-mobile="true"] .cb-gun-area { min-height: 48px; padding: 6px 10px; }
-body[data-mobile="true"] .cb-gun-img { max-height: 44px; }
-body[data-mobile="true"] .cb-card-body { padding: 5px 8px 4px; }
-body[data-mobile="true"] .cb-build-name { font-size: 11px; }
-body[data-mobile="true"] .cb-author { font-size: 10px; }
-body[data-mobile="true"] .cb-publish-date,
-body[data-mobile="true"] .cb-load-count { font-size: 9px; }
-body[data-mobile="true"] .cb-stat { padding: 3px 4px; }
-body[data-mobile="true"] .cb-stat-label { font-size: 8px; }
-body[data-mobile="true"] .cb-stat-val { font-size: 11px; }
-body[data-mobile="true"] .cb-card-footer { padding: 4px 6px; }
+html[data-layout="narrow"] body #public-builds-list,
+html[data-layout="narrow"] body #my-community-list { grid-template-columns: repeat(2,1fr); }
+html[data-layout="narrow"] body .cb-gun-area { min-height: 48px; padding: 6px 10px; }
+html[data-layout="narrow"] body .cb-gun-img { max-height: 44px; }
+html[data-layout="narrow"] body .cb-card-body { padding: 5px 8px 4px; }
+html[data-layout="narrow"] body .cb-build-name { font-size: 11px; }
+html[data-layout="narrow"] body .cb-author { font-size: 10px; }
+html[data-layout="narrow"] body .cb-publish-date,
+html[data-layout="narrow"] body .cb-load-count { font-size: 9px; }
+html[data-layout="narrow"] body .cb-stat { padding: 3px 4px; }
+html[data-layout="narrow"] body .cb-stat-label { font-size: 8px; }
+html[data-layout="narrow"] body .cb-stat-val { font-size: 11px; }
+html[data-layout="narrow"] body .cb-card-footer { padding: 4px 6px; }
 
 /* Mobile: restore acc(6) and ergo(7) hidden by the 767px media query */
-body[data-mobile="true"] .attachment-table th:nth-child(6),
-body[data-mobile="true"] .attachment-table td:nth-child(6),
-body[data-mobile="true"] .attachment-table th:nth-child(7),
-body[data-mobile="true"] .attachment-table td:nth-child(7) { display: table-cell; }
+html[data-layout="narrow"] body .attachment-table th:nth-child(6),
+html[data-layout="narrow"] body .attachment-table td:nth-child(6),
+html[data-layout="narrow"] body .attachment-table th:nth-child(7),
+html[data-layout="narrow"] body .attachment-table td:nth-child(7) { display: table-cell; }
 /* Let hide-col-* autohide still work - these selectors are more specific so they win */
-body[data-mobile="true"] .attachment-table.hide-col-acc th:nth-child(6),
-body[data-mobile="true"] .attachment-table.hide-col-acc td:nth-child(6),
-body[data-mobile="true"] .attachment-table.hide-col-ergo th:nth-child(7),
-body[data-mobile="true"] .attachment-table.hide-col-ergo td:nth-child(7) { display: none; }
+html[data-layout="narrow"] body .attachment-table.hide-col-acc th:nth-child(6),
+html[data-layout="narrow"] body .attachment-table.hide-col-acc td:nth-child(6),
+html[data-layout="narrow"] body .attachment-table.hide-col-ergo th:nth-child(7),
+html[data-layout="narrow"] body .attachment-table.hide-col-ergo td:nth-child(7) { display: none; }
 /* Compact name cell: drop vote buttons, shrink icon, tighten layout */
-body[data-mobile="true"] .att-rating { display: none; }
-body[data-mobile="true"] .attachment-icon,
-body[data-mobile="true"] .attachment-icon-wrapper { width: 32px; height: 32px; }
-body[data-mobile="true"] .attachment-name-wrapper { gap: 6px; }
-body[data-mobile="true"] .attachment-table td { padding: 5px 5px; }
-body[data-mobile="true"] .attachment-table tbody tr { height: 46px; }
-body[data-mobile="true"] .att-table-close-btn { display: none; }
+html[data-layout="narrow"] body .att-rating { display: none; }
+html[data-layout="narrow"] body .attachment-icon,
+html[data-layout="narrow"] body .attachment-icon-wrapper { width: 32px; height: 32px; }
+html[data-layout="narrow"] body .attachment-name-wrapper { gap: 6px; }
+html[data-layout="narrow"] body .attachment-table td { padding: 5px 5px; }
+html[data-layout="narrow"] body .attachment-table tbody tr { height: 46px; }
+html[data-layout="narrow"] body .att-table-close-btn { display: none; }
 
 /* Mobile: attachment table horizontal scroll handled by right-panel */
 
 /* Mobile: attachment table header */
-body[data-mobile="true"] .att-table-header { flex-wrap: wrap; gap: 8px; }
-body[data-mobile="true"] .att-table-gun-img { height: 72px; max-width: 200px; }
-body[data-mobile="true"] .bw-picker-art { width: 72px; height: 72px; }
-body[data-mobile="true"] .att-table-header h3 { font-size: 14px; flex: 1; }
-body[data-mobile="true"] .att-table-header-toggles { flex-direction: row; flex-wrap: wrap; width: 100%; margin-left: 0; gap: 8px; }
-body[data-mobile="true"] .combo-view-btns { flex: 1; }
-body[data-mobile="true"] .combo-view-btns .toggle-btn { flex: 1; padding: 6px 4px; }
-body[data-mobile="true"] .price-mode-btns { flex: 1; }
-body[data-mobile="true"] .price-mode-btns .toggle-btn { flex: 1; padding: 6px 4px; }
+html[data-layout="narrow"] body .att-table-header { flex-wrap: wrap; gap: 8px; }
+html[data-layout="narrow"] body .att-table-gun-img { height: 72px; max-width: 200px; }
+html[data-layout="narrow"] body .bw-picker-art { width: 72px; height: 72px; }
+html[data-layout="narrow"] body .att-table-header h3 { font-size: 14px; flex: 1; }
+html[data-layout="narrow"] body .att-table-header-toggles { flex-direction: row; flex-wrap: wrap; width: 100%; margin-left: 0; gap: 8px; }
+html[data-layout="narrow"] body .combo-view-btns { flex: 1; }
+html[data-layout="narrow"] body .combo-view-btns .toggle-btn { flex: 1; padding: 6px 4px; }
+html[data-layout="narrow"] body .price-mode-btns { flex: 1; }
+html[data-layout="narrow"] body .price-mode-btns .toggle-btn { flex: 1; padding: 6px 4px; }
 /* Mobile: hide short name badge on attachment icons in table */
-body[data-mobile="true"] .attachment-table .slot-shortname { display: none; }
+html[data-layout="narrow"] body .attachment-table .slot-shortname { display: none; }
 /* Mobile: combo name cell needs minimum width to show icons; table scrolls to cover stats */
-body[data-mobile="true"] .attachment-table td.combo-name-cell { min-width: 200px; }
-/* Mobile: combo icon area is touch-scrollable instead of hover-animated */
-body[data-mobile="true"] .combo-icon-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-body[data-mobile="true"] .combo-icon-scroll::-webkit-scrollbar { display: none; }
+html[data-layout="narrow"] body .attachment-table td.combo-name-cell { min-width: 200px; }
+/* iOS zooms into a text field under 16px when it's focused, and the page then stays zoomed */
+html[data-input="touch"] body .search-input,
+html[data-input="touch"] body input[type="text"],
+html[data-input="touch"] body textarea { font-size: 16px; }
+/* Combo icon area scrolls under a finger instead of animating on hover */
+html[data-input="touch"] body .combo-icon-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+html[data-input="touch"] body .combo-icon-scroll::-webkit-scrollbar { display: none; }
 
-/* Mobile: disabled features */
-body[data-mobile="true"] .saved-build-btn.publish-btn { display: none; }
-body[data-mobile="true"] #view-grid-btn,
-body[data-mobile="true"] #view-list-btn { display: none !important; }
-body[data-mobile="true"] #graph-view-btn { display: none !important; }
-body[data-mobile="true"] .ag-export-img-btn { display: none !important; }
-body[data-mobile="true"] #compare-toggle-btn { display: none !important; }
+/* Not offered on a narrow screen yet (phase 4 of the mobile plan brings each back) */
+html[data-layout="narrow"] body .saved-build-btn.publish-btn { display: none; }
+html[data-layout="narrow"] body #view-grid-btn,
+html[data-layout="narrow"] body #view-list-btn { display: none !important; }
+html[data-layout="narrow"] body #graph-view-btn { display: none !important; }
+html[data-layout="narrow"] body .ag-export-img-btn { display: none !important; }
+html[data-layout="narrow"] body #compare-toggle-btn { display: none !important; }
 
 /* Mobile: prevent horizontal overflow in left panel */
-body[data-mobile="true"] #left-build-area { overflow-x: hidden; max-width: 100%; }
-body[data-mobile="true"] #stats { overflow-x: hidden; max-width: 100%; }
-body[data-mobile="true"] #slots { max-width: 100%; }
-body[data-mobile="true"] .stats-section { overflow-x: hidden; }
+html[data-layout="narrow"] body #left-build-area { overflow-x: hidden; max-width: 100%; }
+html[data-layout="narrow"] body #stats { overflow-x: hidden; max-width: 100%; }
+html[data-layout="narrow"] body #slots { max-width: 100%; }
+html[data-layout="narrow"] body .stats-section { overflow-x: hidden; }
 /* Mobile: keep the sub-stats single-column (desktop-only space-saving layout) */
-body[data-mobile="true"] .stat-subsection-cols { display: block; }
-body[data-mobile="true"] #build-controls { flex-wrap: wrap; }
-body[data-mobile="true"] #build-controls .back-button { white-space: normal; min-width: 0; }
+html[data-layout="narrow"] body .stat-subsection-cols { display: block; }
+html[data-layout="narrow"] body #build-controls { flex-wrap: wrap; }
+html[data-layout="narrow"] body #build-controls .back-button { white-space: normal; min-width: 0; }
 
 /* =============================================
    PORTRAIT PHONE - cosmetic only
    Extra compression for very narrow screens.
-   Core layout comes from body[data-mobile] above.
+   Core layout comes from html[data-layout] above.
 ============================================= */
 
 @media (max-width: 767px) {
@@ -10723,20 +10769,17 @@ body[data-mobile="true"] #build-controls .back-button { white-space: normal; min
 }
 
 /* =============================================
-   TABLET - non-touch large tablets or devtools
-   Only applies when body[data-mobile] is NOT set
-   (i.e. a mouse-driven tablet or desktop resized)
+   WIDE BUT CRAMPED - the two panels with a slimmer left one
 ============================================= */
 
 @media (min-width: 768px) and (max-width: 1023px) {
-  body:not([data-mobile="true"]) .left-panel { width: 420px !important; }
-  body:not([data-mobile="true"]) #tarkov-clock { display: none; }
+  html[data-layout="wide"] body .left-panel { width: 420px !important; }
+  html[data-layout="wide"] body #tarkov-clock { display: none; }
 }
 
-/* #mobile-drawer-back is hidden on desktop by default */
-#mobile-drawer-back { display: none; }
-#mobile-publish-tray { display: none; }
-body[data-mobile="true"].mobile-publish-mode #mobile-publish-tray {
+/* Publishing on a narrow screen: a bar along the bottom opens the confirmation on the side page */
+#publish-tray { display: none; }
+html[data-layout="narrow"] body.publishing #publish-tray {
   display: flex;
   position: fixed;
   bottom: 0; left: 0; right: 0;
@@ -10755,12 +10798,12 @@ body[data-mobile="true"].mobile-publish-mode #mobile-publish-tray {
   z-index: 148;
   user-select: none;
 }
-body[data-mobile="true"].mobile-publish-mode #mobile-publish-tray::before {
+html[data-layout="narrow"] body.publishing #publish-tray::before {
   content: "\25B2";
   font-size: 10px;
 }
 /* Push panel content up so the tray doesn't cover it */
-body[data-mobile="true"].mobile-publish-mode #left-build-area {
+html[data-layout="narrow"] body.publishing #left-build-area {
   padding-bottom: 58px;
 }
 .beian-footer {
@@ -11402,9 +11445,7 @@ body.b3d-intro #b3d-loading { visibility: hidden; }
 
 body.builder-3d .panel-resizer,
 body.builder-3d #slots,
-body.builder-3d #attachment-placeholder,
-body.builder-3d .mobile-drag-handle,
-body.builder-3d #mobile-drawer-back {
+body.builder-3d #attachment-placeholder {
   display: none !important;
 }
 
@@ -12286,7 +12327,7 @@ html.arena-mode #optimizer-open-btn,
 html.arena-mode #armor-sim-open-btn { display: none !important; }
 /* With no Optimizer, Build and Meta split the first four of the build controls' five
    columns (each two columns and a gap) and the 2D/3D switch keeps the fifth */
-html.arena-mode body:not([data-mobile="true"]) #view-toggle {
+html.arena-mode[data-layout="wide"] body #view-toggle {
   grid-template-columns: repeat(2, calc((100% - 32px) * 0.4 + 8px)) minmax(0, 1fr);
 }
 
@@ -12486,9 +12527,9 @@ html.arena-mode #purchasable-toggle-btn { display: none !important; }
 .arena-class-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
 /* Under the page's buttons (.bw-controls): the same right edge and gap */
 .arena-class-tabs .arena-class-row { gap: 8px; margin: 4px 0 10px 0; }
-body:not([data-mobile="true"]) .arena-left-main > .bw-controls,
-body:not([data-mobile="true"]) .arena-class-tabs .arena-class-row { margin-right: calc(var(--arena-body-pad, 8px) + var(--arena-gutter, 0px)); }
-body[data-mobile="true"] .arena-class-tabs .arena-class-row { margin-right: 0; }
+html[data-layout="wide"] body .arena-left-main > .bw-controls,
+html[data-layout="wide"] body .arena-class-tabs .arena-class-row { margin-right: calc(var(--arena-body-pad, 8px) + var(--arena-gutter, 0px)); }
+html[data-layout="narrow"] body .arena-class-tabs .arena-class-row { margin-right: 0; }
 .arena-class-row .toggle-btn { flex: 1 1 0; min-width: 72px; white-space: nowrap; }
 .arena-class-row .toggle-btn.active {
   background: linear-gradient(rgba(64, 125, 155, 0.22), rgba(64, 125, 155, 0.22)), #15181c;
@@ -13401,7 +13442,7 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
 @media (max-width: 900px) {
   .arena-cb-list { grid-template-columns: repeat(2, 1fr); }
 }
-body[data-mobile="true"] .arena-cb-list { grid-template-columns: 1fr; }
+html[data-layout="narrow"] body .arena-cb-list { grid-template-columns: 1fr; }
 
 /* A loadout weapon's hover card (arena-loadout.js _wtShow): the tab preview's look and its
    minified build panel, with the rounds in the gun and its meta points */

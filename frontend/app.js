@@ -46,7 +46,7 @@ function renderFilteredGunList(forceReset = false) {
 // they've run, and Arena then drew "?" tabs over a blank class picker
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, { once: true });
 else init();
-mobileWarning();
+initShellLayout();
 largeScreenHint();
 initTarkovClock();
 initHeaderExpand();
@@ -93,9 +93,7 @@ async function init() {
       // Arena opens on its class picker in place of the gun list
       EFTForge.arenaLoadout?.renderLanding();
       stopPanelLoading(loadingOverlay);
-      // Highlight any gun with an unfinished mid-build from before the page was refreshed (mobile only)
-      _applyMidBuildIndicator();
-      // Desktop: silently restore whatever tabs were open before the page was refreshed
+      // Silently restore whatever tabs were open before the page was refreshed
       await EFTForge.tabs.restoreTabsFromStorage();
       // Auto-load a build from the ?build= URL parameter (for external site integrations)
       _checkUrlBuildParam();
@@ -235,23 +233,13 @@ async function init() {
 
     applyStaticTranslations();
 
-    const langCustom = setupCustomSelect("lang-select");
-    if (langCustom) {
-        const langTrigger = langCustom.querySelector(".custom-select-trigger");
-        const langList    = /** @type {HTMLElement | null} */ (langCustom.querySelector(".custom-select-list"));
-        langTrigger.addEventListener("click", () => {
-            requestAnimationFrame(() => {
-                if (!langCustom.classList.contains("open")) return;
-                if (window.innerWidth <= 767 || document.querySelector("header").classList.contains("header-scrolls")) {
-                    const rect = langTrigger.getBoundingClientRect();
-                    langList.style.position = "fixed";
-                    langList.style.top      = (rect.bottom + 4) + "px";
-                    langList.style.left     = rect.left + "px";
-                    langList.style.right    = "auto";
-                    langList.style.minWidth = rect.width + "px";
-                }
-            });
-        });
+    _headerSelect(setupCustomSelect("lang-select"));
+
+    // The interface size picker beside it (its options come from applyStaticTranslations)
+    const sizeSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById("ui-size-select"));
+    if (sizeSelect) {
+        sizeSelect.addEventListener("change", () => EFTForge.shell.setUiScale(sizeSelect.value));
+        _headerSelect(setupCustomSelect("ui-size-select"));
     }
 
     renderSavedBuildsList();
@@ -264,31 +252,75 @@ async function init() {
     initPanelResizer();
 }
 
+// A dropdown in the header: where the header scrolls sideways its list would be clipped,
+// so it opens fixed under its trigger instead
+function _headerSelect(custom) {
+    if (!custom) return;
+    const trigger = custom.querySelector(".custom-select-trigger");
+    const list    = /** @type {HTMLElement | null} */ (custom.querySelector(".custom-select-list"));
+    trigger.addEventListener("click", () => {
+        requestAnimationFrame(() => {
+            if (!custom.classList.contains("open")) return;
+            if (EFTForge.shell.viewport().width <= 767 || document.querySelector("header").classList.contains("header-scrolls")) {
+                const rect = trigger.getBoundingClientRect();
+                list.style.position = "fixed";
+                list.style.top      = (rect.bottom + 4) + "px";
+                list.style.left     = rect.left + "px";
+                list.style.right    = "auto";
+                list.style.minWidth = rect.width + "px";
+            }
+        });
+    });
+}
+
+// The interface size picker's options, labeled in the current language. Replacing them makes
+// the custom select rebuild its list.
+function fillUiSizeOptions() {
+    const sel = /** @type {HTMLSelectElement | null} */ (document.getElementById("ui-size-select"));
+    if (!sel) return;
+    const { t } = EFTForge.lang;
+    const { mode, modes } = EFTForge.shell.uiScale();
+    sel.replaceChildren(...modes.map(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m === "auto" ? t("uiSize.auto") : Math.round(Number(m) * 100) + "%";
+        opt.selected = m === mode;
+        return opt;
+    }));
+    sel.setAttribute("aria-label", t("uiSize.label"));
+}
+
 /* ===========================
    HEADER EXPAND
 =========================== */
 
+// What fades out and back in while the header expands or collapses: everything on its right
+function _headerFadeEls() {
+    return /** @type {HTMLElement[]} */ ([
+        document.querySelector(".header-nav"),
+        document.getElementById("lang-switcher"),
+        document.getElementById("ui-size-switcher"),
+    ].filter(Boolean));
+}
+
 function _setHeaderExpanded(expanded) {
-    if (isMobileLayout() && expanded) return;
+    if (EFTForge.shell.isNarrow() && expanded) return;
     // Skip if already animating or already in the target state
     const header = document.querySelector("header");
     const alreadyExpanded = header.classList.contains("header-expanded");
     if (_headerAnimating || alreadyExpanded === expanded) return;
 
     _headerAnimating = true;
-    const nav = /** @type {HTMLElement | null} */ (document.querySelector(".header-nav"));
-    const lang = document.getElementById("lang-switcher");
+    const fading = _headerFadeEls();
 
     // Step 1: fade out
-    if (nav)  nav.style.opacity  = "0";
-    if (lang) lang.style.opacity = "0";
+    fading.forEach(el => { el.style.opacity = "0"; });
 
     // Step 2: after fade completes, snap state, then fade back in
     setTimeout(() => {
         header.classList.toggle("header-expanded", expanded);
         requestAnimationFrame(() => requestAnimationFrame(() => {
-            if (nav)  nav.style.opacity  = "";
-            if (lang) lang.style.opacity = "";
+            fading.forEach(el => { el.style.opacity = ""; });
             setTimeout(() => { _headerAnimating = false; }, 150);
         }));
     }, 150);
@@ -297,15 +329,13 @@ function _setHeaderExpanded(expanded) {
 function _syncHeaderExpand() {
     // Called on navigation changes - immediate state change, no animation
     _headerAnimating = false;
-    const nav = /** @type {HTMLElement | null} */ (document.querySelector(".header-nav"));
-    const lang = document.getElementById("lang-switcher");
-    if (nav)  nav.style.opacity  = "";
-    if (lang) lang.style.opacity = "";
+    const fading = _headerFadeEls();
+    fading.forEach(el => { el.style.opacity = ""; });
 
     const container = document.getElementById("main-container");
     const isGunSelect = container.classList.contains("no-gun");
-    // Mobile always stays collapsed
-    document.querySelector("header").classList.toggle("header-expanded", isGunSelect && !isMobileLayout());
+    // A narrow screen always stays collapsed
+    document.querySelector("header").classList.toggle("header-expanded", isGunSelect && !EFTForge.shell.isNarrow());
     const ws = document.getElementById("weapon-selector");
     _headerLastScroll = ws ? ws.scrollTop : 0;
 }
@@ -314,10 +344,8 @@ function _syncHeaderScrollOnly() {
     // Re-sync scroll tracking without changing the expanded/collapsed state.
     // Used when returning to gun select so the header stays in whatever state it was.
     _headerAnimating = false;
-    const nav = /** @type {HTMLElement | null} */ (document.querySelector(".header-nav"));
-    const lang = document.getElementById("lang-switcher");
-    if (nav)  nav.style.opacity  = "";
-    if (lang) lang.style.opacity = "";
+    const fading = _headerFadeEls();
+    fading.forEach(el => { el.style.opacity = ""; });
     const ws = document.getElementById("weapon-selector");
     _headerLastScroll = ws ? ws.scrollTop : 0;
 }
@@ -384,9 +412,41 @@ function _updateHeaderFades() {
     fadeRight.style.opacity = String(Math.max(0, Math.min(1, right / HEADER_FADE_DISTANCE)));
 }
 
+// When the header's content is wider than the header (the expanded header on a small
+// screen, a scaled phone, a long translation), let it scroll sideways instead of cutting
+// it off. The desktop app's _fitHeader (window-controls.js) owns this class there.
+function _syncHeaderOverflow() {
+    const header = document.querySelector("header");
+    const scroll = header?.querySelector(".header-scroll");
+    const content = header?.querySelector(".header-content");
+    if (!header || !scroll || !content || header.classList.contains("has-window-controls")) return;
+    // With the class on, the content is its natural width; off, what doesn't fit sticks
+    // out of it. scrollWidth is the natural width either way.
+    header.classList.toggle("header-scrolls", content.scrollWidth > scroll.clientWidth + 1);
+}
+
 function initHeaderFades() {
     const scroll = document.querySelector(".header-scroll");
     if (!scroll) return;
+
+    // The content changes width as the header expands and collapses, as badges come and go
+    // and as the language changes; the bar changes with the window
+    let overflowRAF = null;
+    const resync = () => {
+        if (overflowRAF) return;
+        overflowRAF = requestAnimationFrame(() => {
+            overflowRAF = null;
+            _syncHeaderOverflow();
+            _measureHeaderScroll();
+            _updateHeaderFades();
+        });
+    };
+    if (typeof ResizeObserver === "function") {
+        const ro = new ResizeObserver(resync);
+        ro.observe(scroll);
+        document.querySelectorAll(".header-content > *, .header-nav > *").forEach(el => ro.observe(el));
+    }
+    _syncHeaderOverflow();
     scroll.addEventListener("scroll", () => {
         // A scroll event at all proves there's overflow, so a cached extent of 0
         // means header content grew since the last measure (badges, a longer
@@ -416,8 +476,6 @@ function initHeaderFades() {
 
 function initPanelResizer() {
 
-    if (isMobileLayout()) return;
-
     const resizer   = document.getElementById("panel-resizer");
     const leftPanel = /** @type {HTMLElement | null} */ (document.querySelector(".left-panel"));
     const container = document.getElementById("main-container");
@@ -426,47 +484,60 @@ function initPanelResizer() {
     const MIN_LEFT      = 660;
     const MIN_RIGHT     = 720;
 
-    const savedRaw = parseInt(localStorage.getItem("eftforge_panel_width"));
-    const maxInit  = container.offsetWidth - MIN_RIGHT - resizer.offsetWidth;
-    const initWidth = (savedRaw >= MIN_LEFT && savedRaw <= maxInit) ? savedRaw : DEFAULT_WIDTH;
-    leftPanel.style.width = initWidth + "px";
-    // Auto-correct legacy users whose saved width is below the new minimum
-    if (!savedRaw || savedRaw < MIN_LEFT) {
-        localStorage.setItem("eftforge_panel_width", String(initWidth));
-    }
+    // The saved width, if the window has room for it. The narrow layout's stylesheet overrides
+    // the width, and we come back here when the screen turns wide again.
+    const applySavedWidth = () => {
+        const savedRaw = parseInt(localStorage.getItem("eftforge_panel_width"));
+        const maxInit  = container.offsetWidth - MIN_RIGHT - resizer.offsetWidth;
+        const initWidth = (savedRaw >= MIN_LEFT && savedRaw <= maxInit) ? savedRaw : DEFAULT_WIDTH;
+        leftPanel.style.width = initWidth + "px";
+        // Auto-correct legacy users whose saved width is below the new minimum
+        if (!savedRaw || savedRaw < MIN_LEFT) {
+            localStorage.setItem("eftforge_panel_width", String(initWidth));
+        }
+    };
+    applySavedWidth();
+    EFTForge.shell.onChange(({ layoutChanged }) => {
+        if (layoutChanged && !EFTForge.shell.isNarrow() && !EFTForge.builder3d?.isActive()) applySavedWidth();
+    });
 
     let dragging = false;
     let startX, startW;
 
-    resizer.addEventListener("mousedown", e => {
+    // Pointer events with capture, so a finger on a tablet drags it as a mouse does
+    resizer.addEventListener("pointerdown", e => {
+        if (e.button !== 0) return;
         dragging = true;
         startX   = e.clientX;
         startW   = leftPanel.offsetWidth;
+        resizer.setPointerCapture(e.pointerId);
         resizer.classList.add("dragging");
         document.body.style.cursor     = "col-resize";
         document.body.style.userSelect = "none";
         e.preventDefault();
     });
 
-    document.addEventListener("mousemove", e => {
+    resizer.addEventListener("pointermove", e => {
         if (!dragging) return;
         const maxWidth = container.offsetWidth - MIN_RIGHT - resizer.offsetWidth;
         const newWidth = Math.min(maxWidth, Math.max(MIN_LEFT, startW + (e.clientX - startX)));
         leftPanel.style.width = newWidth + "px";
     }, { passive: true });
 
-    document.addEventListener("mouseup", () => {
+    const endDrag = () => {
         if (!dragging) return;
         dragging = false;
         resizer.classList.remove("dragging");
         document.body.style.cursor     = "";
         document.body.style.userSelect = "";
         localStorage.setItem("eftforge_panel_width", String(leftPanel.offsetWidth));
-    });
+    };
+    resizer.addEventListener("pointerup", endDrag);
+    resizer.addEventListener("pointercancel", endDrag);
 
     let resizeAnimFrame = null;
     window.addEventListener("resize", () => {
-        if (isMobileLayout()) return;
+        if (EFTForge.shell.isNarrow()) return;
         if (dragging) return;
         cancelAnimationFrame(resizeAnimFrame);
         resizeAnimFrame = requestAnimationFrame(() => {
@@ -765,122 +836,37 @@ function largeScreenHint() {
     ]);
 }
 
-function mobileWarning() {
-    if (!isMobileLayout()) return;
-    document.body.dataset.mobile = "true";
+/* ===========================
+   LAYOUT (shell.js)
+=========================== */
 
+// What the page needs from the shell beyond its CSS: the publish tray opens the side page,
+// and the build controls' labels and the header follow the layout as it changes.
+function initShellLayout() {
+    document.getElementById("publish-tray")?.addEventListener("click", () => EFTForge.shell.openSide());
+    syncLayoutLabels();
+    EFTForge.shell.onChange(({ layoutChanged }) => {
+        if (!layoutChanged) return;
+        syncLayoutLabels();
+        _syncHeaderExpand();
+    });
+}
+
+// The build controls take their short labels where there's no room for the long ones
+function syncLayoutLabels() {
     const { t } = EFTForge.lang;
-    showToast(t("toast.mobileWarningTitle"), t("toast.mobileWarningMsg"), 6000, "#f5a623");
-
-    const _sb = (id, key) => { const el = document.getElementById(id); if (el) el.textContent = t(key); };
-    _sb("back-btn",      "btn.backShort");
-    _sb("reset-btn",     "btn.resetShort");
-    _sb("strip-btn",     "btn.stripShort");
-    _sb("save-share-btn","btn.saveShareShort");
-    _sb("gun-builds-btn","btn.gunBuildsShort");
-
-    const rp = /** @type {HTMLElement | null} */ (document.querySelector(".right-panel"));
-    if (rp) {
-        let _swipeStartY = 0, _swipeTracking = false;
-        rp.addEventListener("touchstart", (e) => {
-            _swipeStartY = e.touches[0].clientY;
-            _swipeTracking = rp.scrollTop === 0;
-        }, { passive: true });
-        rp.addEventListener("touchmove", (e) => {
-            if (!_swipeTracking) return;
-            if (rp.scrollTop > 0) { _swipeTracking = false; return; }
-            const dy = e.touches[0].clientY - _swipeStartY;
-            if (dy > 0) rp.style.transform = `translateY(${dy}px)`;
-        }, { passive: true });
-        rp.addEventListener("touchend", (e) => {
-            if (!_swipeTracking) return;
-            _swipeTracking = false;
-            const dy = e.changedTouches[0].clientY - _swipeStartY;
-            rp.style.transform = "";
-            if (dy > 72) closeMobileRightPanel();
-        }, { passive: true });
-    }
-
-    const publishTray = document.getElementById("mobile-publish-tray");
-    if (publishTray) publishTray.addEventListener("click", openMobileRightPanel);
-
-    const backdrop = document.getElementById("mobile-panel-backdrop");
-    if (backdrop) backdrop.addEventListener("click", closeMobileRightPanel);
-
-    _initSwipeObserver();
-
-    // Fix display mode when orientation changes (e.g. rotate phone while gun is selected)
-    window.matchMedia("(orientation: landscape)").addEventListener("change", (e) => {
-        const buildArea = document.getElementById("left-build-area");
-        if (!buildArea || buildArea.style.display === "none" || buildArea.style.display === "") return;
-        buildArea.style.display = e.matches ? "grid" : "flex";
-    });
-}
-
-function openMobileRightPanel() {
-    if (!isMobileLayout()) return;
-    document.body.classList.add("mobile-right-open");
-    const rp = /** @type {HTMLElement | null} */ (document.querySelector(".right-panel"));
-    if (rp) rp.scrollTop = 0;
-}
-
-function closeMobileRightPanel() {
-    document.body.classList.remove("mobile-right-open");
-}
-
-function addSwipeToRemove(el, onRemove) {
-    const THRESHOLD = 72;
-    let startX = 0, startY = 0, tracking = false, dx = 0;
-    el.addEventListener("touchstart", (e) => {
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-        tracking = true; dx = 0;
-    }, { passive: true });
-    el.addEventListener("touchmove", (e) => {
-        if (!tracking) return;
-        dx = e.touches[0].clientX - startX;
-        const dy = e.touches[0].clientY - startY;
-        if (Math.abs(dy) > Math.abs(dx) + 10) { tracking = false; return; }
-        if (dx < 0) {
-            el.classList.add("swipe-revealing");
-            el.style.transform = `translateX(${Math.max(dx, -THRESHOLD)}px)`;
-            e.preventDefault();
-        }
-    }, { passive: false });
-    el.addEventListener("touchend", () => {
-        if (!tracking) return;
-        tracking = false;
-        el.classList.remove("swipe-revealing");
-        el.style.transform = "";
-        if (dx <= -THRESHOLD) onRemove();
-    }, { passive: true });
-    el.addEventListener("touchcancel", () => {
-        tracking = false;
-        el.classList.remove("swipe-revealing");
-        el.style.transform = "";
-    }, { passive: true });
-}
-
-function _initSwipeObserver() {
-    const applySwipe = (root) => {
-        const targets = root.classList?.contains("swipe-removable")
-            ? [root, ...root.querySelectorAll(".swipe-removable")]
-            : (root.querySelectorAll?.(".swipe-removable") ?? []);
-        for (const el of targets) {
-            if (el._swipeAttached || !el._swipeRemoveFn) continue;
-            el._swipeAttached = true;
-            addSwipeToRemove(el, el._swipeRemoveFn);
-        }
+    const narrow = EFTForge.shell.isNarrow();
+    const label = (id, long, short) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = t(narrow ? short : long);
     };
-    const obs = new MutationObserver((mutations) => {
-        for (const m of mutations)
-            for (const added of m.addedNodes)
-                if (added.nodeType === 1) applySwipe(added);
-    });
-    const slots = document.getElementById("slots");
-    const tableBox = document.getElementById("attachment-table-container");
-    if (slots) obs.observe(slots, { childList: true, subtree: true });
-    if (tableBox) obs.observe(tableBox, { childList: true, subtree: true });
+    label("back-btn",       "btn.back",      "btn.backShort");
+    label("reset-btn",      "btn.reset",     "btn.resetShort");
+    label("strip-btn",      "btn.strip",     "btn.stripShort");
+    label("save-share-btn", "btn.saveShare", "btn.saveShareShort");
+    label("gun-builds-btn", "btn.gunBuilds", "btn.gunBuildsShort");
+    const sideBack = document.getElementById("side-back-label");
+    if (sideBack) sideBack.textContent = t("btn.backShort");
 }
 
 /* ===========================
@@ -1362,24 +1348,15 @@ function applyStaticTranslations() {
     if (gunSearch) gunSearch.placeholder = t("placeholder.gunSearch");
 
     // Left-build-area buttons
-    const backBtn      = document.getElementById("back-btn");
-    const resetBtn     = document.getElementById("reset-btn");
-    const stripBtn     = document.getElementById("strip-btn");
-    const saveShareBtn  = document.getElementById("save-share-btn");
-    const gunBuildsBtn  = document.getElementById("gun-builds-btn");
-    if (backBtn)      backBtn.textContent      = t("btn.back");
-    if (resetBtn)     resetBtn.textContent     = t("btn.reset");
-    if (stripBtn)     stripBtn.textContent     = t("btn.strip");
-    if (saveShareBtn) saveShareBtn.textContent = t("btn.saveShare");
-    if (gunBuildsBtn) gunBuildsBtn.innerHTML   = t("btn.gunBuilds");
+    syncLayoutLabels();
+    fillUiSizeOptions();
     updateViewToggleLabels();
 
     // Right panel placeholder text
     const placeholderMain = document.getElementById("placeholder-main");
     const placeholderSub  = document.getElementById("placeholder-sub");
     if (placeholderMain) placeholderMain.textContent = t("placeholder.modding");
-    const isTouch = navigator.maxTouchPoints > 0;
-    if (placeholderSub) placeholderSub.textContent = isTouch ? t("placeholder.longPress") : t("placeholder.rightClick");
+    if (placeholderSub) placeholderSub.textContent = t(EFTForge.shell.input().coarse ? "placeholder.longPress" : "placeholder.rightClick");
 
 }
 

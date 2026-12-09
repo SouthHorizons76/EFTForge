@@ -52,7 +52,8 @@ window.EFTForge.arenaCommunity = (function () {
     function _copyContent(classId, content) {
         return _isShop(classId) ? _shop().copyShop(content) : _loadout().copyLoadout(content);
     }
-    function _mobile() { return document.body.dataset.mobile === 'true'; }
+    // Publishing doesn't fit a narrow screen yet, and the buttons take their short labels there
+    function _mobile() { return EFTForge.shell.isNarrow(); }
     function _off() { return !!EFTForge.config.COMMUNITY_DISABLED; }
 
     /** The class the loadout page is on. */
@@ -186,12 +187,11 @@ window.EFTForge.arenaCommunity = (function () {
         await importCode(code);
     }
 
-    // A preset into a tab of its own (desktop) or its class's loadout (mobile). A shop from the
-    // community (`community`) opens in a new tab on desktop; the user's own saved shop becomes
-    // their own shop, whose tab opens. Mobile has no tabs: either becomes the user's own shop.
+    // A preset into a tab of its own. A shop from the community (`community`) opens in a new
+    // tab; the user's own saved shop becomes their own shop, whose tab opens.
     async function _open(classId, loadout, name, community) {
         if (_isShop(classId)) {
-            if (!_mobile() && community && EFTForge.tabs && EFTForge.tabs.openArenaShop) {
+            if (community && EFTForge.tabs && EFTForge.tabs.openArenaShop) {
                 await EFTForge.tabs.openArenaShop(loadout, name);
                 return;
             }
@@ -199,7 +199,7 @@ window.EFTForge.arenaCommunity = (function () {
             await _loadout().open(SHOP);
             return;
         }
-        if (!_mobile() && EFTForge.tabs && EFTForge.tabs.openArenaPreset) {
+        if (EFTForge.tabs && EFTForge.tabs.openArenaPreset) {
             await EFTForge.tabs.openArenaPreset(classId, loadout, name);
         } else {
             _loadout().replaceLoadout(classId, loadout);
@@ -239,6 +239,8 @@ window.EFTForge.arenaCommunity = (function () {
         // The button counts new comments on the user's published presets from the first paint
         _updateNewCommentBadge();
     }
+
+    EFTForge.shell.onChange(({ layoutChanged }) => { if (layoutChanged) _updateStaticText(); });
 
     function _updateStaticText() {
         const save = document.getElementById('arena-save-btn');

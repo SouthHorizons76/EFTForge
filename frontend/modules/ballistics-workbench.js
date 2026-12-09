@@ -36,9 +36,9 @@ window.EFTForge.workbench = (function () {
        OPEN AND CLOSE
     =========================== */
 
-    // The header button: a tab on desktop, the page itself on mobile
+    // The header button opens it as a tab
     async function open() {
-        if (EFTForge.tabs && EFTForge.tabs.openBallisticsTab && document.body.dataset.mobile !== 'true') {
+        if (EFTForge.tabs && EFTForge.tabs.openBallisticsTab) {
             await EFTForge.tabs.openBallisticsTab();
         } else {
             enter();
@@ -115,7 +115,7 @@ window.EFTForge.workbench = (function () {
         if (!_active) return;
         _active = false;
         closePicker(true);
-        closeMobileRightPanel();
+        EFTForge.shell.closeSide();
         const container = _el('main-container');
         container.classList.remove('ballistics-mode');
         if (!(EFTForge.state && EFTForge.state.currentGun)) {
@@ -170,7 +170,7 @@ window.EFTForge.workbench = (function () {
         try { localStorage.setItem(TOOL_KEY, tool); } catch { /* private mode */ }
         saveToTab();
         closePicker(true);
-        closeMobileRightPanel();
+        EFTForge.shell.closeSide();
         document.querySelectorAll('#ballistics-left [data-bw-tool], #ballistics-right [data-bw-tool]').forEach(function (node) {
             const el = /** @type {HTMLElement} */ (node);
             const mine = el.dataset.bwTool === tool;
@@ -210,7 +210,7 @@ window.EFTForge.workbench = (function () {
             _animateIn(/** @type {HTMLElement | null} */ (document.querySelector('#ballistics-right .bw-right-tool:not([hidden])')));
         });
         // The browse tables are the point of these tools, so phones go straight to them
-        if (tool === 'chart' || tool === 'ammo') openMobileRightPanel();
+        if (tool === 'chart' || tool === 'ammo') EFTForge.shell.openSide();
     }
 
     function currentTool() { return _tool; }
@@ -237,7 +237,7 @@ window.EFTForge.workbench = (function () {
     function openPicker(options) {
         // The slot that's already open only brings the phone drawer back, like the builder
         if (_picker && _picker.key === options.key) {
-            openMobileRightPanel();
+            EFTForge.shell.openSide();
             return;
         }
         closePicker(true);
@@ -252,9 +252,9 @@ window.EFTForge.workbench = (function () {
         _renderPicker();
         const panel = /** @type {HTMLElement | null} */ (document.querySelector('.right-panel'));
         if (panel) panel.scrollTop = 0;
-        openMobileRightPanel();
+        EFTForge.shell.openSide();
         const search = /** @type {HTMLInputElement | null} */ (_el('bw-picker-search'));
-        if (search && !isMobileLayout()) search.focus();
+        if (search && !EFTForge.shell.input().coarse) search.focus();
     }
 
     // Redraw the open picker in place, keeping its search and sort (an install, prices arriving)

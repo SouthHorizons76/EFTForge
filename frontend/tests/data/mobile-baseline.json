@@ -1,0 +1,56 @@
+{
+  "modules/arena-community.js": {
+    "mouseOnly": 1
+  },
+  "modules/arena-loadout.js": {
+    "windowSize": 4,
+    "mouseOnly": 4
+  },
+  "modules/arena-shop.js": {
+    "mouseOnly": 2
+  },
+  "modules/armor-sim.js": {
+    "windowSize": 2
+  },
+  "modules/attachment-grid.js": {
+    "mouseOnly": 1
+  },
+  "modules/ballistics-workbench.js": {
+    "mouseOnly": 1
+  },
+  "modules/build-preview.js": {
+    "mouseOnly": 2
+  },
+  "modules/builder-3d.js": {
+    "windowSize": 2,
+    "mouseOnly": 1
+  },
+  "modules/graph.js": {
+    "windowSize": 1,
+    "mouseOnly": 4
+  },
+  "modules/optimizer.js": {
+    "mouseOnly": 1
+  },
+  "modules/profile.js": {
+    "windowSize": 1,
+    "mouseOnly": 2
+  },
+  "modules/seasons.js": {
+    "windowSize": 1
+  },
+  "modules/slot-selector.js": {
+    "mouseOnly": 4
+  },
+  "modules/stats-panel.js": {
+    "windowSize": 3
+  },
+  "modules/tab-manager.js": {
+    "windowSize": 2
+  },
+  "modules/utils.js": {
+    "deviceCheck": 2,
+    "windowSize": 4,
+    "mouseOnly": 3
+  }
+}

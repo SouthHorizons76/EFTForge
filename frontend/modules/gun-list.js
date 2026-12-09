@@ -1,6 +1,6 @@
 window.EFTForge = window.EFTForge || {};
 
-/* exported _clearGunInitCache, gunById, _evictUnusedGunInitCache, _ensureGunInitCached, updateToggleUI,
+/* exported _clearGunInitCache, selectGun, gunById, _evictUnusedGunInitCache, _ensureGunInitCached, updateToggleUI,
    returnToGunSelection, focusGunSearch, focusAttachmentSearch, clearSearch, renderGunList,
    syncUbglAmmoSelector, installFactoryAttachment -- called from other modules or index.html attributes */
 
@@ -14,36 +14,9 @@ function _applyTree(node, treeData) {
     }
 }
 
-// Mid-build indicator + discard-changes modal are a mobile-only safety net now -
-// on desktop the tab strip itself shows what's open and unsaved (see tab-manager.js).
-function _isDesktopTabs() {
-    return document.body.dataset.mobile !== "true";
-}
-
-function _readMidBuildSnapshot() {
-    if (_isDesktopTabs()) return null;
-    try {
-        const raw = localStorage.getItem("eftforge_session_snapshot");
-        if (!raw) return null;
-        const snap = JSON.parse(raw);
-        // Only treat as mid-build if it has a gunId, a build code, and is NOT a saved build
-        return (snap?.gunId && snap?.code && !snap.buildName) ? snap : null;
-    } catch (_) { return null; }
-}
-
-function _applyMidBuildIndicator() {
-    document.querySelectorAll(".gun-card.mid-build").forEach(c => c.classList.remove("mid-build"));
-    if (_isDesktopTabs()) return;
-    const snap = _readMidBuildSnapshot();
-    if (!snap) return;
-    const card = document.querySelector(`.gun-card[data-gun-id="${CSS.escape(snap.gunId)}"]`);
-    if (!card) return;
-    if (card.classList.contains("gun-card-entering")) {
-        card.addEventListener("animationend", () => card.classList.add("mid-build"), { once: true });
-    } else {
-        card.classList.add("mid-build");
-    }
-}
+// Phones used to keep one build at a time and save it here so a reload could offer it
+// back; every layout has tabs now (tab-manager.js), so drop what an old visit left
+try { localStorage.removeItem("eftforge_session_snapshot"); } catch (_) {}
 
 // Guards the whole pick flow, not just the desktop tab path - on a slow
 // connection the gap between click and the first visible UI change (tab
@@ -53,33 +26,12 @@ function _applyMidBuildIndicator() {
 // so the user isn't left guessing whether to click again.
 let _gunSelectInFlight = false;
 
-async function _selectGunOrRestoreSnapshot(gun, card) {
+async function _pickGun(gun, card) {
     if (_gunSelectInFlight) return;
     _gunSelectInFlight = true;
     card.classList.add("gun-card-loading");
     try {
-        if (_isDesktopTabs()) {
-            await EFTForge.tabs.createTabForGun(gun, card);
-            return;
-        }
-        const snap = _readMidBuildSnapshot();
-        if (snap && snap.gunId === gun.id) {
-            clearSessionSnapshot();
-            card.classList.remove("mid-build");
-            const payload = decodeBuildCode(snap.code);
-            if (payload) {
-                await loadBuildFromPayload(payload, null, true);
-                // loadBuildFromPayload uses a dummyEl, manually mark the card
-                document.querySelectorAll(".gun-card").forEach(c => c.classList.remove("selected"));
-                card.classList.add("selected");
-            } else {
-                await selectGun(gun, card);
-            }
-        } else if (snap) {
-            showDiscardChangesModal(snap, () => selectGun(gun, card));
-        } else {
-            await selectGun(gun, card);
-        }
+        await EFTForge.tabs.createTabForGun(gun, card);
     } finally {
         _gunSelectInFlight = false;
         card.classList.remove("gun-card-loading");
@@ -406,9 +358,8 @@ function returnToGunSelection() {
     document.querySelectorAll(".gun-card")
         .forEach(card => card.classList.remove("selected"));
 
-    _applyMidBuildIndicator();
-    document.body.classList.remove("mobile-publish-mode");
-    closeMobileRightPanel();
+    document.body.classList.remove("publishing");
+    EFTForge.shell.closeSide();
 
     if (arenaResume) EFTForge.arenaLoadout.open(arenaResume);
 }
@@ -665,10 +616,10 @@ function renderGunList(guns, forceStagger = false) {
         card.onclick = gun.caliber === 'Caliber20x1mm'
             // The 3D builder's first-use intro goes first: no secret post over it (the
             // page is locked meanwhile), it waits for the next time the toy gun opens.
-            ? () => _selectGunOrRestoreSnapshot(gun, card).then(() => {
+            ? () => _pickGun(gun, card).then(() => {
                 if (!EFTForge.builder3d?.introActive) EFTForge.news.showSecretPost();
             })
-            : () => _selectGunOrRestoreSnapshot(gun, card);
+            : () => _pickGun(gun, card);
         card.addEventListener("keydown", (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -696,7 +647,6 @@ function renderGunList(guns, forceStagger = false) {
 
   _cachedGunCards = Array.from(list.querySelectorAll(".gun-card")).map(card => ({ card, rect: null }));
   attachGunCardProximityEffect();
-  _applyMidBuildIndicator();
 
   if (doStagger) {
     requestAnimationFrame(() => {
@@ -749,11 +699,15 @@ async function selectGun(gun, liElement, { skipTreeRender = false, awaitBuildIma
         weaponSelectorEl.style.display = "none";
 
         const buildArea = document.getElementById("left-build-area");
-        buildArea.style.display = (isMobileLayout() && window.matchMedia("(orientation: landscape)").matches) ? "grid" : "flex";
+        // The stylesheet lays it out (a two column grid on a narrow screen held sideways)
+        buildArea.style.display = "";
         buildArea.classList.add("panel-enter");
         buildArea.addEventListener("animationend", () => buildArea.classList.remove("panel-enter"), { once: true });
         updateViewToggleLabels();
         EFTForge.builder3d?.onGunOpen();
+
+    // A new build starts on the main page, not on the last one's side page
+    EFTForge.shell.closeSide();
 
     // Reset right panel state
     document.getElementById("attachment-table-container").innerHTML = "";

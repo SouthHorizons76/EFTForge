@@ -1,6 +1,6 @@
 window.EFTForge = window.EFTForge || {};
 
-/* exported resetBuild, stripBuild, showDiscardChangesModal, _confirmDeleteBuild, showSaveBuildDialog,
+/* exported resetBuild, stripBuild, _confirmDeleteBuild, showSaveBuildDialog,
    _confirmDeleteSavePanelBuild, showBuildsDialog, showGunBuildsDialog, _loadSavedBuildById,
    _copySavedBuildById, _tryRepublishBuild, importBuildFromCode, exportBuildsBackup, importBuildsFromFile,
    pasteImportCode, _buildTrueErgo, _currentBuildTags -- called from other modules or index.html attributes */
@@ -135,7 +135,7 @@ async function resetBuild() {
     document.getElementById("attachment-table-container").innerHTML = "";
     document.querySelectorAll(".tree-slot.active-slot")
         .forEach(el => el.classList.remove("active-slot"));
-    closeMobileRightPanel();
+    EFTForge.shell.closeSide();
 
     await renderFullTree(false);
     await refreshBuildStats();
@@ -162,7 +162,7 @@ async function stripBuild() {
     document.getElementById("attachment-table-container").innerHTML = "";
     document.querySelectorAll(".tree-slot.active-slot")
         .forEach(el => el.classList.remove("active-slot"));
-    closeMobileRightPanel();
+    EFTForge.shell.closeSide();
 
     await renderFullTree(false);
     await refreshBuildStats();
@@ -238,69 +238,7 @@ function syncBuildDisplayName() {
     if (tagsEl) tagsEl.innerHTML = _tagChipsHtml(match?.tags ?? []);
 
     EFTForge.tabs?.syncActiveTab({ buildName: match ? match.name : null, communityBuild: null });
-
-    // Mobile-only: persist a session snapshot so a page refresh can offer to restore
-    // this state. Desktop persists via the tab strip (eftforge_tabs_v1) instead.
-    if (document.body.dataset.mobile === "true") {
-        // Skip factory config - nothing worth restoring.
-        const isFactory = currentKey === EFTForge.state.factoryPairsKey;
-        if (!isFactory) {
-            try {
-                localStorage.setItem("eftforge_session_snapshot", JSON.stringify({
-                    gunId:     gun.id,
-                    code:      encodeBuild(),
-                    gunName:   displayName,
-                    gunImage:  gun.image_512_link || gun.icon_link || null,
-                    buildName: match ? match.name : null,
-                }));
-            } catch (_) {}
-        } else {
-            clearSessionSnapshot();
-        }
-    }
 }
-
-function clearSessionSnapshot() {
-    try { localStorage.removeItem("eftforge_session_snapshot"); } catch (_) {}
-}
-
-function showDiscardChangesModal(snapshot, onDiscard) {
-    const { t } = EFTForge.lang;
-    const modalImg = window._bpGetLastImageUrl?.() || snapshot.gunImage;
-    const overlay = document.createElement("div");
-    overlay.className = "modal-overlay";
-    overlay.innerHTML = `
-        <div class="modal-window" style="max-width:340px; text-align:center;">
-            <div class="modal-header">
-                <span class="modal-title">${escapeHtml(t("modal.discardTitle"))}</span>
-            </div>
-            <div class="modal-body" style="flex-direction:column; align-items:center; gap:12px;">
-                ${modalImg
-                    ? `<img src="${escapeHtml(modalImg)}" style="max-height:100px; max-width:100%; object-fit:contain;" />`
-                    : ""}
-                <div style="font-size:16px; font-weight:700; color:#f5c542;">${escapeHtml(snapshot.gunName)}</div>
-                <div style="font-size:12px; color:#888;">${escapeHtml(t("modal.discardSubtitle"))}</div>
-                <div class="modal-row" style="width:100%; margin-top:4px;">
-                    <button class="modal-btn full-width" id="discard-confirm-btn" style="border-color:#c0392b; color:#e74c3c;">${escapeHtml(t("modal.discardConfirm"))}</button>
-                    <button class="modal-btn full-width" id="discard-cancel-btn">${escapeHtml(t("modal.discardCancel"))}</button>
-                </div>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(overlay);
-
-    const dismiss = () => overlay.remove();
-    let _mdOnBackdrop = false;
-    overlay.addEventListener("mousedown", e => { _mdOnBackdrop = e.target === overlay; });
-    overlay.addEventListener("click", e => { if (e.target === overlay && _mdOnBackdrop) dismiss(); });
-    overlay.querySelector("#discard-cancel-btn").addEventListener("click", dismiss);
-    overlay.querySelector("#discard-confirm-btn").addEventListener("click", () => {
-        clearSessionSnapshot();
-        overlay.remove();
-        onDiscard();
-    });
-}
-
 
 // Encode current build with the smallest supported dictionary format.
 function encodeBuild() {
@@ -614,7 +552,7 @@ function _renderSaveBuildBody(prefill, existingTags = null) {
             <div class="modal-label" style="display:flex; align-items:center; gap:6px;">
                 ${t("modal.myBuilds")} <span style="color:#f5c542; font-weight:700;">${escapeHtml(gun.name)}</span>
             </div>
-            ${!_gunPublishAllowed() ? "" : `<div style="font-size:12px; color:#555; margin-bottom:8px;">${t(isMobileLayout() ? "modal.publishHintMobile" : "modal.publishHint")}</div>`}
+            ${!_gunPublishAllowed() ? "" : `<div style="font-size:12px; color:#555; margin-bottom:8px;">${t(EFTForge.shell.isNarrow() ? "modal.publishHintMobile" : "modal.publishHint")}</div>`}
             <div id="save-panel-builds-list" style="max-height:220px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:#444 #111;"></div>
         </div>
     `;
@@ -1146,11 +1084,7 @@ async function _loadSavedBuildById(id) {
     if (!_shopWeaponAccepts(payload)) return;
     const dlg = document.getElementById("builds-dialog");
     if (dlg) dlg.remove();
-    if (document.body.dataset.mobile !== "true") {
-        await EFTForge.tabs.createTabFromPayload(payload, entry.name, null, false);
-    } else {
-        await loadBuildFromPayload(payload, entry.name);
-    }
+    await EFTForge.tabs.createTabFromPayload(payload, entry.name, null, false);
 }
 
 async function _copySavedBuildById(id) {
@@ -1207,11 +1141,7 @@ async function _publishSavedBuildById(id) {
     document.getElementById("save-build-dialog")?.remove();
 
     // load the build silently (no "Build Loaded" toast)
-    if (document.body.dataset.mobile !== "true") {
-        await EFTForge.tabs.createTabFromPayload(payload, entry.name, null, true);
-    } else {
-        await loadBuildFromPayload(payload, entry.name, true);
-    }
+    await EFTForge.tabs.createTabFromPayload(payload, entry.name, null, true);
 
     // replace the placeholder with the publish confirm panel
     showPublishConfirmPanel(entry.name, entry.id);
@@ -1347,11 +1277,7 @@ async function importBuildFromCode(code) {
     if (!_shopWeaponAccepts(payload)) return;
     const dlg = document.getElementById("builds-dialog");
     if (dlg) dlg.remove();
-    if (document.body.dataset.mobile !== "true") {
-        await EFTForge.tabs.createTabFromPayload(payload, null, null, false); // no name - uses gun name in toast
-    } else {
-        await loadBuildFromPayload(payload); // no name - uses gun name in toast
-    }
+    await EFTForge.tabs.createTabFromPayload(payload, null, null, false); // no name - uses gun name in toast
 }
 
 /* ===========================

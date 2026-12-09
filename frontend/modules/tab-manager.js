@@ -51,7 +51,6 @@ function _maybeWarnManyTabs() {
     ]);
 }
 
-// _isDesktopTabs() is defined in gun-list.js (loads before this module)
 
 function _newTabId() {
     return "tab_" + Date.now().toString(36) + "_" + (_tabIdCounter++);
@@ -81,7 +80,6 @@ function _tabById(tabId) {
 let _persistTimer = null;
 
 function _persistTabs() {
-    if (!_isDesktopTabs()) return;
     try {
         const payload = {
             version: 1,
@@ -107,7 +105,6 @@ function _persistTabsDebounced() {
 }
 
 async function restoreTabsFromStorage() {
-    if (!_isDesktopTabs()) return;
     let data;
     try {
         const raw = localStorage.getItem(EFTForge.arena ? EFTForge.arena.storageKey(TAB_STORAGE_KEY) : TAB_STORAGE_KEY);
@@ -240,7 +237,6 @@ function _serializeActiveTab() {
 // Called from syncBuildDisplayName() (build-manager.js) after every meaningful
 // build mutation - keeps the active tab's title and stored snapshot current.
 function syncActiveTab({ buildName = null, communityBuild = null } = {}) {
-    if (!_isDesktopTabs()) return;
     const activeId = EFTForge.state.activeTabId;
     if (!activeId) return;
     const tab = _tabById(activeId);
@@ -267,7 +263,6 @@ function syncActiveTab({ buildName = null, communityBuild = null } = {}) {
 // The workbench calls this on every change to its tools, the way syncActiveTab()
 // keeps a build tab current
 function saveBallisticsTab(tabId, state) {
-    if (!_isDesktopTabs()) return;
     const tab = _tabById(tabId);
     if (!_isBallisticsTab(tab)) return;
     tab.workbench = state;
@@ -277,7 +272,6 @@ function saveBallisticsTab(tabId, state) {
 // The Arena loadout calls this on every change to a tab's loadout, and the builder on every
 // change to a weapon opened from one
 function saveArenaTab(tabId, loadout) {
-    if (!_isDesktopTabs()) return;
     const tab = _tabById(tabId);
     if (!_isArenaTab(tab) || _isShopTab(tab)) return;
     const before = _arenaTabLabel(tab);
@@ -296,7 +290,6 @@ function arenaTabLoadout(tabId) {
 
 // arena-shop.js on every change to a community shop open in tab `tabId`
 function saveArenaShopTab(tabId, shop) {
-    if (!_isDesktopTabs()) return;
     const tab = _tabById(tabId);
     if (!_isShopTab(tab) || tab.own) return;
     tab.shop = shop;
@@ -657,7 +650,6 @@ async function _activateTab(tabId) {
 // read as "active" while the user is browsing the grid; clicking the tab
 // again later resumes it exactly where it was left via switchToTab().
 function deactivateActiveTab() {
-    if (!_isDesktopTabs()) return;
     if (!EFTForge.state.activeTabId) return;
     _serializeActiveTab();
     EFTForge.state.activeTabId = null;
@@ -735,7 +727,7 @@ async function closeTab(tabId) {
     const idx = EFTForge.state.tabs.findIndex(t => t.id === tabId);
     if (idx === -1) return;
 
-    const chip = _isDesktopTabs() ? document.querySelector(`.tab-chip[data-tab-id="${CSS.escape(tabId)}"]`) : null;
+    const chip = document.querySelector(`.tab-chip[data-tab-id="${CSS.escape(tabId)}"]`);
     if (chip) {
         if (chip.classList.contains("tab-chip-closing")) return;
         await _animateChipClose(chip);
@@ -832,7 +824,7 @@ let _ctxMenuEl = null;
 
 function _closeTabContextMenu() {
     if (_ctxMenuEl) { _ctxMenuEl.remove(); _ctxMenuEl = null; }
-    document.removeEventListener("mousedown", _onCtxMenuOutside, true);
+    document.removeEventListener("pointerdown", _onCtxMenuOutside, true);
     document.removeEventListener("keydown", _onCtxMenuKey, true);
 }
 
@@ -844,7 +836,8 @@ function _onCtxMenuKey(e) {
     if (e.key === "Escape") _closeTabContextMenu();
 }
 
-function _showTabContextMenu(e, tab) {
+// x, y: where the right click or long press was (interact.onSecondary)
+function _showTabContextMenu(x, y, tab) {
     _closeTabContextMenu();
     _tpHide();
     const menu = document.createElement("div");
@@ -856,11 +849,7 @@ function _showTabContextMenu(e, tab) {
     `;
     document.body.appendChild(menu);
 
-    const menuW = menu.offsetWidth, menuH = menu.offsetHeight;
-    const left = Math.max(8, Math.min(e.clientX, window.innerWidth - menuW - 8));
-    const top  = Math.max(8, Math.min(e.clientY, window.innerHeight - menuH - 8));
-    menu.style.left = left + "px";
-    menu.style.top  = top + "px";
+    EFTForge.interact.place(menu, { x, y }, { gap: 0 });
 
     menu.addEventListener("click", (ev) => {
         const btn = /** @type {HTMLElement | null} */ (/** @type {Element} */ (ev.target).closest("button[data-action]"));
@@ -874,7 +863,7 @@ function _showTabContextMenu(e, tab) {
 
     _ctxMenuEl = menu;
     setTimeout(() => {
-        document.addEventListener("mousedown", _onCtxMenuOutside, true);
+        document.addEventListener("pointerdown", _onCtxMenuOutside, true);
         document.addEventListener("keydown", _onCtxMenuKey, true);
     }, 0);
 }
@@ -1761,7 +1750,6 @@ function renderTabBar() {
     const enteringTabId = _enteringTabId;
     _enteringTabId = null;
 
-    if (!_isDesktopTabs()) return;
     const bar = document.getElementById("tab-bar");
     const scroll = document.getElementById("tab-bar-scroll");
     if (!bar || !scroll) return;
@@ -1851,27 +1839,31 @@ function renderTabBar() {
         chip.addEventListener("auxclick", (e) => {
             if (e.button === 1) { e.preventDefault(); closeTab(tab.id); }
         });
-        chip.addEventListener("contextmenu", (e) => {
-            e.preventDefault();
-            _showTabContextMenu(e, tab);
-        });
+        // Right click, the context menu key or a long press
+        EFTForge.interact.onSecondary(chip, ({ x, y }) => _showTabContextMenu(x, y, tab));
         chip.querySelector(".tab-chip-close")?.addEventListener("click", (e) => {
             e.stopPropagation();
             _trackXCloseClick(e);
             closeTab(tab.id);
         });
 
-        chip.addEventListener("mouseenter", (e) => {
+        // The preview follows a cursor. A finger's tap would leave it stuck open over the
+        // tab it just switched to, so touch and pen never show it.
+        chip.addEventListener("pointerenter", (e) => {
+            if (e.pointerType !== "mouse") return;
             if (_td && _td.phase === "active") return;
             _tpLastX = e.clientX; _tpLastY = e.clientY;
             _tpScheduleShow(tab, e.clientX, e.clientY);
         });
-        chip.addEventListener("mousemove", (e) => {
+        chip.addEventListener("pointermove", (e) => {
+            if (e.pointerType !== "mouse") return;
             if (_td && _td.phase === "active") return;
             _tpLastX = e.clientX; _tpLastY = e.clientY;
             if (_tpActiveTabId === tab.id) _tpPosition(e.clientX, e.clientY);
         });
-        chip.addEventListener("mouseleave", _tpScheduleHide);
+        chip.addEventListener("pointerleave", (e) => {
+            if (e.pointerType === "mouse") _tpScheduleHide();
+        });
 
         // Keyboard parity for the mouse gestures above: the chips are plain divs,
         // so without this the whole strip is unreachable without a pointer.

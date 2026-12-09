@@ -203,9 +203,9 @@ window.EFTForge.arenaLoadout = (function () {
         _bind();
     }
 
-    /** Whether loadouts live in the tab bar's tabs (desktop) rather than one per class. */
+    /** Whether loadouts live in the tab bar's tabs rather than one per class. */
     function _tabsOn() {
-        return !!(EFTForge.tabs && EFTForge.tabs.openArenaTab) && document.body.dataset.mobile !== 'true';
+        return !!(EFTForge.tabs && EFTForge.tabs.openArenaTab);
     }
 
     // Point _loadout at the selected class's loadout. A tab brings its own on desktop.
@@ -404,7 +404,7 @@ window.EFTForge.arenaLoadout = (function () {
                 if (typeof _syncHeaderScrollOnly === 'function') _syncHeaderScrollOnly();
             }
         }
-        if (typeof closeMobileRightPanel === 'function') closeMobileRightPanel();
+        EFTForge.shell.closeSide();
         renderLanding();
         _syncBlob();
     }
@@ -2104,7 +2104,7 @@ window.EFTForge.arenaLoadout = (function () {
         _renderBoard();
         _renderCarry();
         _renderRight();
-        if (typeof openMobileRightPanel === 'function') openMobileRightPanel();
+        EFTForge.shell.openSide();
     }
 
     /* ===========================

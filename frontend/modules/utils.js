@@ -1,6 +1,6 @@
 window.EFTForge = window.EFTForge || {};
 
-/* exported blockedInBeta, proxyAvatarUrl, isMobileLayout, _formatPrice, setToastStatus, setupCustomScrollbar, setupCustomSelect, dismissToast -- called from other modules */
+/* exported blockedInBeta, proxyAvatarUrl, _formatPrice, setToastStatus, setupCustomScrollbar, setupCustomSelect, dismissToast -- called from other modules */
 
 window.EFTForge.utils = {};
 
@@ -11,15 +11,6 @@ function proxyAvatarUrl(url) {
         return `${base}/proxy-asset?url=${encodeURIComponent(url)}`;
     }
     return url;
-}
-
-/* --- Mobile detection --- */
-
-function isMobileLayout() {
-    const hasTouch = navigator.maxTouchPoints > 0;
-    const hasCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
-    const mobileUA = /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
-    return (hasTouch && hasCoarsePointer) || (hasTouch && mobileUA);
 }
 
 /* --- Cache --- */

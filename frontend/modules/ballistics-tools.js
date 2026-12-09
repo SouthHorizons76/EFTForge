@@ -240,7 +240,7 @@ window.EFTForge.ballisticsTools = (function () {
             btn.addEventListener('click', function () {
                 _chartCaliber = /** @type {HTMLElement} */ (btn).dataset.chartCaliber;
                 _renderChart();
-                openMobileRightPanel();
+                EFTForge.shell.openSide();
             });
         });
         _renderChartTable();
@@ -429,16 +429,16 @@ window.EFTForge.ballisticsTools = (function () {
                 _openAmmoPicker(which);
             });
             if (which === 'main') return;
-            // Right click or a swipe takes a compared round out, like the armor simulator's slots
-            const remove = function () { _setCompare(Number(which), ''); };
-            node.addEventListener('contextmenu', function (event) {
-                if (!_flightSettings.compare[Number(which)]) return;
-                event.preventDefault();
-                remove();
+            // Right click or a long press takes a compared round out, like the armor simulator's slots
+            EFTForge.interact.onSecondary(node, function () {
+                if (_flightSettings.compare[Number(which)]) _setCompare(Number(which), '');
+            }, {
+                removes: function () {
+                    return _flightSettings.compare[Number(which)]
+                        ? /** @type {HTMLElement | null} */ (node.querySelector('.bw-slot-body'))
+                        : null;
+                },
             });
-            if (typeof addSwipeToRemove === 'function' && _flightSettings.compare[Number(which)]) {
-                addSwipeToRemove(node.querySelector('.bw-slot-body'), remove);
-            }
         });
         Object.keys(FLIGHT_LIMITS).forEach(function (key) {
             const input = _el('dt-' + key);
@@ -471,7 +471,7 @@ window.EFTForge.ballisticsTools = (function () {
             _flightUseBuild();
             _renderFlightLeft();
         });
-        _el('dt-show-results').addEventListener('click', function () { openMobileRightPanel(); });
+        _el('dt-show-results').addEventListener('click', function () { EFTForge.shell.openSide(); });
     }
 
     // Without a weapon the round can only zero itself; with one, the player picks which round

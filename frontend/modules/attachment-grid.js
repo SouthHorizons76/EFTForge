@@ -1466,18 +1466,9 @@ function _createSlotCell(slot, parentNode, installed) {
         ? `<img class="ag-icon" src="${escapeHtml(installed.item.icon_link)}" alt="" /><div class="slot-shortname">${shortNameHtml(installed.item.short_name)}</div>`
         : _slotPlaceholderHtml(slot.slot_name, "ag-empty");
 
-    // .tree-slot-inner needed by: flash CSS (::after pseudo), removeAttachment swipe strip
+    // .tree-slot-inner needed by: flash CSS (::after pseudo), the long press's red tint
     // .tree-slot-item needed by: updateSlotIcon (querySelector(".tree-slot-item"))
-    cell.innerHTML = `<div class="tree-slot-inner${installed ? " swipe-removable" : ""}"><div class="tree-slot-item">${innerContent}</div></div><div class="ag-label"><span class="marquee-text">${escapeHtml(tSlot(slot.slot_name))}</span></div>`;
-
-    // Register swipe-to-remove handler (picked up by MutationObserver in app.js)
-    if (installed) {
-        const inner = cell.querySelector(".tree-slot-inner");
-        inner._swipeRemoveFn = () => {
-            if (EFTForge.state.publishMode) return;
-            if (parentNode.children[slot.id]) removeAttachment(parentNode, slot.id);
-        };
-    }
+    cell.innerHTML = `<div class="tree-slot-inner"><div class="tree-slot-item">${innerContent}</div></div><div class="ag-label"><span class="marquee-text">${escapeHtml(tSlot(slot.slot_name))}</span></div>`;
 
     // Click: open slot selector
     cell.onclick = (e) => {
@@ -1486,12 +1477,15 @@ function _createSlotCell(slot, parentNode, installed) {
         openSlotSelector(parentNode, slot);
     };
 
-    // Right-click: remove attachment
-    cell.oncontextmenu = (e) => {
-        e.preventDefault();
+    // Right click or long press: remove attachment
+    EFTForge.interact.onSecondary(cell, () => {
         if (EFTForge.state.publishMode) { _showPublishLockedToast(); return; }
         if (parentNode.children[slot.id]) removeAttachment(parentNode, slot.id);
-    };
+    }, {
+        removes: () => (parentNode.children[slot.id] && !EFTForge.state.publishMode
+            ? /** @type {HTMLElement | null} */ (cell.querySelector(".tree-slot-inner"))
+            : null),
+    });
 
     return cell;
 }
@@ -1625,7 +1619,7 @@ async function renderAttachmentGrid(preserveScroll = true) {
         <div class="stats-section">
             <div class="section-title">
                 ${t("tree.title")}
-                <span class="tree-swipe-hint">${t("tree.swipeHint")}</span>
+                <span class="tree-press-hint">${t("tree.longPressHint")}</span>
                 <span class="tree-view-toggle">
                     <button class="compare-toggle bp-imggen-toggle${_bpEnabled && !_bpGlobalDisabled ? ' active' : ''}${_bpGlobalDisabled ? ' bp-imggen-globally-disabled' : ''}" onclick="toggleImgGen()" ${_bpGlobalDisabled ? `data-tooltip="${_bpDisabledTip()}"` : ''} style="margin-right:6px;" aria-label="Kitbash! ${t("ui.imgGen")}">
                         ${_bpToggleLogoHtml()}${t("ui.imgGen")}
@@ -2128,7 +2122,7 @@ function _animateWorkbench() {
 }
 
 function showGridView() {
-    if (isMobileLayout()) return;
+    if (EFTForge.shell.isNarrow()) return;
     if (EFTForge.state.gridView) return;
     EFTForge.state.gridView = true;
     try { localStorage.setItem("eftforge_grid_view", "1"); } catch (_) {}
@@ -2162,9 +2156,29 @@ function _updateTreeViewToggle() {
 }
 window._updateTreeViewToggle = _updateTreeViewToggle;
 
-// Restore preference from localStorage on load. Grid is the default for first-time visitors.
-// Mobile always uses list view.
-EFTForge.state.gridView = !isMobileLayout() && localStorage.getItem("eftforge_grid_view") !== "0";
+// The grid needs the wide layout's room for now, so a narrow screen always shows the list.
+// Otherwise it's the saved preference, grid for first-time visitors.
+function _gridViewWanted() {
+    if (EFTForge.shell.isNarrow()) return false;
+    try { return localStorage.getItem("eftforge_grid_view") !== "0"; } catch (_) { return true; }
+}
+EFTForge.state.gridView = _gridViewWanted();
+
+// Crossing between layouts (a tablet turned, a window resized) switches the view without
+// touching the saved preference, so the wide layout comes back to what the user picked
+EFTForge.shell.onChange(({ layoutChanged }) => {
+    if (!layoutChanged) return;
+    const want = _gridViewWanted();
+    if (want === EFTForge.state.gridView) return;
+    EFTForge.state.gridView = want;
+    const slotsEl = document.getElementById("slots");
+    if (!want && slotsEl) delete slotsEl.dataset.view;
+    const buildArea = document.getElementById("left-build-area");
+    if (!EFTForge.state.currentGun || !buildArea || buildArea.style.display === "none") return;
+    renderFullTree(false).then(() => {
+        if (typeof updateAttTableHeaderImg === "function") updateAttTableHeaderImg();
+    });
+});
 
 // ============================================================
 // Grid conflict flash

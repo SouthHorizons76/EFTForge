@@ -462,7 +462,7 @@ async function openSlotSelector(parentNode, slot) {
 
     // If this slot is already open, just re-open the mobile drawer and return
     if (EFTForge.state.lastParentNode === parentNode && EFTForge.state.lastSlot && EFTForge.state.lastSlot.id === slot.id) {
-        openMobileRightPanel();
+        EFTForge.shell.openSide();
         return;
     }
 
@@ -646,7 +646,7 @@ async function openSlotSelector(parentNode, slot) {
       applyAttachmentSort();
       stopPanelLoading(slotOverlay);
       _cacheStatBarEls();
-      openMobileRightPanel();
+      EFTForge.shell.openSide();
       return;
   }
 
@@ -665,7 +665,7 @@ async function openSlotSelector(parentNode, slot) {
   applyAttachmentSort();
   stopPanelLoading(slotOverlay);
   _cacheStatBarEls();
-  openMobileRightPanel();
+  EFTForge.shell.openSide();
 
   // Background flea fetch - re-sort once prices land so the price column populates
   const slotId = slot.id;
@@ -1068,7 +1068,8 @@ function togglePurchasableOnly() {
 }
 
 function toggleCompareMode() {
-    if (isMobileLayout()) return;
+    // Compare's extra columns need the wide layout's room for now; turning it off always works
+    if (!EFTForge.state.compareMode && EFTForge.shell.isNarrow()) return;
     // Disable combo mode if enabling compare
     if (!EFTForge.state.compareMode && EFTForge.state.comboMode) {
         _abortComboCalc();
@@ -1823,18 +1824,6 @@ function renderAttachmentRows(items) {
 
     row.addEventListener("mouseleave", () => _clearHoverDeltas());
 
-    // Swipe-left to remove (touch devices - auto-registered by MutationObserver in app.js)
-    // Disabled on mobile: table rows scroll horizontally to show stats, swipe-to-remove
-    // lives in the workbench tree slots instead.
-    if (!isMobileLayout() && installedId && String(installedId) === String(item.id)) {
-        row.classList.add("swipe-removable");
-        row._swipeRemoveFn = () => {
-            if (EFTForge.state.publishMode) return;
-            removeAttachment(EFTForge.state.lastParentNode, EFTForge.state.lastSlot.id, true);
-            closeMobileRightPanel();
-        };
-    }
-
     row.addEventListener("click", () => {
 
         // In compare mode: set clicked row as baseline instead of installing
@@ -1884,14 +1873,15 @@ function renderAttachmentRows(items) {
         installAttachment(EFTForge.state.lastParentNode, EFTForge.state.lastSlot.id, item);
     });
 
-    row.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-
-        const installedId = EFTForge.state.lastParentNode?.children?.[EFTForge.state.lastSlot.id]?.item?.id;
-        if (installedId && String(installedId) === String(item.id)) {
-            removeAttachment(EFTForge.state.lastParentNode, EFTForge.state.lastSlot.id, true);
-        }
-    });
+    // Right click or long press on the installed part's row takes it out
+    const isInstalledRow = () => {
+        const nowInstalled = EFTForge.state.lastParentNode?.children?.[EFTForge.state.lastSlot.id]?.item?.id;
+        return !!nowInstalled && String(nowInstalled) === String(item.id);
+    };
+    EFTForge.interact.onSecondary(row, () => {
+        if (EFTForge.state.publishMode) return;
+        if (isInstalledRow()) removeAttachment(EFTForge.state.lastParentNode, EFTForge.state.lastSlot.id, true);
+    }, { removes: () => (isInstalledRow() && !EFTForge.state.publishMode ? row : null) });
 
     fragment.appendChild(row);
   }
@@ -1904,7 +1894,7 @@ function renderAttachmentRows(items) {
   }
 
   tbody.appendChild(fragment);
-  _initMarqueeText(tbody, { hoverOnly: !isMobileLayout() });
+  _initMarqueeText(tbody, { hoverOnly: EFTForge.shell.input().hover });
   _cacheStatBarEls();
 }
 
@@ -2953,7 +2943,7 @@ function _renderComboRows(items) {
                 if (s) s.remove();
                 if (_comboSpacer) { _comboSpacer.remove(); _comboSpacer = null; }
                 _disconnectComboObserver();
-                _initMarqueeText(tbody, { hoverOnly: !isMobileLayout() });
+                _initMarqueeText(tbody, { hoverOnly: EFTForge.shell.input().hover });
                 _cacheStatBarEls();
                 return;
             }
@@ -2971,7 +2961,7 @@ function _renderComboRows(items) {
         requestAnimationFrame(_tryRenderMore);
     }
 
-    _initMarqueeText(tbody, { hoverOnly: !isMobileLayout() });
+    _initMarqueeText(tbody, { hoverOnly: EFTForge.shell.input().hover });
     _cacheStatBarEls();
 }
 
@@ -2983,3 +2973,8 @@ function _renderComboRows(items) {
         if (table) table.classList.toggle("header-pinned", scrollRoot.scrollTop > 10);
     }, { passive: true });
 }());
+
+// Leave compare mode when the screen turns narrow
+EFTForge.shell.onChange(({ layoutChanged }) => {
+    if (layoutChanged && EFTForge.shell.isNarrow() && EFTForge.state.compareMode) toggleCompareMode();
+});

@@ -1,0 +1,282 @@
+/* eslint-env node */
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const source = fs.readFileSync(path.join(__dirname, "../modules/interact.js"), "utf8");
+
+// Just enough DOM for onSecondary: elements that nest, match a selector by class, and
+// take listeners we fire by hand with a clock we control
+class FakeEl {
+    constructor(className = "", parent = null) {
+        this.className = className;
+        this.parent = parent;
+        this.listeners = [];
+        const classes = new Set(className.split(" ").filter(Boolean));
+        this.classList = { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) };
+        this.props = {};
+        this.style = { setProperty: (k, v) => { this.props[k] = v; }, removeProperty: (k) => { delete this.props[k]; } };
+    }
+    addEventListener(type, fn, opts = {}) {
+        const entry = { type, fn, capture: !!opts.capture };
+        this.listeners.push(entry);
+        opts.signal?.addEventListener("abort", () => { this.listeners = this.listeners.filter(l => l !== entry); });
+    }
+    closest(selector) {
+        const cls = selector.replace(/^\./, "");
+        for (let n = this; n; n = n.parent) if (n.classList.contains(cls)) return n;
+        return null;
+    }
+    contains(other) {
+        for (let n = other; n; n = n.parent) if (n === this) return true;
+        return false;
+    }
+    getBoundingClientRect() { return { left: 100, top: 200, width: 40, height: 20 }; }
+}
+
+function load() {
+    let clock = 0;
+    const timers = new Map();
+    let nextId = 1;
+    // As in a browser, the global object is window
+    const ctx = vm.createContext({
+        AbortController,
+        performance: { now: () => clock },
+        setTimeout: (fn, ms) => { timers.set(nextId, { fn, at: clock + ms }); return nextId++; },
+        clearTimeout: (id) => timers.delete(id),
+    });
+    ctx.window = ctx;
+    vm.runInContext(source, ctx);
+    const advance = (ms) => {
+        clock += ms;
+        for (const [id, t] of [...timers]) if (t.at <= clock) { timers.delete(id); t.fn(); }
+    };
+    return { interact: ctx.window.EFTForge.interact, advance, timerCount: () => timers.size };
+}
+
+function fire(root, type, target, props = {}) {
+    const event = {
+        type, target, button: 0, isPrimary: true, clientX: 0, clientY: 0, ...props,
+        defaultPrevented: false, stopped: false,
+        preventDefault() { this.defaultPrevented = true; },
+        stopPropagation() { this.stopped = true; },
+    };
+    const ordered = [...root.listeners.filter(l => l.capture), ...root.listeners.filter(l => !l.capture)];
+    for (const l of ordered) if (l.type === type && !event.stopped) l.fn(event);
+    return event;
+}
+
+const touch = (x = 10, y = 10) => ({ pointerType: "touch", clientX: x, clientY: y });
+
+test("a right click fires at the cursor and blocks the browser's menu", () => {
+    const { interact } = load();
+    const root = new FakeEl();
+    const calls = [];
+    interact.onSecondary(root, (e) => calls.push(e));
+    fire(root, "pointerdown", root, { pointerType: "mouse", button: 2 });
+    const menu = fire(root, "contextmenu", root, { clientX: 5, clientY: 6 });
+    assert.equal(menu.defaultPrevented, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].source, "mouse");
+    assert.equal(calls[0].x, 5);
+    assert.equal(calls[0].y, 6);
+});
+
+test("the context menu key fires at the target's center", () => {
+    const { interact } = load();
+    const root = new FakeEl();
+    const calls = [];
+    interact.onSecondary(root, (e) => calls.push(e));
+    fire(root, "contextmenu", root, { clientX: 0, clientY: 0 });
+    assert.deepEqual(calls.map(c => [c.source, c.x, c.y]), [["keyboard", 120, 210]]);
+});
+
+test("a long press fires once, swallows its click and Android's contextmenu echo", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    const calls = [];
+    interact.onSecondary(root, (e) => calls.push(e));
+
+    fire(root, "pointerdown", root, touch(30, 40));
+    advance(interact.LONG_PRESS_MS - 1);
+    assert.equal(calls.length, 0);
+    advance(1);
+    assert.deepEqual(calls.map(c => [c.source, c.x, c.y]), [["touch", 30, 40]]);
+
+    const echo = fire(root, "contextmenu", root);
+    assert.equal(echo.defaultPrevented, true);
+    fire(root, "pointerup", root, touch(30, 40));
+    const click = fire(root, "click", root);
+    assert.equal(click.defaultPrevented, true);
+    assert.equal(click.stopped, true);
+    assert.equal(calls.length, 1);
+
+    // The next tap is an ordinary click again
+    fire(root, "pointerdown", root, touch());
+    fire(root, "pointerup", root, touch());
+    assert.equal(fire(root, "click", root).defaultPrevented, false);
+});
+
+test("a tap, a scroll or a cancelled touch is not a long press", () => {
+    const { interact, advance, timerCount } = load();
+    const root = new FakeEl();
+    let calls = 0;
+    interact.onSecondary(root, () => calls++);
+
+    fire(root, "pointerdown", root, touch());
+    advance(100);
+    fire(root, "pointerup", root, touch());
+    advance(1000);
+
+    fire(root, "pointerdown", root, touch(10, 10));
+    fire(root, "pointermove", root, touch(10, 30));
+    advance(1000);
+
+    fire(root, "pointerdown", root, touch());
+    fire(root, "pointercancel", root, touch());
+    advance(1000);
+
+    // A small wobble still counts as holding still
+    fire(root, "pointerdown", root, touch(10, 10));
+    fire(root, "pointermove", root, touch(14, 13));
+    advance(1000);
+
+    assert.equal(calls, 1);
+    assert.equal(timerCount(), 0);
+});
+
+test("a second finger doesn't start a press", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    let calls = 0;
+    interact.onSecondary(root, () => calls++);
+    fire(root, "pointerdown", root, { ...touch(), isPrimary: false });
+    advance(1000);
+    assert.equal(calls, 0);
+});
+
+test("a pen's barrel button is a right click, not a press", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    const calls = [];
+    interact.onSecondary(root, (e) => calls.push(e.source));
+    fire(root, "pointerdown", root, { pointerType: "pen", button: 2 });
+    fire(root, "pointerup", root, { pointerType: "pen", button: 2 });
+    fire(root, "contextmenu", root, { clientX: 1, clientY: 1 });
+    advance(1000);
+    assert.deepEqual(calls, ["mouse"]);
+});
+
+test("with a selector, one listener serves every matching row and ignores the rest", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl("list");
+    const row = new FakeEl("row", root);
+    const cell = new FakeEl("cell", row);
+    const header = new FakeEl("header", root);
+    const outside = new FakeEl("row");
+    const hits = [];
+    interact.onSecondary(root, (e) => hits.push(e.target), { selector: ".row" });
+
+    fire(root, "pointerdown", cell, touch());
+    advance(1000);
+    fire(root, "pointerdown", header, touch());
+    advance(1000);
+    const native = fire(root, "contextmenu", header);
+    fire(root, "pointerdown", outside, touch());
+    advance(1000);
+
+    assert.deepEqual(hits, [row]);
+    assert.equal(native.defaultPrevented, false, "the browser's own menu stays where we don't handle it");
+});
+
+test("unhooking stops everything and drops the marker class", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    let calls = 0;
+    const stop = interact.onSecondary(root, () => calls++);
+    assert.equal(root.classList.contains("ix-secondary"), true);
+    fire(root, "pointerdown", root, touch());
+    stop();
+    advance(1000);
+    fire(root, "contextmenu", root);
+    assert.equal(calls, 0);
+    assert.equal(root.listeners.length, 0);
+    assert.equal(root.classList.contains("ix-secondary"), false);
+});
+
+test("a long press that removes tints its target while held, and lifts the tint on cancel or fire", () => {
+    const { interact, advance } = load();
+    const row = new FakeEl("row");
+    const inner = new FakeEl("inner", row);
+    const calls = [];
+    interact.onSecondary(row, (e) => calls.push(e), { removes: (target) => target });
+
+    // A quick tap never shows the tint
+    fire(row, "pointerdown", inner, touch());
+    advance(100);
+    assert.equal(row.classList.contains("ix-removing"), false);
+    fire(row, "pointerup", inner, touch());
+    advance(500);
+    assert.equal(row.classList.contains("ix-removing"), false);
+
+    // Held past the tint delay it turns red, and letting go early clears it
+    fire(row, "pointerdown", inner, touch());
+    advance(200);
+    assert.equal(row.classList.contains("ix-removing"), true);
+    assert.equal(row.props["--ix-press-ms"], (interact.LONG_PRESS_MS - 120) + "ms");
+    fire(row, "pointercancel", inner, touch());
+    assert.equal(row.classList.contains("ix-removing"), false);
+    assert.equal(calls.length, 0);
+
+    // Held all the way it fires with what was pressed as origin, and the tint is gone
+    fire(row, "pointerdown", inner, touch());
+    advance(interact.LONG_PRESS_MS);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].target, row);
+    assert.equal(calls[0].origin, inner);
+    assert.equal(row.classList.contains("ix-removing"), false);
+});
+
+test("removes returning null means nothing is tinted", () => {
+    const { interact, advance } = load();
+    const row = new FakeEl("row");
+    let calls = 0;
+    interact.onSecondary(row, () => calls++, { removes: () => null });
+    fire(row, "pointerdown", row, touch());
+    advance(200);
+    assert.equal(row.classList.contains("ix-removing"), false);
+    advance(interact.LONG_PRESS_MS);
+    assert.equal(calls, 1);
+});
+
+test("placeFloating keeps the preferred side when it fits", () => {
+    const { interact } = load();
+    const spot = interact.placeFloating({ left: 100, top: 100, right: 140, bottom: 120 }, { width: 200, height: 100 }, { width: 1000, height: 800 });
+    assert.deepEqual({ ...spot }, { left: 100, top: 126, side: "bottom" });
+});
+
+test("placeFloating flips to the other side near an edge", () => {
+    const { interact } = load();
+    const spot = interact.placeFloating({ left: 100, top: 700, right: 140, bottom: 720 }, { width: 200, height: 100 }, { width: 1000, height: 800 });
+    assert.deepEqual({ ...spot }, { left: 100, top: 594, side: "top" });
+
+    const right = interact.placeFloating({ left: 900, top: 100, right: 950, bottom: 120 }, { width: 200, height: 100 }, { width: 1000, height: 800 }, { side: "right", align: "center" });
+    assert.deepEqual({ ...right }, { left: 694, top: 60, side: "left" });
+});
+
+test("placeFloating picks the roomier side when neither fits, and stays inside the viewport", () => {
+    const { interact } = load();
+    const spot = interact.placeFloating({ left: 50, top: 300, right: 90, bottom: 320 }, { width: 300, height: 400 }, { width: 320, height: 500 });
+    assert.equal(spot.side, "top");
+    assert.deepEqual([spot.left, spot.top], [12, 8]);
+});
+
+test("placeFloating takes a point, and aligns along the side", () => {
+    const { interact } = load();
+    const vp = { width: 1000, height: 800 };
+    assert.deepEqual({ ...interact.placeFloating({ x: 500, y: 300 }, { width: 100, height: 50 }, vp, { gap: 0 }) }, { left: 500, top: 300, side: "bottom" });
+    assert.deepEqual({ ...interact.placeFloating({ left: 400, top: 100, right: 500, bottom: 120 }, { width: 60, height: 50 }, vp, { align: "center" }) }, { left: 420, top: 126, side: "bottom" });
+    assert.deepEqual({ ...interact.placeFloating({ left: 400, top: 100, right: 500, bottom: 120 }, { width: 60, height: 50 }, vp, { align: "end" }) }, { left: 440, top: 126, side: "bottom" });
+});

@@ -296,7 +296,8 @@ window.EFTForge.optimizer = (function () {
     =========================== */
 
     function showPanel() {
-        if (isMobileLayout() || EFTForge.state.publishMode) return;
+        // It needs the wide layout's room for now (its drag plot and constraint sliders)
+        if (EFTForge.shell.isNarrow() || EFTForge.state.publishMode) return;
         // The beta shares the live site's small server, so it never solves
         if (EFTForge.config.IS_BETA) {
             showToast(_t('toast.betaOptimizerTitle'), _t('toast.betaOptimizer'), 3000);
@@ -342,6 +343,12 @@ window.EFTForge.optimizer = (function () {
         _abortController?.abort('build-left');
         hidePanel();
     }
+
+    // Close the drawer when the screen turns narrow; a solve in flight keeps going
+    EFTForge.shell.onChange(({ layoutChanged }) => {
+        if (!layoutChanged || !EFTForge.shell.isNarrow()) return;
+        if (document.getElementById('optimizer-overlay')?.classList.contains('visible')) hidePanel();
+    });
 
     function onLangChange() {
         const label = document.getElementById('optimizer-open-label');
@@ -4182,7 +4189,7 @@ window.EFTForge.optimizer = (function () {
         body.innerHTML = manifestItems.map(_manifestRowHtml).join('');
         _wireManifestButtons();
         _disposeManifestMarquee?.();
-        _disposeManifestMarquee = _initMarqueeText(body, { hoverOnly: !isMobileLayout() });
+        _disposeManifestMarquee = _initMarqueeText(body, { hoverOnly: EFTForge.shell.input().hover });
     }
 
     function _wireManifestButtons() {

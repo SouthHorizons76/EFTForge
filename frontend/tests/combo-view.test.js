@@ -22,7 +22,10 @@ function view() {
     const state = { lastSlot: { id: "A", slot_name: "Stock" }, lastParentNode: root, buildTree: root,
         currentGun: root.item, combosCache: {}, lastComboItems: [], comboMode: true,
         traderLevels: {}, comboSort: { key: "recoil", direction: "asc" }, comboErgoWeight: 50 };
-    const EFTForge = { state, config: {}, lang: { t: x => x } };
+    // A wide layout under a mouse, as shell.js would report it
+    const shell = { isNarrow: () => false, input: () => ({ hover: true, coarse: false }), onChange: () => () => {},
+        openSide() {}, closeSide() {} };
+    const EFTForge = { state, config: {}, lang: { t: x => x }, shell };
     const ctx = vm.createContext({ window: { EFTForge }, EFTForge, AbortController, DOMException,
         console: { error: (...args) => errors.push(args) },
         document: {

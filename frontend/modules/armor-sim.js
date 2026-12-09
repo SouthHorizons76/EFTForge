@@ -4,7 +4,7 @@ window.EFTForge = window.EFTForge || {};
    ARMOR SIMULATOR
    Laid out like the gun builder: the target settings and the loadout (TarkTetris's
    gear panel) on the left, an item table on the right when a slot is clicked (right click
-   or swipe empties it), and the results on the right once a run has finished.
+   or long press empties it), and the results on the right once a run has finished.
    Runs the ballistics engine (ballistics-engine.js) on the player's own machine after every change, like the builder's stats.
 ============================================================ */
 
@@ -317,7 +317,7 @@ window.EFTForge.armorSim = (function () {
             </div>
             <div class="stats-section bw-loadout-section">
                 <div class="section-title">${_esc(_t('armorSim.section.loadout'))}
-                    <span class="tree-swipe-hint">${_esc(_t('armorSim.swipeHint'))}</span></div>
+                    <span class="tree-press-hint">${_esc(_t('armorSim.longPressHint'))}</span></div>
                 ${_loadoutHtml()}
                 <button type="button" class="modal-btn full-width bw-mobile-only" id="as-show-results"${_lastResult ? '' : ' hidden'}>${_esc(_t('armorSim.showResults'))}</button>
             </div>`;
@@ -422,7 +422,7 @@ window.EFTForge.armorSim = (function () {
             EFTForge.workbench.refreshPicker();
         });
         // Phones keep the results in the drawer, which nothing else here opens
-        _el('as-show-results').addEventListener('click', function () { openMobileRightPanel(); });
+        _el('as-show-results').addEventListener('click', function () { EFTForge.shell.openSide(); });
         _wireSlots(left);
         _updateHints();
     }
@@ -761,14 +761,16 @@ window.EFTForge.armorSim = (function () {
                 event.preventDefault();
                 _openSlot(key);
             });
-            row.addEventListener('contextmenu', function (event) {
-                event.preventDefault();
-                if (/** @type {Element} */ (event.target).closest('.bw-slot-dura')) return;
+            // Right click or long press empties the slot (not on its durability control)
+            EFTForge.interact.onSecondary(row, function (press) {
+                if (press.origin && press.origin.closest('.bw-slot-dura')) return;
                 _clearSlot(key, false);
+            }, {
+                removes: function (_target, origin) {
+                    if (!row.classList.contains('is-equipped') || (origin && origin.closest('.bw-slot-dura'))) return null;
+                    return /** @type {HTMLElement | null} */ (row.querySelector('.bw-slot-body'));
+                },
             });
-            if (key !== 'ammo' && row.classList.contains('is-equipped')) {
-                addSwipeToRemove(row.querySelector('.bw-slot-body'), function () { _clearSlot(key, false); });
-            }
         });
         root.querySelectorAll('[data-dura-for]').forEach(function (node) {
             const button = /** @type {HTMLElement} */ (node);
@@ -1987,7 +1989,7 @@ window.EFTForge.armorSim = (function () {
             right.innerHTML = EFTForge.workbench.placeholderHtml({
                 art: './assets/images/ballistics-loadout/' + SLOT_ART.ammo,
                 main: _t(_loadout.ammo ? 'armorSim.running' : 'armorSim.pickAmmoFirst'),
-                sub: _t(isMobileLayout() ? 'armorSim.swipeHint' : 'armorSim.rightClickHint'),
+                sub: _t(EFTForge.shell.input().coarse ? 'armorSim.longPressHint' : 'armorSim.rightClickHint'),
             });
             return;
         }

@@ -1,0 +1,250 @@
+window.EFTForge = window.EFTForge || {};
+
+// The app's one answer to "how much room is there" and "what is the user pointing with".
+// Features never ask what device they're on: layout reads layout() here, interactions go
+// through interact.js, and both stay live, so a resized window, a rotated phone or a mouse
+// plugged into a tablet switch over without a reload.
+//
+// We mirror the answers onto <html> as data-layout ("wide" or "narrow") and data-input
+// ("mouse" or "touch") for the shell's own CSS. Components size themselves with container
+// queries instead, so they fit whatever box the shell gives them.
+(function initShell() {
+    /* --- UI scale ---
+       A finger-sized screen gets the page drawn as if the screen were bigger, then shrunk
+       to fit, the way a browser's "Request Desktop Site" works: one zoom through the
+       viewport meta tag, so every CSS pixel, media query and position stays consistent and
+       nothing else needs to know. Under "auto" the screen's short side acts as AUTO_SHORT_SIDE
+       CSS px, so a big phone held sideways (about 1310 x 600) gets the wide two-panel layout
+       and held upright keeps the narrow one. Each visitor can pick a size of their own
+       (the header's size picker, touch screens only). A mouse never gets scaled: desktop
+       browsers ignore the tag, and Ctrl+scroll already zooms there. */
+    const SCALE_KEY = "eftforge_ui_scale";
+    const AUTO_SHORT_SIDE = 600;
+    // Never below this: past it the text can't be read even with the phone at your nose
+    const MIN_SCALE = 0.3;
+    const SCALE_MODES = ["auto", "1", "0.85", "0.7", "0.55", "0.4"];
+
+    /**
+     * The zoom for a mode on a screen whose short side is shortSide CSS px at 100%.
+     * @param {string} mode
+     * @param {number} shortSide
+     */
+    function scaleFor(mode, shortSide) {
+        const picked = mode === "auto" || !SCALE_MODES.includes(mode)
+            ? (shortSide > 0 ? shortSide / AUTO_SHORT_SIDE : 1)
+            : Number(mode);
+        return Math.round(Math.max(MIN_SCALE, Math.min(1, picked)) * 1000) / 1000;
+    }
+
+    /**
+     * The viewport tag's content for a zoom, given how wide the screen is at 100% in its
+     * current orientation. Both width and initial-scale say the same thing, so browsers
+     * that read either agree. minimum-scale keeps pinch zoom from going below the page.
+     * @param {number} scale
+     * @param {number} idealWidth
+     */
+    function viewportContent(scale, idealWidth) {
+        if (scale >= 1) return "width=device-width, initial-scale=1.0";
+        return `width=${Math.round(idealWidth / scale)}, initial-scale=${scale}, minimum-scale=${scale}`;
+    }
+
+    function scaleMode() {
+        try { return localStorage.getItem(SCALE_KEY) || "auto"; } catch (_) { return "auto"; }
+    }
+
+    let appliedScale = 1;
+
+    // The screen at 100%, whichever way it's held. iOS reports screen sizes upright whatever
+    // the orientation and Android turns them with it, so we sort them ourselves.
+    function _screenAt100() {
+        const w = window.screen?.width || 0, h = window.screen?.height || 0;
+        const landscape = typeof window.matchMedia === "function" && window.matchMedia("(orientation: landscape)").matches;
+        return { short: Math.min(w, h), ideal: landscape ? Math.max(w, h) : Math.min(w, h) };
+    }
+
+    function applyScale() {
+        const meta = document.querySelector('meta[name="viewport"]');
+        if (!meta) return;
+        const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+        const screenSize = _screenAt100();
+        appliedScale = coarse ? scaleFor(scaleMode(), screenSize.short) : 1;
+        const content = viewportContent(appliedScale, screenSize.ideal);
+        if (meta.getAttribute("content") !== content) meta.setAttribute("content", content);
+    }
+
+    // Pick a size ("auto" or one of SCALE_MODES) and apply it now
+    function setUiScale(mode) {
+        const next = SCALE_MODES.includes(mode) ? mode : "auto";
+        try { localStorage.setItem(SCALE_KEY, next); } catch (_) {}
+        applyScale();
+    }
+
+    function uiScale() {
+        return { mode: scaleMode(), scale: appliedScale, modes: SCALE_MODES.slice() };
+    }
+
+    applyScale();
+    // Turning the screen changes its width at 100%, which the tag spells out
+    if (typeof window.matchMedia === "function") {
+        const orientation = window.matchMedia("(orientation: landscape)");
+        if (typeof orientation.addEventListener === "function") orientation.addEventListener("change", applyScale);
+    }
+
+    // Narrow below this width (a big phone held sideways is 932px wide), or when the window
+    // is as short as a phone held sideways. The height stays low enough that a desktop
+    // window with devtools docked under it keeps its two panels.
+    const NARROW_MAX_WIDTH = 959;
+    const NARROW_MAX_HEIGHT = 430;
+    const NARROW_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px), (max-height: ${NARROW_MAX_HEIGHT}px)`;
+    // The primary pointer decides target sizes and hover affordances. Gestures themselves
+    // never read this: they look at each event's own pointerType.
+    const HOVER_QUERY = "(hover: hover)";
+    const COARSE_QUERY = "(pointer: coarse)";
+
+    const mq = (query) => (typeof window.matchMedia === "function"
+        ? window.matchMedia(query)
+        : { matches: false, addEventListener() {}, addListener() {} });
+
+    const narrowMq = mq(NARROW_QUERY);
+    const hoverMq = mq(HOVER_QUERY);
+    const coarseMq = mq(COARSE_QUERY);
+
+    const listeners = new Set();
+    let state = read();
+
+    /** @returns {{ layout: ShellLayout, hover: boolean, coarse: boolean }} */
+    function read() {
+        return {
+            layout: narrowMq.matches ? "narrow" : "wide",
+            hover: !!hoverMq.matches,
+            coarse: !!coarseMq.matches,
+        };
+    }
+
+    function mirror() {
+        const root = document.documentElement;
+        if (!root) return;
+        root.dataset.layout = state.layout;
+        root.dataset.input = state.coarse ? "touch" : "mouse";
+    }
+
+    function update() {
+        const prev = state;
+        state = read();
+        const layoutChanged = prev.layout !== state.layout;
+        const inputChanged = prev.hover !== state.hover || prev.coarse !== state.coarse;
+        if (!layoutChanged && !inputChanged) return;
+        mirror();
+        const change = { layout: state.layout, input: input(), layoutChanged, inputChanged };
+        for (const fn of [...listeners]) {
+            try { fn(change); } catch (err) { console.error("shell change listener failed", err); }
+        }
+    }
+
+    // Safari before 14 only has the old addListener on a MediaQueryList
+    for (const list of [narrowMq, hoverMq, coarseMq]) {
+        if (typeof list.addEventListener === "function") list.addEventListener("change", update);
+        else if (typeof list.addListener === "function") list.addListener(update);
+    }
+
+    function layout() { return state.layout; }
+    function isNarrow() { return state.layout === "narrow"; }
+    function input() { return { hover: state.hover, coarse: state.coarse }; }
+
+    // The box fixed-position UI has to stay inside. Use this, never window.innerWidth, so
+    // there's one place to teach about on-screen keyboards and safe areas later.
+    function viewport() {
+        return { width: window.innerWidth, height: window.innerHeight };
+    }
+
+    // Hear about layout or input changes. Returns the function that stops listening.
+    function onChange(fn) {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+    }
+
+    /* --- The side region (.right-panel) ---
+       Wide: it sits beside the main region and is always there, so these do nothing.
+       Narrow: it's a page of its own that slides in over the main region. Opening it adds
+       a history entry, so the phone's own back gesture or button closes it, as it would
+       any page. Features call openSide() whenever they put something there worth looking
+       at, and never need to know which layout they're in. */
+
+    const SIDE_STATE = "eftforgeSide";
+    let sideOpen = false;
+    // We called history.back() to drop our own entry and its popstate hasn't come yet
+    let backPending = false;
+
+    function _sidePanel() {
+        return /** @type {HTMLElement | null} */ (document.querySelector(".right-panel"));
+    }
+
+    function _markSide(open) {
+        sideOpen = open;
+        document.body?.classList.toggle("side-open", open);
+    }
+
+    function _onSideState() {
+        return !!(history.state && history.state[SIDE_STATE]);
+    }
+
+    function _pushSideState() {
+        try { history.pushState({ ...(history.state || {}), [SIDE_STATE]: true }, ""); } catch (_) {}
+    }
+
+    function openSide() {
+        if (state.layout !== "narrow") return;
+        const panel = _sidePanel();
+        if (panel && !sideOpen) panel.scrollTop = 0;
+        if (sideOpen) return;
+        _markSide(true);
+        // The back we're waiting on would land on our entry's predecessor; we push again
+        // once it has
+        if (!backPending && !_onSideState()) _pushSideState();
+    }
+
+    function closeSide() {
+        if (!sideOpen) return;
+        _markSide(false);
+        if (_onSideState() && !backPending) {
+            backPending = true;
+            history.back();
+        }
+    }
+
+    function isSideOpen() { return sideOpen; }
+
+    window.addEventListener("popstate", () => {
+        if (backPending) {
+            backPending = false;
+            // Opened again while our own back was on its way
+            if (sideOpen && !_onSideState()) _pushSideState();
+            return;
+        }
+        // The user went back: the side page is what they're leaving
+        if (sideOpen && !_onSideState()) _markSide(false);
+    });
+
+    // Both regions are on screen side by side again, so nothing is "open"
+    onChange(({ layoutChanged, layout: next }) => {
+        if (layoutChanged && next === "wide") closeSide();
+    });
+
+    mirror();
+
+    EFTForge.shell = {
+        NARROW_QUERY,
+        layout,
+        isNarrow,
+        input,
+        viewport,
+        onChange,
+        openSide,
+        closeSide,
+        isSideOpen,
+        uiScale,
+        setUiScale,
+        _scaleFor: scaleFor,
+        _viewportContent: viewportContent,
+    };
+})();

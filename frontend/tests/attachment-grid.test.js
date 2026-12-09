@@ -11,9 +11,11 @@ const stub = new Proxy(function () {}, {
     apply: () => stub,
     construct: () => stub,
 });
-const ctx = { isMobileLayout: () => false, document: stub, localStorage: stub, console };
+const ctx = { document: stub, localStorage: stub, console };
 ctx.window = ctx;
-ctx.EFTForge = { state: { slotCache: {} } };
+// A wide layout under a mouse, as shell.js would report it
+const shell = { isNarrow: () => false, input: () => ({ hover: true, coarse: false }), onChange: () => () => {} };
+ctx.EFTForge = { state: { slotCache: {} }, shell };
 vm.createContext(ctx);
 const source = fs.readFileSync(path.join(__dirname, "../modules/attachment-grid.js"), "utf8");
 vm.runInContext(`${source}\n;globalThis.__computeGridPositions = computeGridPositions;`, ctx);

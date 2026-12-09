@@ -56,12 +56,47 @@ interface EFTForgeNamespace {
     perfMetrics?: any;
     profile?: any;
     season?: any;
+    // modules/shell.js: layout (wide or narrow) and input (hover, coarse) for the whole app
+    shell?: EFTForgeShell;
     state?: any;
     statsPanel?: any;
     tabs?: any;
     tooltip?: any;
     tracker?: any;
+    // modules/interact.js: input that works the same under a mouse and a finger
+    interact?: EFTForgeInteract;
     utils?: any;
+}
+
+type ShellLayout = "wide" | "narrow";
+interface ShellInput { hover: boolean; coarse: boolean; }
+interface ShellChange { layout: ShellLayout; input: ShellInput; layoutChanged: boolean; inputChanged: boolean; }
+interface EFTForgeShell {
+    NARROW_QUERY: string;
+    layout(): ShellLayout;
+    isNarrow(): boolean;
+    input(): ShellInput;
+    viewport(): { width: number, height: number };
+    onChange(fn: (change: ShellChange) => void): () => void;
+    openSide(): void;
+    closeSide(): void;
+    isSideOpen(): boolean;
+    uiScale(): { mode: string, scale: number, modes: string[] };
+    setUiScale(mode: string): void;
+    _scaleFor(mode: string, shortSide: number): number;
+    _viewportContent(scale: number, idealWidth: number): string;
+}
+
+type FloatSide = "top" | "bottom" | "left" | "right";
+type FloatAnchor = { left: number, top: number, right: number, bottom: number } | { x: number, y: number };
+interface FloatOptions { side?: FloatSide; align?: "start" | "center" | "end"; gap?: number; margin?: number; }
+interface SecondaryEvent { target: Element; origin: Element; x: number; y: number; source: "mouse" | "keyboard" | "touch"; }
+interface EFTForgeInteract {
+    LONG_PRESS_MS: number;
+    onSecondary(root: Element, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, removes?: ((target: Element, origin: Element) => HTMLElement | null) | null }): () => void;
+    placeFloating(anchor: FloatAnchor, size: { width: number, height: number }, viewport: { width: number, height: number }, options?: FloatOptions): { left: number, top: number, side: FloatSide };
+    place(el: HTMLElement, anchor: Element | FloatAnchor, options?: FloatOptions): { left: number, top: number, side: FloatSide };
+    floatingMode(): "sheet" | "popover";
 }
 
 declare var EFTForge: EFTForgeNamespace;
@@ -138,7 +173,6 @@ interface Element {
     _fx?: any; // gun-list: card hover effect state
     _myBuilds?: any[]; // build-manager: own builds fetched for this list
     _publicBuilds?: any[]; // build-manager: community builds fetched for this list
-    _swipeRemoveFn?: () => void; // tree/slot-selector: detaches a row's swipe handler
 }
 
 // Third-party libraries loaded as plain scripts (marked.min.js, lzstring.min.js, and

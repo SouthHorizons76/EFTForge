@@ -72,9 +72,24 @@ window.EFTForge = window.EFTForge || {};
     let _native = null;           // {key, parentNode, slot, items, byTpl}
     let _nativeSeq = 0;
 
+    // The 3D view needs the wide layout's room for now
     function _supported() {
-        return !!EFTForge.config.VIEWER_URL && !isMobileLayout();
+        return !!EFTForge.config.VIEWER_URL && !EFTForge.shell.isNarrow();
     }
+
+    // Crossing between layouts: a narrow screen drops back to 2D, and the wide one comes back
+    // to the user's saved mode for a build that's open
+    EFTForge.shell.onChange(({ layoutChanged }) => {
+        if (!layoutChanged) return;
+        const buildArea = _el("left-build-area");
+        const buildOpen = !!EFTForge.state.currentGun && !!buildArea && buildArea.style.display !== "none"
+            && !document.getElementById("main-container")?.classList.contains("no-gun");
+        if (buildOpen) onGunOpen();
+        else {
+            _leave3d();
+            _renderModeToggle();
+        }
+    });
 
     // The game files mode needs the viewer on our own origin and a browser that lets a page
     // read a folder (Chromium's File System Access); elsewhere the switch stays hidden.

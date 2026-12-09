@@ -381,16 +381,7 @@ async function _loadPublicBuildByIdx(idx) {
     EFTForge.api.recordBuildLoad(build.id);
 
     const payload = { g: build.gun_id, p: build.pairs, a: build.ammo_id || null };
-    if (document.body.dataset.mobile !== "true") {
-        await EFTForge.tabs.createTabFromPayload(payload, build.build_name, communityBuildInfo, false);
-    } else {
-        await loadBuildFromPayload(payload, build.build_name);
-        // Set after loadBuildFromPayload (which calls selectGun internally, clearing communityBuild).
-        // syncBuildDisplayName was already called at the end of loadBuildFromPayload, so call it again
-        // now that communityBuild is populated.
-        EFTForge.state.communityBuild = communityBuildInfo;
-        syncBuildDisplayName();
-    }
+    await EFTForge.tabs.createTabFromPayload(payload, build.build_name, communityBuildInfo, false);
 }
 
 async function _loadMyCommunityBuildByIdx(idx) {
@@ -417,13 +408,7 @@ async function _loadMyCommunityBuildByIdx(idx) {
     EFTForge.api.recordBuildLoad(build.id);
 
     const payload = { g: build.gun_id, p: build.pairs, a: build.ammo_id || null };
-    if (document.body.dataset.mobile !== "true") {
-        await EFTForge.tabs.createTabFromPayload(payload, build.build_name, communityBuildInfo, false);
-    } else {
-        await loadBuildFromPayload(payload, build.build_name);
-        EFTForge.state.communityBuild = communityBuildInfo;
-        syncBuildDisplayName();
-    }
+    await EFTForge.tabs.createTabFromPayload(payload, build.build_name, communityBuildInfo, false);
 }
 
 function _isAdminSession() {
@@ -484,8 +469,8 @@ function _renderCommentsContent(section, buildId, comments) {
             </div>`;
         }).join("");
 
-    // Mobile is read-only for community builds - no publishing, no commenting
-    const formHtml = document.body.dataset.mobile === "true" ? "" : `
+    // A narrow screen is read only for community builds for now: no publishing, no commenting
+    const formHtml = EFTForge.shell.isNarrow() ? "" : `
         <div class="cb-comment-form">
             <textarea class="cb-comment-textarea" placeholder="${escapeHtml(t("cb.commentPlaceholder"))}" maxlength="280" rows="2"></textarea>
             <div class="cb-comment-form-footer">

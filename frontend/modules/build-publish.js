@@ -22,12 +22,12 @@ async function showPublishConfirmPanel(buildName, entryId) {
     syncPublishLockedButtons();
     document.getElementById("panel-resizer")?.classList.add("publish-mode");
 
-    if (isMobileLayout()) {
-        const tray = document.getElementById("mobile-publish-tray");
-        if (tray) tray.textContent = t("publish.mobileTray");
-        document.body.classList.add("mobile-publish-mode");
-        openMobileRightPanel();
-    }
+    // On a narrow screen the confirmation opens on the side page, and a bar along the
+    // bottom brings it back from the build (only the narrow layout's CSS shows the bar)
+    const tray = document.getElementById("publish-tray");
+    if (tray) tray.textContent = t("publish.mobileTray");
+    document.body.classList.add("publishing");
+    EFTForge.shell.openSide();
 
     const gun = EFTForge.state.currentGun;
 
@@ -92,16 +92,16 @@ async function _functionalOrWarn() {
 }
 
 function _cancelPublish() {
-    document.body.classList.remove("mobile-publish-mode");
-    closeMobileRightPanel();
+    document.body.classList.remove("publishing");
+    EFTForge.shell.closeSide();
     EFTForge.state.publishMode = false;
     _restoreNormalPlaceholder({ restoreView: false });
     returnToGunSelection();
 }
 
 function _modifyPublish() {
-    document.body.classList.remove("mobile-publish-mode");
-    closeMobileRightPanel();
+    document.body.classList.remove("publishing");
+    EFTForge.shell.closeSide();
     EFTForge.state.publishMode = false;
     _restoreNormalPlaceholder();
     syncBuildDisplayName();
@@ -137,7 +137,7 @@ function _restoreNormalPlaceholder({ restoreView = true } = {}) {
             <div id="build-display-tags" class="build-display-tags">${_tagChipsHtml(_currentBuildTags())}</div>
             <strong><em id="placeholder-main">${escapeHtml(t("placeholder.modding"))}</em></strong>
             <span class="placeholder-sub">
-                <strong><em id="placeholder-sub">${escapeHtml(t(isMobileLayout() ? "placeholder.longPress" : "placeholder.rightClick"))}</em></strong>
+                <strong><em id="placeholder-sub">${escapeHtml(t(EFTForge.shell.input().coarse ? "placeholder.longPress" : "placeholder.rightClick"))}</em></strong>
             </span>
         </div>
     `;
@@ -199,8 +199,8 @@ async function _confirmPublish(buildName, entryId) {
             }
         }
 
-        document.body.classList.remove("mobile-publish-mode");
-        closeMobileRightPanel();
+        document.body.classList.remove("publishing");
+        EFTForge.shell.closeSide();
         EFTForge.state.publishMode = false;
         _restoreNormalPlaceholder();
         syncBuildDisplayName();

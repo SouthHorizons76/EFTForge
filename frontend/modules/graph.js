@@ -141,7 +141,8 @@ function _cleanupGraphState() {
 }
 
 function setGraphView(wantGraph) {
-    if (isMobileLayout() && wantGraph) return;
+    // The graph needs the wide layout's room (and a mouse to pan) for now
+    if (EFTForge.shell.isNarrow() && wantGraph) return;
     if (EFTForge.state.graphMode === wantGraph) return;
     EFTForge.state.graphMode = wantGraph;
 
@@ -1670,3 +1671,8 @@ function _showExportModal(canvas) {
     body.appendChild(preview);
     body.appendChild(dlBtn);
 }
+
+// Leave the graph for the table when the screen turns narrow
+EFTForge.shell.onChange(({ layoutChanged }) => {
+    if (layoutChanged && EFTForge.shell.isNarrow() && EFTForge.state.graphMode) setGraphView(false);
+});

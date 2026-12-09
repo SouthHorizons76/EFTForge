@@ -331,14 +331,7 @@ window.EFTForge.leaderboard = (function () {
         EFTForge.api.recordBuildLoad(build.build_id);
 
         const payload = { g: build.gun_id, p: build.pairs, a: build.ammo_id || null };
-        if (document.body.dataset.mobile !== 'true') {
-            await EFTForge.tabs.createTabFromPayload(payload, build.build_name, communityBuildInfo, false);
-        } else {
-            await loadBuildFromPayload(payload, build.build_name);
-            // set after loadBuildFromPayload (which clears communityBuild internally)
-            EFTForge.state.communityBuild = communityBuildInfo;
-            syncBuildDisplayName();
-        }
+        await EFTForge.tabs.createTabFromPayload(payload, build.build_name, communityBuildInfo, false);
     }
 
     /* ===========================

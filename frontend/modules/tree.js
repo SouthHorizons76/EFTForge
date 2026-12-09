@@ -56,7 +56,7 @@ async function renderFullTree(preserveScroll = true) {
         <div class="stats-section">
             <div class="section-title">
                 ${t("tree.title")}
-                <span class="tree-swipe-hint">${t("tree.swipeHint")}</span>
+                <span class="tree-press-hint">${t("tree.longPressHint")}</span>
                 <span class="tree-view-toggle">
                     <button class="compare-toggle bp-imggen-toggle${_bpEnabled && !_bpGlobalDisabled ? ' active' : ''}${_bpGlobalDisabled ? ' bp-imggen-globally-disabled' : ''}" onclick="toggleImgGen()" ${_bpGlobalDisabled ? `data-tooltip="${_bpDisabledTip()}"` : ''} style="margin-right:6px;" aria-label="Kitbash! ${t("ui.imgGen")}">
                         ${_bpToggleLogoHtml()}${t("ui.imgGen")}
@@ -240,30 +240,16 @@ async function renderNode(node, depth, parentElement) {
             openSlotSelector(node, slot);
         };
 
-        // RIGHT CLICK → remove attachment
-        wrapper.oncontextmenu = (e) => {
-
-            e.preventDefault();
-
+        // RIGHT CLICK or LONG PRESS → remove attachment
+        EFTForge.interact.onSecondary(wrapper, () => {
             if (EFTForge.state.publishMode) { _showPublishLockedToast(); return; }
-
-            const currentInstalled = node.children[slot.id];
-            if (!currentInstalled) return;
-
+            if (!node.children[slot.id]) return;
             removeAttachment(node, slot.id);
-        };
-
-        // SWIPE LEFT → remove attachment (mobile; auto-registered by MutationObserver)
-        if (installed) {
-            const inner = wrapper.querySelector(".tree-slot-inner");
-            if (inner) {
-                inner.classList.add("swipe-removable");
-                inner._swipeRemoveFn = () => {
-                    if (EFTForge.state.publishMode) return;
-                    if (node.children[slot.id]) removeAttachment(node, slot.id);
-                };
-            }
-        }
+        }, {
+            removes: () => (node.children[slot.id] && !EFTForge.state.publishMode
+                ? /** @type {HTMLElement | null} */ (wrapper.querySelector(".tree-slot-inner"))
+                : null),
+        });
 
         parentElement.appendChild(wrapper);
 
@@ -379,8 +365,15 @@ function flashConflictSlotInTree(conflictingSlotId) {
 function flashConflictSlotElement(el) {
     if (!el) return;
 
-    const panel = document.getElementById("slots");
-    if (!panel) return;
+    const slots = document.getElementById("slots");
+    if (!slots) return;
+    // #slots scrolls itself in a tall layout; in a short or narrow one the whole left
+    // panel scrolls instead, so take the nearest box that really does
+    let panel = slots;
+    for (let n = /** @type {HTMLElement | null} */ (slots); n; n = n.parentElement) {
+        const oy = getComputedStyle(n).overflowY;
+        if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) { panel = n; break; }
+    }
 
     // Calculate where the element sits relative to the scroll panel
     const panelRect = panel.getBoundingClientRect();
@@ -600,15 +593,6 @@ function removeAttachment(parentNode, slotId, keepTableOpen = false) {
 
             childContainer.style.height = "0px";
             childContainer.style.opacity = "0";
-        }
-    }
-
-    // Strip swipe state so .swipe-removable::after doesn't conflict with the flash ::after
-    if (slotElement) {
-        const inner = slotElement.querySelector(".tree-slot-inner");
-        if (inner) {
-            inner.classList.remove("swipe-removable", "swipe-revealing");
-            inner.style.transform = "";
         }
     }
 
