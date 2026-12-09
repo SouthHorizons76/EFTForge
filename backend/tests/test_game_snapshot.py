@@ -64,6 +64,23 @@ def test_ammo_and_launcher_columns(data):
     assert data.item_columns(fx.LAUNCHER)["caliber"] == "CaliberTestGrenade"
 
 
+def test_a_launcher_weighs_what_its_settings_weapon_weighs():
+    snapshot = fx.make_snapshot()
+    snapshot["items"][fx._id(0x150)] = fx._item("launcher_settings", fx.N_RIFLE, Weight=2.5, Ergonomics=40)
+    cols = GameData(snapshot).item_columns(fx.LAUNCHER)
+    assert cols["weight"] == 2.5
+    # only the weight comes from it: ergonomics stay the launcher's own
+    assert cols["ergonomics_modifier"] == -10
+
+
+def test_a_launcher_without_a_settings_weapon_keeps_its_own_weight(data):
+    assert data.item_columns(fx.LAUNCHER)["weight"] == 1.4
+    # a "_settings" item that is no weapon doesn't count
+    snapshot = fx.make_snapshot()
+    snapshot["items"][fx._id(0x150)] = fx._item("launcher_settings", fx.N_GRIP, Weight=2.5)
+    assert GameData(snapshot).item_columns(fx.LAUNCHER)["weight"] == 1.4
+
+
 def test_armor(data):
     assert data.armor_kind(fx.VEST) == "armor"
     assert data.armor_kind(fx.HELMET) == "helmet"

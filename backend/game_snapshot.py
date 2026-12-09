@@ -326,6 +326,7 @@ class GameData:
         self._chains: dict[str, tuple] = {}
         self._children: dict[str, list] | None = None
         self._slot_fillers: set | None = None
+        self._by_name: dict[str, str] | None = None
         self.item_ids = [
             item_id
             for item_id, entry in self.entries.items()
@@ -445,6 +446,11 @@ class GameData:
         props = self.props(item_id)
         nodes = self.nodes(item_id)
         out = {"weight": _number(props.get("Weight")) or 0}
+        # An underbarrel launcher weighs what its "<name>_settings" weapon weighs, as in game,
+        # not its own Weight (a GP-25 counts 2.92 kg on the gun, not 1.4)
+        settings_id = self._launcher_settings(item_id) if "Launcher" in nodes else None
+        if settings_id:
+            out["weight"] = _number(self.props(settings_id).get("Weight")) or 0
 
         if WEAPON in nodes:
             ergonomics = _number(props.get("Ergonomics")) or 0
@@ -512,6 +518,19 @@ class GameData:
             places = [self._slot_places[e] for e in props.get("ConflictingItems") or [] if e in self._slot_places]
             out["conflicting_worn_slots"] = ",".join(f"{holder}:{name}" for holder, name in places) or None
         return out
+
+    def _launcher_settings(self, item_id: str):
+        """The weapon an underbarrel launcher handles as once fired: the item named after it
+        with "_settings" on the end, or None."""
+        if self._by_name is None:
+            self._by_name = {}
+            for other in self.item_ids:
+                name = self.entries[other].get("_name")
+                if isinstance(name, str):
+                    self._by_name.setdefault(name, other)
+        name = self.entries[item_id].get("_name")
+        settings_id = self._by_name.get(f"{name}_settings") if isinstance(name, str) else None
+        return settings_id if settings_id and self.is_a(settings_id, WEAPON) else None
 
     def _launcher_caliber(self, props: dict):
         """An underbarrel launcher has no caliber of its own: it fires what its chamber takes."""
