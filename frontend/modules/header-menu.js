@@ -15,6 +15,9 @@ window.EFTForge = window.EFTForge || {};
    first paint, so a phone never sees the bar overflow while the rest of the page loads.
    It refits whenever the bar or anything in it changes size; a site calls sync() itself
    after changes that may not resize anything it watches.
+   A site whose bar holds less in one mode than another can keep the menu the same across
+   them: while we measure, the header carries header-fit-alt, and the site's CSS shows the
+   other mode's parts under it. The bar only stays whole when both fit.
 ============================================================ */
 
 window.EFTForge.headerMenu = (function () {
@@ -79,7 +82,15 @@ window.EFTForge.headerMenu = (function () {
             return;
         }
         if (wasMenu) _moveBack();
-        if (content.scrollWidth > scroll.clientWidth + 1) {
+        const overflows = () => content.scrollWidth > scroll.clientWidth + 1;
+        let tooWide = overflows();
+        if (!tooWide) {
+            // Measured and put back before the browser paints, so nothing shows
+            header.classList.add('header-fit-alt');
+            tooWide = overflows();
+            header.classList.remove('header-fit-alt');
+        }
+        if (tooWide) {
             _moveOut(drawer);
         } else if (wasMenu) {
             setOpen(false);
@@ -115,8 +126,13 @@ window.EFTForge.headerMenu = (function () {
                 if (scroll) ro.observe(scroll);
                 document.querySelectorAll('.header-content > *, [data-header-menu], [data-header-menu] > *').forEach(el => ro.observe(el));
             };
-            const ro = new ResizeObserver(() => {
+            const ro = new ResizeObserver(entries => {
                 const before = header.classList.contains('header-menu');
+                // In the drawer the parts are laid out as a menu, so their sizes say nothing about
+                // the bar; the clock alone ticks every second there. Refitting moves every part
+                // out and back, which restarts an open picker's dropdown, so only the bar's own
+                // changes count while the menu is up.
+                if (before && entries.every(en => drawer.contains(en.target))) return;
                 sync();
                 // Moving the parts resized what we watch; reported back in this same frame that
                 // would be a loop, so we watch again from the next one with fresh sizes

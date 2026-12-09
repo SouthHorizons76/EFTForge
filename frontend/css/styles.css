@@ -84,6 +84,10 @@ html {
 body {
   display: flex;
   flex-direction: column;
+  /* The page spans the whole screen (viewport-fit=cover, shell.js): keep it out of the
+     strips a phone's notch takes when held sideways. 0 everywhere else. */
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
   font-family: "Bender", Arial, sans-serif;
   color: #eee;
   /* TextMeshPro draws unhinted, unkerned, greyscale antialiased glyphs at their exact size; the
@@ -127,8 +131,10 @@ textarea:focus {
 ========================= */
 
 header {
+  --header-pad: 20px;
   background: #1a1a1a;
-  padding: 0 20px;
+  /* Fixed to the screen's edges, so it keeps out of the notch's strips itself */
+  padding: 0 calc(var(--header-pad) + var(--safe-right)) 0 calc(var(--header-pad) + var(--safe-left));
   height: 44px;
   border-bottom: 1px solid #333;
   position: fixed;
@@ -10962,7 +10968,7 @@ html[data-layout="narrow"] body #build-controls .back-button { white-space: norm
 
 @media (max-width: 767px) {
   /* Header compression */
-  header { padding: 0 10px; gap: 8px; }
+  header { --header-pad: 10px; gap: 8px; }
   header.has-window-controls .header-scroll { margin-right: 128px; }
   .header-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
   .header-scroll::-webkit-scrollbar { display: none; }
@@ -12541,6 +12547,11 @@ html.arena-mode #tracker-btn,
 html.arena-mode #ammo-btn,
 html.arena-mode #optimizer-open-btn,
 html.arena-mode #armor-sim-open-btn { display: none !important; }
+/* Arena's bar fits where the main game's doesn't, but a mode switch shouldn't change the
+   header's shape: header-menu.js also measures it with the main game's buttons, and
+   collapses it into the menu when those wouldn't fit */
+html.arena-mode header.header-fit-alt :is(#builds-btn, #leaderboard-btn, #tracker-btn, #ammo-btn) { display: flex !important; }
+html.arena-mode header.header-fit-alt #arena-presets-nav-btn { display: none !important; }
 /* With no Optimizer, Build and Meta split the first four of the build controls' five
    columns (each two columns and a gap) and the 2D/3D switch keeps the fifth */
 html.arena-mode[data-layout="wide"] body #view-toggle {
@@ -12593,6 +12604,9 @@ html.arena-mode #weapon-selector .weapon-toggle .toggle-divider { display: none 
   padding: 5px 12px;
   border-radius: 0;
 }
+/* The narrow layout's roomier toggles (full width, no side padding) would squash the two
+   labels together; in the bar the switch keeps its desktop look */
+html[data-layout="narrow"] body header .game-mode-switch .toggle-btn { padding: 5px 12px; font-size: 12px; }
 .game-mode-switch .toggle-btn:first-child { border-radius: 4px 0 0 4px; }
 .game-mode-switch .toggle-btn:last-child { border-radius: 0 4px 4px 0; }
 .game-mode-switch .game-mode-arena.active {
@@ -13547,7 +13561,6 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
 
 @media (max-width: 768px) {
   .game-mode-switch { margin-left: 6px; }
-  .game-mode-switch .toggle-btn { padding: 4px 8px; font-size: 11px; }
   .arena-left-body { padding-right: 12px; }
   /* Phones: the rig and pockets under the board, the whole panel scrolling as one */
   .arena-left { flex-direction: column; gap: 10px; overflow-y: auto; }

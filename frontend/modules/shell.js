@@ -40,12 +40,15 @@ window.EFTForge = window.EFTForge || {};
      * The viewport tag's content for a zoom, given how wide the screen is at 100% in its
      * current orientation. Both width and initial-scale say the same thing, so browsers
      * that read either agree. minimum-scale keeps pinch zoom from going below the page.
+     * viewport-fit=cover: held sideways, iOS would otherwise keep the page out of the notch's
+     * side strips, leaving it narrower than the width we set, and the page pans sideways.
+     * With it the page spans the whole screen, and styles.css pads by the safe area insets.
      * @param {number} scale
      * @param {number} idealWidth
      */
     function viewportContent(scale, idealWidth) {
-        if (scale >= 1) return "width=device-width, initial-scale=1.0";
-        return `width=${Math.round(idealWidth / scale)}, initial-scale=${scale}, minimum-scale=${scale}`;
+        if (scale >= 1) return "width=device-width, initial-scale=1.0, viewport-fit=cover";
+        return `width=${Math.round(idealWidth / scale)}, initial-scale=${scale}, minimum-scale=${scale}, viewport-fit=cover`;
     }
 
     function scaleMode() {
@@ -62,13 +65,31 @@ window.EFTForge = window.EFTForge || {};
         return { short: Math.min(w, h), ideal: landscape ? Math.max(w, h) : Math.min(w, h) };
     }
 
+    // How wide the browser actually shows the page, at 100%, or 0 when we can't tell. It can be
+    // less than the screen: Chrome on iOS keeps the page out of the notch's strips when held
+    // sideways, viewport-fit=cover or not, and reports no safe area insets for them. Sized to
+    // the whole screen, the page then sticks out past the edge and pans sideways. We only
+    // trust the reading while the zoom it reports is the one we set: iOS reports the zoom
+    // itself, Android Chrome its ratio to the page's starting zoom, and a pinch changes both.
+    function _visibleAt100() {
+        const vv = window.visualViewport;
+        if (!vv || !(vv.width > 0) || !(vv.scale > 0)) return 0;
+        if (Math.abs(vv.scale - appliedScale) > 0.01) return 0;
+        return vv.width * vv.scale;
+    }
+
     function applyScale() {
         const meta = document.querySelector('meta[name="viewport"]');
         if (!meta) return;
         const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
         const screenSize = _screenAt100();
+        // Read before we change the zoom: it compares against the one in the tag now
+        const visible = _visibleAt100();
+        // Never wider than the screen, so a bad reading can only make the page narrower until
+        // the next resize reads it again
+        const ideal = visible > 0 ? Math.min(screenSize.ideal, visible) : screenSize.ideal;
         appliedScale = coarse ? scaleFor(scaleMode(), screenSize.short) : 1;
-        const content = viewportContent(appliedScale, screenSize.ideal);
+        const content = viewportContent(appliedScale, ideal);
         if (meta.getAttribute("content") !== content) meta.setAttribute("content", content);
     }
 
@@ -89,6 +110,10 @@ window.EFTForge = window.EFTForge || {};
         const orientation = window.matchMedia("(orientation: landscape)");
         if (typeof orientation.addEventListener === "function") orientation.addEventListener("change", applyScale);
     }
+    // The browser settles what it shows only after turning, and its toolbars come and go:
+    // read it again each time. Setting the same tag again does nothing, so this can't loop.
+    window.addEventListener?.("resize", applyScale);
+    window.visualViewport?.addEventListener?.("resize", applyScale);
 
     // Narrow below this width (a big phone held sideways is 932px wide), or when the window
     // is as short as a phone held sideways. The height stays low enough that a desktop

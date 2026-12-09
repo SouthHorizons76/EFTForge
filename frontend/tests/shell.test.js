@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, "../modules/shell.js"), "utf
 
 // A browser with media queries we can flip, the way resizing or rotating would
 function load({ narrow = false, hover = true, coarse = false, legacy = false, landscape = false,
-    screen = { width: 440, height: 956 }, stored = {} } = {}) {
+    screen = { width: 440, height: 956 }, stored = {}, visual = null } = {}) {
     const lists = {};
     const truth = { narrow, hover, coarse, landscape };
     const keyOf = (q) => (q.includes("max-width") ? "narrow" : q.includes("hover") ? "hover"
@@ -52,16 +52,24 @@ function load({ narrow = false, hover = true, coarse = false, legacy = false, la
         getAttribute() { return this.content; }, setAttribute(_k, v) { this.content = v; } };
     const store = { ...stored };
     const localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+    // What the browser shows of the page (window.visualViewport), when the test gives one
+    const resizeListeners = [];
+    const visualViewport = visual ? { ...visual } : undefined;
     const window = vm.createContext({
-        matchMedia, innerWidth: 390, innerHeight: 844, history, console, screen, localStorage,
+        matchMedia, innerWidth: 390, innerHeight: 844, history, console, screen, localStorage, visualViewport,
         document: { documentElement: root, body,
             querySelector: (q) => (q === ".right-panel" ? panel : q === 'meta[name="viewport"]' ? meta : null) },
-        addEventListener: (type, fn) => { if (type === "popstate") popListeners.push(fn); },
+        addEventListener: (type, fn) => {
+            if (type === "popstate") popListeners.push(fn);
+            if (type === "resize") resizeListeners.push(fn);
+        },
     });
     window.window = window;
     vm.runInContext(source, window);
     const flip = (key, value) => { truth[key] = value; lists[key]._fire(); };
-    return { shell: window.EFTForge.shell, root, flip, window, classes, panel, history, settle, userBack, entries, meta, store };
+    // The browser shows something new and says so
+    const resize = (next) => { Object.assign(visualViewport, next); resizeListeners.forEach(fn => fn()); };
+    return { shell: window.EFTForge.shell, root, flip, window, classes, panel, history, settle, userBack, entries, meta, store, resize };
 }
 
 test("reads layout and input from media queries and mirrors them onto <html>", () => {
@@ -203,36 +211,57 @@ test("auto scale makes a phone's short side act as 600px, never zooming a big sc
 
 test("the viewport tag spells out the scaled width and the zoom, and pinch can't go below it", () => {
     const { shell } = load();
-    assert.equal(shell._viewportContent(1, 440), "width=device-width, initial-scale=1.0");
-    assert.equal(shell._viewportContent(0.733, 956), "width=1304, initial-scale=0.733, minimum-scale=0.733");
+    assert.equal(shell._viewportContent(1, 440), "width=device-width, initial-scale=1.0, viewport-fit=cover");
+    assert.equal(shell._viewportContent(0.733, 956), "width=1304, initial-scale=0.733, minimum-scale=0.733, viewport-fit=cover");
 });
 
 test("a touch screen is scaled when the page loads; a mouse never is", () => {
     const phone = load({ coarse: true, hover: false });
-    assert.equal(phone.meta.content, "width=600, initial-scale=0.733, minimum-scale=0.733");
+    assert.equal(phone.meta.content, "width=600, initial-scale=0.733, minimum-scale=0.733, viewport-fit=cover");
     assert.equal(phone.shell.uiScale().scale, 0.733);
 
     const desktop = load({ screen: { width: 1920, height: 1080 } });
-    assert.equal(desktop.meta.content, "width=device-width, initial-scale=1.0");
+    assert.equal(desktop.meta.content, "width=device-width, initial-scale=1.0, viewport-fit=cover");
     assert.equal(desktop.shell.uiScale().scale, 1);
 });
 
 test("turning the phone sideways rewrites the tag for the wider screen", () => {
     const { meta, flip } = load({ coarse: true, hover: false });
     flip("landscape", true);
-    assert.equal(meta.content, "width=1304, initial-scale=0.733, minimum-scale=0.733");
+    assert.equal(meta.content, "width=1304, initial-scale=0.733, minimum-scale=0.733, viewport-fit=cover");
+});
+
+test("a browser showing less than the screen gets a page only as wide as it shows", () => {
+    // Chrome on iOS held sideways: 852 point screen, 734 shown between the notch's strips
+    const phone = load({ coarse: true, hover: false, landscape: true, screen: { width: 393, height: 852 },
+        visual: { width: 734, scale: 1 } });
+    assert.equal(phone.meta.content, "width=1121, initial-scale=0.655, minimum-scale=0.655, viewport-fit=cover");
+    // The browser then shows exactly that: reading it again changes nothing
+    phone.resize({ width: 1121, scale: 0.655 });
+    assert.equal(phone.meta.content, "width=1121, initial-scale=0.655, minimum-scale=0.655, viewport-fit=cover");
+});
+
+test("a zoom reported some other way, or a pinch, is never read as the page's width", () => {
+    const phone = load({ coarse: true, hover: false, landscape: true, screen: { width: 393, height: 852 },
+        visual: { width: 852, scale: 1 } });
+    assert.equal(phone.meta.content, "width=1301, initial-scale=0.655, minimum-scale=0.655, viewport-fit=cover");
+    // Android Chrome reports its zoom as 1 here; a pinch zooms in past ours
+    phone.resize({ width: 1301, scale: 1 });
+    assert.equal(phone.meta.content, "width=1301, initial-scale=0.655, minimum-scale=0.655, viewport-fit=cover");
+    phone.resize({ width: 600, scale: 1.42 });
+    assert.equal(phone.meta.content, "width=1301, initial-scale=0.655, minimum-scale=0.655, viewport-fit=cover");
 });
 
 test("a picked size is applied at once and remembered", () => {
     const { shell, meta, store } = load({ coarse: true, hover: false });
     shell.setUiScale("0.55");
     assert.equal(store.eftforge_ui_scale, "0.55");
-    assert.equal(meta.content, "width=800, initial-scale=0.55, minimum-scale=0.55");
+    assert.equal(meta.content, "width=800, initial-scale=0.55, minimum-scale=0.55, viewport-fit=cover");
     assert.equal(shell.uiScale().mode, "0.55");
 
     shell.setUiScale("1");
-    assert.equal(meta.content, "width=device-width, initial-scale=1.0");
+    assert.equal(meta.content, "width=device-width, initial-scale=1.0, viewport-fit=cover");
 
     const again = load({ coarse: true, hover: false, stored: { eftforge_ui_scale: "0.7" } });
-    assert.equal(again.meta.content, "width=629, initial-scale=0.7, minimum-scale=0.7");
+    assert.equal(again.meta.content, "width=629, initial-scale=0.7, minimum-scale=0.7, viewport-fit=cover");
 });

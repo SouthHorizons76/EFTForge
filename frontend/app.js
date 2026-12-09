@@ -321,8 +321,15 @@ function initHeaderMenu() {
     if (version) version.textContent = `${EFTForge.config.APP_VERSION} - ${EFTForge.config.APP_BUILD_DATE.slice(0, 10)}`;
 }
 
+// The expanded header (labels under the icons) is for a mouse on a roomy screen. A narrow
+// layout has no room for it, and a touch screen keeps the collapsed bar whichever way the
+// screen is held, so turning a phone never sets the header animating.
+function _headerCanExpand() {
+    return !EFTForge.shell.isNarrow() && !EFTForge.shell.input().coarse;
+}
+
 function _setHeaderExpanded(expanded) {
-    if (EFTForge.shell.isNarrow() && expanded) return;
+    if (expanded && !_headerCanExpand()) return;
     // Skip if already animating or already in the target state
     const header = document.querySelector("header");
     const alreadyExpanded = header.classList.contains("header-expanded");
@@ -354,8 +361,8 @@ function _syncHeaderExpand() {
 
     const container = document.getElementById("main-container");
     const isGunSelect = container.classList.contains("no-gun");
-    // A narrow screen always stays collapsed
-    document.querySelector("header").classList.toggle("header-expanded", isGunSelect && !EFTForge.shell.isNarrow());
+    // A narrow or touch screen always stays collapsed
+    document.querySelector("header").classList.toggle("header-expanded", isGunSelect && _headerCanExpand());
     _syncHeaderFit();
     const ws = document.getElementById("weapon-selector");
     _headerLastScroll = ws ? ws.scrollTop : 0;
@@ -882,10 +889,9 @@ function largeScreenHint() {
 function initShellLayout() {
     document.getElementById("publish-tray")?.addEventListener("click", () => EFTForge.shell.openSide());
     syncLayoutLabels();
-    EFTForge.shell.onChange(({ layoutChanged }) => {
-        if (!layoutChanged) return;
-        syncLayoutLabels();
-        _syncHeaderExpand();
+    EFTForge.shell.onChange(({ layoutChanged, inputChanged }) => {
+        if (layoutChanged) syncLayoutLabels();
+        if (layoutChanged || inputChanged) _syncHeaderExpand();
     });
     _initIconFollow();
     // The narrow layout clips the main container to the screen, but a script scrolling something
