@@ -572,3 +572,31 @@ def test_a_weapon_with_parts_that_conflict_cannot_publish(arena):  # noqa: F811
     arena_db.commit()
     assert _problems(arena_db, fx.CLASS_ASSAULT, clean) == ["part_conflict"]
     arena_db.close()
+
+
+def test_a_helmet_parts_blocks_flags_dont_count():
+    # The game reads the blocker of what sits in an equipment slot itself (Slot.GetConflictingSlot),
+    # never a part on it: the Rys-T's face shield leaves glasses on
+    from services import arena_preset_check as check
+
+    def row(**flags):
+        return {"conflicting_ids": [], "conflicting_slots": [], **{f: False for f in check.BLOCKS.values()}, **flags}
+
+    rows = {"helmet": row(), "shield": row(blocks_eyewear=True), "glasses": row()}
+
+    class Rules:
+        armored: set = set()
+
+        def row(self, item_id):
+            return rows[item_id]
+
+    gear = {"Headwear": {"id": "helmet", "parts": {"mod_equipment_000": "shield"}}, "Eyewear": {"id": "glasses"}}
+    glasses = {"slot": "Eyewear", "place": None, "id": "glasses"}
+    shield = {"slot": "Headwear", "place": "parts:mod_equipment_000", "id": "shield"}
+    assert not check._entries_conflict(Rules(), shield, glasses, gear)
+    assert not check._entries_conflict(Rules(), glasses, shield, gear)
+    # worn in its own slot, the same flag keeps them off
+    worn = {"slot": "FaceCover", "place": None, "id": "shield"}
+    assert check._entries_conflict(
+        Rules(), worn, glasses, {"FaceCover": {"id": "shield"}, "Eyewear": {"id": "glasses"}}
+    )

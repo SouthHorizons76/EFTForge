@@ -472,12 +472,16 @@ window.EFTForge.arenaShop = (function () {
         _renderRight();
     }
 
-    // Where the alternatives stack under the shop (a narrow panel), a picked card's would be
-    // out of sight, so scroll down to them. Only the scroller they're in moves.
+    // Where the alternatives stack above the shop (a narrow panel), a card picked further down
+    // would leave them out of sight, so scroll back up to them. Beside the shop (a wide panel)
+    // they're always in sight. Only the scroller they're in moves.
     function _revealAlt() {
         const alt = /** @type {HTMLElement | null} */ (_right && _right.querySelector('.arena-shop-alt'));
         const grid = /** @type {HTMLElement | null} */ (_right && _right.querySelector('.arena-shop-grid'));
-        if (!alt || !grid || alt.getBoundingClientRect().top < grid.getBoundingClientRect().bottom) return;
+        if (!alt || !grid) return;
+        const a = alt.getBoundingClientRect();
+        const g = grid.getBoundingClientRect();
+        if (a.bottom > g.top + 1 && a.top < g.bottom - 1) return;
         let scroller = alt.parentElement;
         while (scroller && scroller !== document.body) {
             const overflow = getComputedStyle(scroller).overflowY;
@@ -485,8 +489,10 @@ window.EFTForge.arenaShop = (function () {
             scroller = scroller.parentElement;
         }
         if (!scroller || scroller === document.body) return;
-        // Clear of the side page's sticky back bar
-        const top = scroller.scrollTop + alt.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 52;
+        // Clear of the side page's sticky back bar, and left alone when its top already shows
+        const s = scroller.getBoundingClientRect();
+        if (a.top >= s.top + 52 && a.top < s.bottom - 80) return;
+        const top = scroller.scrollTop + a.top - s.top - 52;
         scroller.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
     }
 

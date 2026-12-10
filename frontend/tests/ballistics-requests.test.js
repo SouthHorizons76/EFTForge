@@ -192,6 +192,15 @@ test("a helmet over the face keeps the face cover slot empty", () => {
     assert.ok(reply.data.detail.includes("can't be worn with face cover"), reply.data.detail);
 });
 
+test("a part's blocks flags don't count: a helmet's face shield leaves glasses on", () => {
+    // The game reads the blocker of what sits in an equipment slot itself, never a part on it
+    const data = catalogWith({ [SHIELD]: { blocks_eyewear: true } });
+    simulate({ ammo_id: AMMO, collider: "RibcageUp", equipment: [{ item_id: HELMET, attachments: [SHIELD] }, { item_id: GLASSES }] }, data);
+    // Worn in its own slot, the same flag keeps them off
+    const reply = rejected({ ammo_id: AMMO, collider: "RibcageUp", equipment: [{ item_id: VISOR_MASK }, { item_id: GLASSES }] });
+    assert.ok(reply.data.detail.includes("can't be worn with eyewear"), reply.data.detail);
+});
+
 test("a slot conflict only counts while the slot holds something", () => {
     const data = catalogWith({ [VISOR_MASK]: { conflicting_slots: [{ item: HELMET, slot: "mod_equipment_000" }] } });
     const reply = rejected({

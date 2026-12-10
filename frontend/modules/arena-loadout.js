@@ -999,11 +999,14 @@ window.EFTForge.arenaLoadout = (function () {
         const classes = EFTForge.arena.classes();
         if (!classes.length) return '';
         const current = _view === 'shop' ? BLAST_GANG : EFTForge.arena.classId();
+        // BlastGang shows its logo only once the row is down to icons (_fitClassRow)
         const tab = function (id, name, icon) {
+            const art = id === BLAST_GANG
+                ? '<img class="arena-tab-icon arena-tab-logo" src="' + ARENA_ART + 'blastgang.webp" alt="" draggable="false">'
+                : icon ? '<img class="arena-tab-icon" src="' + ARENA_ART + 'classes/' + icon + '.webp" alt="" draggable="false">' : '';
             return '<button type="button" class="toggle-btn' + (id === current ? ' active' : '') + (id === BLAST_GANG ? ' arena-tab-blastgang' : '') +
-                '" data-arena-tab="' + escapeHtml(id) + '" aria-pressed="' + (id === current) + '">' +
-                (icon ? '<img class="arena-tab-icon" src="' + ARENA_ART + 'classes/' + icon + '.webp" alt="" draggable="false">' : '') +
-                escapeHtml(name) + '</button>';
+                '" data-arena-tab="' + escapeHtml(id) + '" aria-pressed="' + (id === current) + '" aria-label="' + escapeHtml(name) + '">' +
+                art + '<span class="arena-tab-label">' + escapeHtml(name) + '</span></button>';
         };
         return '<div class="arena-class-row" role="tablist">' + classes.map(function (c) { return tab(c.id, c.name, CLASS_ICONS[c.key]); }).join('') +
             tab(BLAST_GANG, _t('arena.shop.tab'), null) + '</div>';
@@ -1017,6 +1020,37 @@ window.EFTForge.arenaLoadout = (function () {
                 const current = _view === 'shop' ? BLAST_GANG : EFTForge.arena.classId();
                 if (id !== current) open(id);
             });
+        });
+        _watchClassRows();
+    }
+
+    // A row too narrow for every class's name shows the icons alone (BlastGang's logo too), the
+    // names moving to the tooltips. Asked of the row's own width, whatever the screen.
+    let _rowObserver = null;
+    function _watchClassRows() {
+        if (typeof ResizeObserver === 'undefined') return;
+        if (!_rowObserver) {
+            _rowObserver = new ResizeObserver(function (entries) {
+                entries.forEach(function (entry) { _fitClassRow(/** @type {HTMLElement} */ (entry.target)); });
+            });
+        }
+        // Rows drawn before were replaced: watch only the ones on the page now
+        _rowObserver.disconnect();
+        document.querySelectorAll('.arena-class-row').forEach(function (row) { _rowObserver.observe(row); });
+    }
+
+    function _fitClassRow(row) {
+        // A hidden row has no width to measure
+        if (!row.isConnected || !row.offsetWidth) return;
+        row.classList.remove('is-icons');
+        const labels = Array.prototype.slice.call(row.querySelectorAll('.arena-tab-label'));
+        const cut = labels.some(function (label) { return label.scrollWidth > label.clientWidth + 1; });
+        row.classList.toggle('is-icons', cut);
+        row.querySelectorAll('[data-arena-tab]').forEach(function (node) {
+            const btn = /** @type {HTMLElement} */ (node);
+            const label = btn.querySelector('.arena-tab-label');
+            if (cut && label) btn.dataset.tooltip = label.textContent;
+            else delete btn.dataset.tooltip;
         });
     }
 
@@ -1350,8 +1384,11 @@ window.EFTForge.arenaLoadout = (function () {
         const ra = _gearRow(a.id);
         const rb = _gearRow(b.id);
         if (ra.conflicting_ids.indexOf(b.id) !== -1 || rb.conflicting_ids.indexOf(a.id) !== -1) return true;
-        // An item never keeps its own slot empty (a face cover blocks face covers)
-        if (a.slot !== b.slot && ((BLOCKS[b.slot] && ra[BLOCKS[b.slot]]) || (BLOCKS[a.slot] && rb[BLOCKS[a.slot]]))) return true;
+        // An item never keeps its own slot empty (a face cover blocks face covers). Only a worn
+        // item's flags count: the game reads the blocker of what sits in an equipment slot itself
+        // (Slot.GetConflictingSlot), never a part on it, so a helmet's face shield doesn't keep
+        // glasses off (the Rys-T's)
+        if (a.slot !== b.slot && ((!a.place && BLOCKS[b.slot] && ra[BLOCKS[b.slot]]) || (!b.place && BLOCKS[a.slot] && rb[BLOCKS[a.slot]]))) return true;
         if (a.slot === 'TacticalVest' && b.slot === 'ArmorVest' && !a.place && !b.place && _isArmoredRig(a.id)) return true;
         if (b.slot === 'TacticalVest' && a.slot === 'ArmorVest' && !a.place && !b.place && _isArmoredRig(b.id)) return true;
         return _slotHit(a, b, gear) || _slotHit(b, a, gear);
@@ -2114,6 +2151,15 @@ window.EFTForge.arenaLoadout = (function () {
             delete _loadout.weapons[key];
         } else {
             delete _loadout.gear[key];
+            // The rig goes with what's in it, as in the game, rather than its contents piling
+            // into the pockets and the ones that don't fit staying behind with no room
+            if (key === 'TacticalVest') {
+                const carried = _loadout.carried;
+                const before = carried.length;
+                for (let i = carried.length - 1; i >= 0; i--) if (carried[i].where === 'rig') carried.splice(i, 1);
+                // A load target names a carried item by its place in the list
+                if (carried.length !== before && _pick.target && _pick.target.kind === 'load') _pick.target = null;
+            }
         }
         _changed();
     }
@@ -3352,11 +3398,43 @@ window.EFTForge.arenaLoadout = (function () {
             split = true;
         }
         if (_drag && _drag.release) _drag.release();
-        _drag = Object.assign({ x0: e.clientX, y0: e.clientY, started: false, r: 0, split: split }, info);
+        _drag = Object.assign({ x0: e.clientX, y0: e.clientY, started: false, r: 0, split: split, touch: e.pointerType === 'touch',
+            pointerId: e.pointerId, touchSplit: false }, info);
         // A swipe across the list or the board stays a scroll; see interact.js pressDrag
         _drag.release = EFTForge.interact.pressDrag(e, { onMove: _dragMove, onEnd: _dragEnd, onCancel: _dragCancel });
         window.addEventListener('keydown', _dragKey);
         window.addEventListener('keyup', _dragKey);
+        if (_drag.touch) window.addEventListener('pointerdown', _dragSecondFinger, true);
+    }
+
+    // A finger has no Ctrl: a second finger down anywhere while one drags a stack switches the
+    // split on or off for that drag, as in TarkTetris. It presses nothing under it (Rotate aside,
+    // which takes its own press).
+    function _dragSecondFinger(e) {
+        if (!_drag || !_drag.started || e.pointerType !== 'touch' || e.pointerId === _drag.pointerId) return;
+        const target = /** @type {Element} */ (e.target);
+        if (target && target.closest && target.closest('.arena-rotate-btn')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        _swallowRelease(e.pointerId);
+        if (!_canSplit()) return;
+        _drag.touchSplit = !_drag.touchSplit;
+        if (_setSplit(_drag.touchSplit) && _drag.lastX != null) _dragOver(_drag.lastX, _drag.lastY);
+    }
+
+    // A second finger's press acts at once, and what's under it may change by its release: keep
+    // that release, and the click after it, from whatever is there then
+    function _swallowRelease(pointerId) {
+        const stop = function (ev) { ev.preventDefault(); ev.stopPropagation(); };
+        const up = function (ev) {
+            if (ev.pointerId !== pointerId) return;
+            stop(ev);
+            window.removeEventListener('pointerup', up, true);
+            window.addEventListener('click', stop, true);
+            setTimeout(function () { window.removeEventListener('click', stop, true); }, 400);
+        };
+        window.addEventListener('pointerup', up, true);
+        setTimeout(function () { window.removeEventListener('pointerup', up, true); }, 5000);
     }
 
     // How many of an item the list hands over at once: a whole stack of rounds, else one
@@ -3392,6 +3470,7 @@ window.EFTForge.arenaLoadout = (function () {
         const split = !!on && _canSplit();
         if (split === !!_drag.split) return false;
         _drag.split = split;
+        if (_drag.ghost) _drag.ghost.classList.toggle('is-split', split);
         return true;
     }
 
@@ -3423,18 +3502,25 @@ window.EFTForge.arenaLoadout = (function () {
         return _drag.r ? [size[1], size[0]] : size;
     }
 
-    // The item list, red while something worn or carried is dragged: a drop there discards it
+    // The item list, red while something worn or carried is dragged: a drop there discards it.
+    // A finger's drag, or a list that's a side page off screen (the narrow layout), gets a red
+    // bar along the top of the screen instead, as TarkTetris' touch drag does: a finger would
+    // cover the list it drags over, and one off screen can't be reached.
     function _showDiscardZone() {
-        const right = document.getElementById('arena-right');
-        const panel = right ? /** @type {HTMLElement | null} */ (right.closest('.right-panel')) : null;
-        if (!panel) return;
-        const rect = panel.getBoundingClientRect();
         const zone = document.createElement('div');
         zone.className = 'arena-discard-zone';
-        zone.style.left = rect.left + 'px';
-        zone.style.top = rect.top + 'px';
-        zone.style.width = rect.width + 'px';
-        zone.style.height = rect.height + 'px';
+        if (_drag.touch || EFTForge.shell.isNarrow()) {
+            zone.classList.add('is-bar');
+        } else {
+            const right = document.getElementById('arena-right');
+            const panel = right ? /** @type {HTMLElement | null} */ (right.closest('.right-panel')) : null;
+            if (!panel) return;
+            const rect = panel.getBoundingClientRect();
+            zone.style.left = rect.left + 'px';
+            zone.style.top = rect.top + 'px';
+            zone.style.width = rect.width + 'px';
+            zone.style.height = rect.height + 'px';
+        }
         zone.innerHTML = '<div class="arena-discard-label"><img src="' + MENU_ART + 'discard.webp" alt="" draggable="false"><span>' +
             escapeHtml(_t('arena.dropDiscard')) + '</span></div>';
         document.body.appendChild(zone);
@@ -3466,8 +3552,52 @@ window.EFTForge.arenaLoadout = (function () {
         document.body.appendChild(ghost);
         _drag.ghost = ghost;
         _drag.img = img;
+        if (_drag.split) ghost.classList.add('is-split');
         _sizeGhost();
         document.body.classList.add('arena-dragging');
+        // A finger has no R key: a second finger presses Rotate instead, as in TarkTetris
+        if (_drag.touch && _drag.grid && _drag.size[0] !== _drag.size[1]) _showRotate();
+    }
+
+    // R, or the Rotate button a finger's drag shows: turn the dragged grid item, kept centered
+    // on the finger or cursor, and mark again where it can go
+    function _rotateDrag() {
+        if (!_drag || !_drag.started || !_drag.grid) return;
+        _drag.r = _drag.r ? 0 : 1;
+        _sizeGhost();
+        if (_drag.lastX != null) {
+            const rect = _drag.ghost.getBoundingClientRect();
+            _drag.ghost.style.left = (_drag.lastX - rect.width / 2) + 'px';
+            _drag.ghost.style.top = (_drag.lastY - rect.height / 2) + 'px';
+            _dragOver(_drag.lastX, _drag.lastY);
+        }
+        if (_rotateBtn) _rotateBtn.classList.toggle('active', !!_drag.r !== !!_drag.r0);
+    }
+
+    let _rotateBtn = null;
+
+    // Acts on its press, so a second finger can press it while the first one holds the item.
+    // That finger's release and click are kept from whatever is under it once the button goes.
+    function _showRotate() {
+        if (!_rotateBtn) {
+            _rotateBtn = document.createElement('button');
+            _rotateBtn.type = 'button';
+            _rotateBtn.className = 'arena-rotate-btn';
+            _rotateBtn.addEventListener('pointerdown', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                _swallowRelease(e.pointerId);
+                _rotateDrag();
+            });
+        }
+        _drag.r0 = _drag.r;
+        _rotateBtn.textContent = _t('arena.rotate');
+        _rotateBtn.classList.remove('active');
+        document.body.appendChild(_rotateBtn);
+    }
+
+    function _hideRotate() {
+        if (_rotateBtn) _rotateBtn.remove();
     }
 
     // The board slot a picker row would be installed in, for its ghost's size: a weapon's
@@ -3498,15 +3628,11 @@ window.EFTForge.arenaLoadout = (function () {
     function _dragKey(e) {
         if (!_drag || !_drag.started || !_drag.grid) return;
         if (e.key === 'Control' || e.key === 'Meta') {
-            if (_setSplit(e.type === 'keydown')) _dragOver(_drag.lastX, _drag.lastY);
+            if (_setSplit(e.type === 'keydown' || _drag.touchSplit)) _dragOver(_drag.lastX, _drag.lastY);
             return;
         }
         if (e.type !== 'keydown') return;
-        if (e.key === 'r' || e.key === 'R') {
-            _drag.r = _drag.r ? 0 : 1;
-            _sizeGhost();
-            _dragOver(_drag.lastX, _drag.lastY);
-        }
+        if (e.key === 'r' || e.key === 'R') _rotateDrag();
     }
 
     function _dragMove(e) {
@@ -3517,7 +3643,7 @@ window.EFTForge.arenaLoadout = (function () {
         }
         _drag.lastX = e.clientX;
         _drag.lastY = e.clientY;
-        _setSplit(e.ctrlKey || e.metaKey);
+        _setSplit(e.ctrlKey || e.metaKey || _drag.touchSplit);
         const rect = _drag.ghost.getBoundingClientRect();
         _drag.ghost.style.left = (e.clientX - rect.width / 2) + 'px';
         _drag.ghost.style.top = (e.clientY - rect.height / 2) + 'px';
@@ -3695,8 +3821,10 @@ window.EFTForge.arenaLoadout = (function () {
         if (_drag && _drag.release) _drag.release();
         window.removeEventListener('keydown', _dragKey);
         window.removeEventListener('keyup', _dragKey);
+        window.removeEventListener('pointerdown', _dragSecondFinger, true);
         const drag = _drag;
         _drag = null;
+        _hideRotate();
         if (!drag || !drag.started) return;
         // The click that ends a drag isn't a click on what's under it
         _swallowClick = true;
@@ -3955,8 +4083,12 @@ window.EFTForge.arenaLoadout = (function () {
         const index = _indexOfClosest(s.values, start, max);
         fromSlider(index);
         setValue(start, index);
-        input.focus();
-        input.select();
+        // A finger works the slider: focusing the number would cover it with the keyboard (a
+        // tap on the number still opens it)
+        if (!EFTForge.shell.input().coarse) {
+            input.focus();
+            input.select();
+        }
     }
 
     // Ctrl+drop on a free spot: SplitMax, through the dialog when more than one can go

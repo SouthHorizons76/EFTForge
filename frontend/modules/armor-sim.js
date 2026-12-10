@@ -1608,8 +1608,11 @@ window.EFTForge.armorSim = (function () {
                 _slotHit(part, entry, all) || _slotHit(entry, part, all)) {
                 return { message: _tFmt('armorSim.conflict.item', { item: other.name }), key: entry.key };
             }
-            // An item never keeps its own slot empty (a face cover blocks face covers)
-            if (mine !== theirs && ((BLOCKS[theirs] && part.item[BLOCKS[theirs]]) || (BLOCKS[mine] && other[BLOCKS[mine]]))) {
+            // An item never keeps its own slot empty (a face cover blocks face covers). Only a
+            // worn item's flags count, as in the game: a helmet's face shield doesn't keep glasses off
+            const partWorn = part.key.indexOf('eq:') === 0;
+            const otherWorn = entry.key.indexOf('eq:') === 0;
+            if (mine !== theirs && ((partWorn && BLOCKS[theirs] && part.item[BLOCKS[theirs]]) || (otherWorn && BLOCKS[mine] && other[BLOCKS[mine]]))) {
                 return { message: _tFmt('armorSim.conflict.blocked', { item: other.name }), key: entry.key };
             }
         }

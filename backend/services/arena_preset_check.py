@@ -261,8 +261,12 @@ def _entries_conflict(rules: Rules, a, b, gear) -> bool:
     ra, rb = rules.row(a["id"]), rules.row(b["id"])
     if b["id"] in ra["conflicting_ids"] or a["id"] in rb["conflicting_ids"]:
         return True
+    # Only a worn item's blocks_ flags count: the game reads the blocker of what sits in an equipment
+    # slot itself (Slot.GetConflictingSlot), never a part on it, so a helmet's face shield doesn't keep
+    # glasses off (the Rys-T's)
     if a["slot"] != b["slot"] and (
-        (b["slot"] in BLOCKS and ra[BLOCKS[b["slot"]]]) or (a["slot"] in BLOCKS and rb[BLOCKS[a["slot"]]])
+        (not a["place"] and b["slot"] in BLOCKS and ra[BLOCKS[b["slot"]]])
+        or (not b["place"] and a["slot"] in BLOCKS and rb[BLOCKS[a["slot"]]])
     ):
         return True
     for rig, other in ((a, b), (b, a)):

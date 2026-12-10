@@ -10895,13 +10895,23 @@ html[data-input="touch"] body #stats,
 html[data-input="touch"] body #weapon-selector,
 html[data-input="touch"] body #price-overview,
 html[data-input="touch"] body .bw-left-tool { scrollbar-width: none; }
-html[data-layout="narrow"] body .right-panel,
-html[data-layout="narrow"] body .left-panel,
-html[data-layout="narrow"] body #slots,
-html[data-layout="narrow"] body #stats,
-html[data-layout="narrow"] body #weapon-selector,
-html[data-layout="narrow"] body #price-overview,
-html[data-layout="narrow"] body .bw-left-tool { padding-right: 10px; }
+html[data-layout="narrow"] body .right-panel { padding-right: 10px; }
+/* One right edge for the whole column, mirroring the left one: the left panel's own padding
+   sets it, and nothing inside leaves room for a scrollbar, the way the wide layout's rows do
+   (a finger's scrollbars take none, and here the panel scrolls as one). A new row inside
+   needs nothing extra: just don't give it a right margin or padding of its own. */
+html[data-layout="narrow"] body .left-panel { padding-right: 20px; }
+html[data-layout="narrow"] body .left-panel :is(#slots, #stats, #weapon-selector, #price-overview, .bw-left-tool,
+  .arena-left-body, .arena-carry, .arena-class-picker) { padding-right: 0; }
+html[data-layout="narrow"] body .left-panel :is(#build-controls, #view-toggle, .bw-controls, .bw-nav, .back-button,
+  .arena-class-row) { margin-right: 0; }
+/* Sideways, the stats and slots sit in two columns with a line between them */
+@media (orientation: landscape) and (min-width: 600px) {
+  html[data-layout="narrow"] body .left-panel :is(#stats) { padding-right: 8px; }
+}
+/* Wide under a finger (a tablet): the scrollers hide their scrollbar (above), so the room the
+   rows above them leave for it has to come from their padding, as #stats's does */
+html[data-layout="wide"][data-input="touch"] body :is(#slots, #weapon-selector, #price-overview) { padding-right: 20px; }
 html[data-input="touch"] body .right-panel::-webkit-scrollbar,
 html[data-input="touch"] body .left-panel::-webkit-scrollbar,
 html[data-input="touch"] body #slots::-webkit-scrollbar,
@@ -11057,7 +11067,27 @@ html[data-layout="narrow"] body #view-grid-btn,
 html[data-layout="narrow"] body #view-list-btn { display: none !important; }
 
 /* Mobile: prevent horizontal overflow in left panel */
-html[data-layout="narrow"] body #left-build-area { overflow-x: hidden; max-width: 100%; }
+/* No clip of its own: the left panel already clips at the screen's edge, and its padding is
+   where a button's badge and the 2D/3D switch's outer border poke out */
+html[data-layout="narrow"] body #left-build-area { max-width: 100%; }
+/* Build and Price share what the Optimizer and the 2D/3D switch leave, so the row can never
+   run past the edge; columns exist only for the buttons there (no switch, no empty column) */
+html[data-layout="narrow"] body .left-panel #view-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+}
+html[data-layout="narrow"] body .left-panel #view-toggle > .toggle-btn {
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The grid's gap already parts it from the Optimizer */
+html[data-layout="narrow"] body .left-panel #view-toggle #b3d-mode-toggle { margin-left: 0; padding-left: 8px; }
 html[data-layout="narrow"] body #stats { overflow-x: hidden; max-width: 100%; }
 html[data-layout="narrow"] body #slots { max-width: 100%; }
 html[data-layout="narrow"] body .stats-section { overflow-x: hidden; }
@@ -11953,6 +11983,9 @@ body.builder-3d.b3d-sight #b3d-gamefiles-toggle { display: none; }
    and no press shrink so the halves stay flush. */
 #b3d-mode-toggle .toggle-btn {
   flex: 0 0 48px;
+  /* The width too, not just the basis: WebKit measures the switch by its buttons' text,
+     so it would take half the room it draws in and push its 3D half past the row's end */
+  width: 48px;
   border-radius: 0;
 }
 
@@ -13105,7 +13138,18 @@ html.arena-mode #purchasable-toggle-btn { display: none !important; }
 html[data-layout="wide"] body .arena-left-main > .bw-controls,
 html[data-layout="wide"] body .arena-class-tabs .arena-class-row { margin-right: calc(var(--arena-body-pad, 8px) + var(--arena-gutter, 0px)); }
 html[data-layout="narrow"] body .arena-class-tabs .arena-class-row { margin-right: 0; }
-.arena-class-row .toggle-btn { flex: 1 1 0; min-width: 72px; white-space: nowrap; }
+.arena-class-row .toggle-btn { flex: 1 1 0; min-width: 72px; white-space: nowrap; display: flex; align-items: center; justify-content: center; }
+/* The name shrinks first, so a name that doesn't fit shows as cut (arena-loadout.js _fitClassRow
+   then turns the row to icons) */
+.arena-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.arena-class-row .arena-tab-icon { flex: none; }
+.arena-tab-icon.arena-tab-logo { display: none; }
+/* Icons alone, all on one row */
+.arena-class-row.is-icons { flex-wrap: nowrap; }
+.arena-class-row.is-icons .toggle-btn { min-width: 0; padding-left: 0; padding-right: 0; }
+.arena-class-row.is-icons .arena-tab-label { display: none; }
+.arena-class-row.is-icons .arena-tab-icon { width: 18px; height: 18px; margin-right: 0; }
+.arena-class-row.is-icons .arena-tab-icon.arena-tab-logo { display: block; width: auto; max-width: 100%; }
 .arena-class-row .toggle-btn.active {
   background: linear-gradient(rgba(64, 125, 155, 0.22), rgba(64, 125, 155, 0.22)), #15181c;
   border-color: var(--arena-meta-dim);
@@ -13325,6 +13369,34 @@ body.arena-dragging, body.arena-dragging * { cursor: grabbing !important; }
 body.arena-dragging #eft-tooltip { display: none !important; }
 .arena-ghost { position: fixed; z-index: 10040; pointer-events: none; opacity: 0.85; display: flex; align-items: center; justify-content: center; }
 .arena-ghost img { object-fit: contain; flex: none; }
+/* Splitting (Ctrl, or a second finger): the drop moves part of the stack */
+.arena-ghost.is-split { outline: 3px solid #f5c542; outline-offset: -3px; }
+/* The R key for a finger dragging a grid item (TarkTetris' touch ROTATE): a second finger
+   presses it. Lit while the item is turned from how it lay. Above the ghost and the discard
+   zone, clear of the home bar. */
+.arena-rotate-btn {
+  position: fixed;
+  z-index: 10050;
+  right: calc(16px + var(--safe-right));
+  bottom: calc(24px + var(--safe-bottom));
+  min-width: 132px;
+  height: 56px;
+  padding: 0 20px;
+  border: 1px solid #555;
+  border-radius: 6px;
+  background: rgba(20, 20, 20, 0.85);
+  color: #eee;
+  font-family: "Bender", Arial, sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: pointer;
+}
+.arena-rotate-btn.active { background: #f5c542; border-color: #f5c542; color: #111; }
 .arena-drop-mark { position: absolute; z-index: 3; pointer-events: none; box-sizing: border-box; }
 /* The game's highlight colours, as TarkTetris has them (theme.js HIGHLIGHT): a move green, a
    split, merge or transfer yellow, anything that can't go red. A fill, no border. */
@@ -13372,6 +13444,22 @@ body.arena-dragging #eft-tooltip { display: none !important; }
   pointer-events: none;
 }
 .arena-discard-label img { width: 22px; height: 22px; }
+/* The top of the screen, for a finger or a list off screen: under the status bar's inset,
+   above the ghost so the finger sees where it drops */
+.arena-discard-zone.is-bar {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: calc(56px + var(--safe-top));
+  padding-top: var(--safe-top);
+  z-index: 10045;
+  background: rgba(150, 24, 24, 0.55);
+  border: 0;
+  border-bottom: 2px solid rgba(220, 60, 60, 0.8);
+  touch-action: none;
+}
+.arena-discard-zone.is-bar.arena-drop-ok { background: rgba(200, 30, 30, 0.85); border-bottom-color: #ff6b6b; }
+.arena-discard-zone.is-bar .arena-discard-label { background: none; border: 0; padding: 0; }
 
 /* The right panel's category tabs: weapons, equipment, meds, magazines, ammo */
 .arena-cats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 4px 0 10px; }
@@ -13882,15 +13970,16 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
 .arena-shop-bar-min { position: absolute; top: 0; bottom: 0; width: 2px; background: #888; pointer-events: none; }
 
 /* A narrow right panel: the desktop's four columns don't wrap into anything readable, so the
-   shop reads top to bottom instead. The three gear slots share one row, each weapon category
-   takes the full width with its cards in a grid, cheapest first as the columns run, and the
-   alternatives go under it all (a card picked scrolls down to them, arena-shop.js). */
+   shop reads top to bottom instead. The alternatives come first (a card picked further down
+   scrolls up to them, arena-shop.js), then the three gear slots share one row, and each weapon
+   category takes the full width with its cards in a grid, cheapest first as the columns run. */
 @container (max-width: 760px) {
   .arena-shop-title { margin-bottom: 10px; font-size: 18px; }
   .arena-shop-body { grid-template-columns: minmax(0, 1fr); }
   .arena-shop-alt { position: static; }
-  .arena-shop-body > .arena-shop-alt { height: auto; min-height: 120px; }
-  .arena-shop-alt > .arena-shop-alt-list { max-height: 70vh; }
+  .arena-shop-body > .arena-shop-alt { order: -1; height: auto; min-height: 120px; }
+  /* Short enough to leave the shop's cards in sight under it */
+  .arena-shop-alt > .arena-shop-alt-list { max-height: 50vh; }
   /* The alternatives as a grid the size of the shop's own cards, not the desktop side column's
      one full width gun a row */
   .arena-shop-alt-list.is-guns { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
@@ -14030,7 +14119,13 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
 @media (max-width: 900px) {
   .arena-cb-list { grid-template-columns: repeat(2, 1fr); }
 }
-html[data-layout="narrow"] body .arena-cb-list { grid-template-columns: 1fr; }
+/* Two to a row on a narrow screen: one card the screen's width draws its board far too big */
+html[data-layout="narrow"] body .arena-cb-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html[data-layout="narrow"] body .arena-cb-card .cb-card-footer { flex-wrap: wrap; }
+/* Where the Arena column scrolls on its own (the phone rule below), it clips at its edges, which
+   the button rows reach: it reaches into the left panel's padding and pads itself back, so a
+   button's badge (Explore Presets) shows whole and everything else stays where it was */
+html[data-layout="narrow"] body .arena-left { margin: -12px -20px 0 0; padding: 12px 20px 0 0; }
 
 /* A loadout weapon's hover card (arena-loadout.js _wtShow): the tab preview's look and its
    minified build panel, with the rounds in the gun and its meta points */

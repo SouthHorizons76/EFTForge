@@ -1032,7 +1032,11 @@
                 }
             });
         });
+        // Only a worn item's blocks_ flags count: the game reads the blocker of what sits in an
+        // equipment slot itself (Slot.GetConflictingSlot), never a part on it, so a helmet's face
+        // shield doesn't keep glasses off
         present.forEach(function (entry) {
+            if (entry.holder) return;
             Object.keys(BLOCKS).forEach(function (slotName) {
                 if (entry.item[BLOCKS[slotName]] && entry.slot !== slotName && worn[slotName]) {
                     fail(422, entry.item.name + " can't be worn with " + slotName.replace('_', ' '));
