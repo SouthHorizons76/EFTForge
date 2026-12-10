@@ -45,7 +45,8 @@ def run(*cmd: str, capture: bool = False) -> str:
         if capture:
             sys.stderr.write(result.stderr)
         _die(f"command failed: {' '.join(cmd)}")
-    return result.stdout.strip() if capture else ""
+    # keep leading spaces: `git status --porcelain` puts the status in fixed columns
+    return result.stdout.rstrip() if capture else ""
 
 
 def _replace_once(path: str, pattern: str, repl: str) -> None:
