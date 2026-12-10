@@ -1179,9 +1179,7 @@ function showAboutDialog() {
     }
     _loadAboutKitbashVersion();
     document.getElementById("about-modal-close").addEventListener("click", () => overlay.remove());
-    let _mdOnBackdrop = false;
-    overlay.addEventListener("mousedown", e => { _mdOnBackdrop = e.target === overlay; });
-    overlay.addEventListener("click", (e) => { if (e.target === overlay && _mdOnBackdrop) overlay.remove(); });
+    EFTForge.interact.onBackdrop(overlay, () => overlay.remove());
 
     document.getElementById("about-donate-toggle").addEventListener("click", function () {
         const { t: _t } = EFTForge.lang;
@@ -2163,9 +2161,7 @@ async function switchLang(lang) {
         _toastExamples.forEach(({ id, color, title, msg }) => {
             document.getElementById(id).addEventListener("click", () => showToast(title, msg, 5000, color));
         });
-        let _mdOnBackdrop = false;
-        overlay.addEventListener("mousedown", e => { _mdOnBackdrop = e.target === overlay; });
-        overlay.addEventListener("click", (e) => { if (e.target === overlay && _mdOnBackdrop) overlay.remove(); });
+        EFTForge.interact.onBackdrop(overlay, () => overlay.remove());
 
         document.getElementById("dev-grid-tool-toggle").addEventListener("click", function () {
             const agDevTool = window._agDevTool;

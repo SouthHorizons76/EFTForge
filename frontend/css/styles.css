@@ -3886,6 +3886,12 @@ html[data-layout="wide"] body #view-toggle #b3d-mode-toggle .toggle-btn {
     pointer-events: none;
 }
 
+/* A pressed tooltip whose content scrolls takes the finger that reads it, and its scrolling
+   stops at its own ends, since a page scroll would close it */
+#eft-tooltip.is-scrollable { pointer-events: auto; }
+#eft-tooltip.is-scrollable,
+#eft-tooltip.is-scrollable * { overscroll-behavior: contain; }
+
 /* Optimizer Explore chart point tooltip - same stat bars/rows as the tab
    hover preview (#tab-preview-tooltip), minus the gun image, sized to fit
    the generic tooltip's shrink-to-fit box. */
@@ -8178,6 +8184,9 @@ body.atlas-entry-shown .tracker-note-atlas { display: block; }
   white-space: nowrap;
 }
 .bw-hp-head.is-aimed .bw-hp-name { color: #f5c542; }
+/* A press on the name or unit focuses the number, so it never selects them */
+.bw-hp-name,
+.bw-hp-unit { -webkit-user-select: none; user-select: none; }
 .bw-hp-input {
   flex: 1 1 auto;
   width: 0;

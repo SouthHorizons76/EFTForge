@@ -3346,11 +3346,11 @@ window.EFTForge.atlasLookup = (function () {
             if (_pastModal) closePastNames();
             else if (weaponPopover()) closeWeaponPopover();
         });
-        document.addEventListener('mousedown', e => {
+        document.addEventListener('pointerdown', e => {
             const target = /** @type {Element} */ (e.target);
             if (!weaponPopover() || target.closest('#atlas-lookup-weapon-pop, #atlas-lookup-board .bw-slot.is-expandable')) return;
             closeWeaponPopover();
-        });
+        }, true);
         window.addEventListener('resize', positionWeaponPopover);
         // Back and forward step through the players opened from links
         window.addEventListener('popstate', () => {

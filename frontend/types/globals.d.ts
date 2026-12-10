@@ -97,6 +97,11 @@ interface SecondaryEvent { target: Element; origin: Element; x: number; y: numbe
 interface EFTForgeInteract {
     LONG_PRESS_MS: number;
     DRAG_HOLD_MS: number;
+    DOUBLE_TAP_MS: number;
+    onDoubleTap(root: Element | Document, handler: (e: PointerEvent) => void, options?: { skip?: ((target: Element) => boolean) | null }): () => void;
+    armConfirm(btn: HTMLElement, reset: () => void, options?: { ms?: number }): () => void;
+    onBackdrop(overlay: Element, close: (e: MouseEvent) => void): () => void;
+    onMouseButton(target: Element | Document | Window, handler: (e: MouseEvent) => void, options?: { capture?: boolean, signal?: AbortSignal | null }): () => void;
     onSecondary(root: Element, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, removes?: ((target: Element, origin: Element) => HTMLElement | null) | null }): () => void;
     onLongPress(root: Element | Document, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, skip?: ((target: Element | Document, origin: Element) => boolean) | null, capture?: boolean }): () => void;
     hovers(e: PointerEvent | null | undefined): boolean;

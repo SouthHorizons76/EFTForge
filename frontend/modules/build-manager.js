@@ -429,9 +429,8 @@ function _confirmDeleteBuild(btn, id, gunId) {
         btn.style.background = "";
         btn.style.color = "";
         btn.style.borderColor = "";
-        btn.removeEventListener("mouseleave", revert);
     };
-    btn.addEventListener("mouseleave", revert);
+    EFTForge.interact.armConfirm(btn, revert);
 }
 
 async function _copyToClipboard(text, messageKey) {
@@ -725,8 +724,7 @@ function _confirmDeleteSavePanelBuild(btn, id, gunId) {
         btn.style.color = "";
         btn.style.borderColor = "";
     };
-    setTimeout(reset, 3000);
-    btn.addEventListener("mouseleave", reset, { once: true });
+    EFTForge.interact.armConfirm(btn, reset);
 }
 
 /* ===========================
@@ -1375,9 +1373,8 @@ function _showBackupModeModal(backup) {
             overwriteBtn.textContent = t("modal.overwriteAllBtn");
             overwriteBtn.style.background = "";
             overwriteBtn.style.borderColor = "";
-            overwriteBtn.removeEventListener("mouseleave", revert);
         };
-        overwriteBtn.addEventListener("mouseleave", revert);
+        EFTForge.interact.armConfirm(overwriteBtn, revert);
     });
 }
 

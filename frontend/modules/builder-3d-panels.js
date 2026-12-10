@@ -553,7 +553,7 @@ window.EFTForge = window.EFTForge || {};
         if (i >= 0) _bindHeld.splice(i, 1);
         if (_pending === code) _bind(code);
     }, true);
-    window.addEventListener("mousedown", (e) => {
+    EFTForge.interact.onMouseButton(window, (e) => {
         if (!_waiting || e.metaKey) return;
         const code = _mouseCode(e.button);
         const [first] = _heldOthers(e, code);
@@ -567,7 +567,7 @@ window.EFTForge = window.EFTForge || {};
         e.preventDefault();
         e.stopImmediatePropagation();
         _bind(first ? `${first}+${code}` : code);
-    }, true);
+    }, { capture: true });
     // The press that bound a button must not also click what is under it.
     for (const type of ["mouseup", "click", "auxclick", "contextmenu"]) {
         window.addEventListener(type, (e) => {
@@ -1548,7 +1548,7 @@ window.EFTForge = window.EFTForge || {};
             if (e.button !== 0 || _narrow() || !_startsDrag(e)) return;
             _drag = { d, panel, x: e.clientX, y: e.clientY, left: panel.offsetLeft, top: panel.offsetTop, moved: false, id: e.pointerId };
         });
-        panel.addEventListener("dblclick", (e) => {
+        EFTForge.interact.onDoubleTap(panel, (e) => {
             if (_narrow() || !_startsDrag(e)) return;
             _savePosition(d, null);
             _place(d);

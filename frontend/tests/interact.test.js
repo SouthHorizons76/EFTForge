@@ -462,6 +462,160 @@ test("pressDrag: stopping it calls nothing", () => {
     assert.equal(winListeners.length, 0);
 });
 
+test("onDoubleTap: two quick taps fire, a slow pair, a moved press or another pointer type don't", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    const calls = [];
+    interact.onDoubleTap(root, (e) => calls.push(e.pointerType));
+    const tap = (props) => {
+        fire(root, "pointerdown", root, { pointerId: 1, ...props });
+        fire(root, "pointerup", root, { pointerId: 1, ...props });
+    };
+    tap(touch());
+    advance(200);
+    tap(touch(14, 12));
+    assert.deepEqual(calls, ["touch"]);
+
+    // Too slow: the second tap starts a new pair
+    tap(touch());
+    advance(interact.DOUBLE_TAP_MS + 1);
+    tap(touch());
+    assert.equal(calls.length, 1);
+    advance(100);
+    tap(touch());
+    assert.equal(calls.length, 2);
+
+    // A press that moved was a drag
+    tap({ pointerType: "mouse" });
+    fire(root, "pointerdown", root, { pointerId: 1, pointerType: "mouse", clientX: 0, clientY: 0 });
+    fire(root, "pointerup", root, { pointerId: 1, pointerType: "mouse", clientX: 40, clientY: 0 });
+    advance(50);
+    tap({ pointerType: "mouse" });
+    assert.equal(calls.length, 2);
+
+    // A mouse click then a finger's tap are not one double tap
+    advance(1000);
+    tap({ pointerType: "mouse" });
+    advance(100);
+    tap(touch(0, 0));
+    assert.equal(calls.length, 2);
+});
+
+test("onDoubleTap: skip leaves a press out, and unhooking stops it", () => {
+    const { interact, advance } = load();
+    const root = new FakeEl();
+    const control = new FakeEl("control", root);
+    const calls = [];
+    const off = interact.onDoubleTap(root, () => calls.push(1), { skip: (t) => !!t.closest(".control") });
+    const tap = (target) => {
+        fire(root, "pointerdown", target, { pointerId: 1, pointerType: "mouse" });
+        fire(root, "pointerup", target, { pointerId: 1, pointerType: "mouse" });
+    };
+    tap(control);
+    advance(100);
+    tap(control);
+    assert.equal(calls.length, 0);
+    off();
+    tap(root);
+    advance(100);
+    tap(root);
+    assert.equal(calls.length, 0);
+});
+
+function confirmButton(parent = null) {
+    const doc = new FakeEl();
+    const btn = new FakeEl("", parent);
+    btn.dataset = { confirming: "1" };
+    btn.ownerDocument = doc;
+    return { doc, btn };
+}
+
+test("armConfirm: a mouse leaving disarms, a finger's leave after its tap doesn't", () => {
+    const { interact } = load();
+    const { btn } = confirmButton();
+    let resets = 0;
+    interact.armConfirm(btn, () => { resets++; delete btn.dataset.confirming; });
+    fire(btn, "pointerleave", btn, touch());
+    assert.equal(resets, 0);
+    fire(btn, "pointerleave", btn, { pointerType: "mouse" });
+    assert.equal(resets, 1);
+    fire(btn, "pointerleave", btn, { pointerType: "mouse" });
+    assert.equal(resets, 1);
+});
+
+test("armConfirm: a press elsewhere disarms, a press on the button itself doesn't", () => {
+    const { interact } = load();
+    const { doc, btn } = confirmButton();
+    const label = new FakeEl("", btn);
+    let resets = 0;
+    interact.armConfirm(btn, () => { resets++; delete btn.dataset.confirming; });
+    fire(doc, "pointerdown", label, touch());
+    assert.equal(resets, 0);
+    fire(doc, "pointerdown", new FakeEl(), touch());
+    assert.equal(resets, 1);
+});
+
+test("armConfirm: it times out, but never resets a button the confirming click cleared", () => {
+    const { interact, advance, timerCount } = load();
+    const { btn } = confirmButton();
+    let resets = 0;
+    interact.armConfirm(btn, () => { resets++; delete btn.dataset.confirming; });
+    advance(2999);
+    assert.equal(resets, 0);
+    advance(1);
+    assert.equal(resets, 1);
+
+    btn.dataset.confirming = "1";
+    const disarm = interact.armConfirm(btn, () => { resets++; });
+    delete btn.dataset.confirming;
+    advance(3000);
+    assert.equal(resets, 1);
+    disarm();
+    assert.equal(resets, 1);
+    assert.equal(timerCount(), 0);
+});
+
+test("onBackdrop closes only for a press that began and ended on the backdrop", () => {
+    const { interact } = load();
+    const overlay = new FakeEl();
+    const dialog = new FakeEl("", overlay);
+    let closes = 0;
+    const off = interact.onBackdrop(overlay, () => closes++);
+    // Selecting text in the dialog and letting go outside it
+    fire(overlay, "pointerdown", dialog);
+    fire(overlay, "click", overlay);
+    assert.equal(closes, 0);
+    fire(overlay, "pointerdown", overlay);
+    fire(overlay, "click", dialog);
+    assert.equal(closes, 0);
+    fire(overlay, "pointerdown", overlay);
+    fire(overlay, "click", overlay);
+    assert.equal(closes, 1);
+    // A click with no press of its own (the keyboard) doesn't close
+    fire(overlay, "click", overlay);
+    assert.equal(closes, 1);
+    off();
+    fire(overlay, "pointerdown", overlay);
+    fire(overlay, "click", overlay);
+    assert.equal(closes, 1);
+});
+
+test("onMouseButton hears mousedown until unhooked or its signal aborts", () => {
+    const { interact } = load();
+    const el = new FakeEl();
+    const calls = [];
+    const off = interact.onMouseButton(el, (e) => calls.push(e.button));
+    fire(el, "mousedown", el, { button: 1 });
+    off();
+    fire(el, "mousedown", el, { button: 1 });
+    const abort = new AbortController();
+    interact.onMouseButton(el, (e) => calls.push(e.button), { signal: abort.signal });
+    fire(el, "mousedown", el, { button: 2 });
+    abort.abort();
+    fire(el, "mousedown", el, { button: 2 });
+    assert.deepEqual(calls, [1, 2]);
+});
+
 test("placeFloating keeps the preferred side when it fits", () => {
     const { interact } = load();
     const spot = interact.placeFloating({ left: 100, top: 100, right: 140, bottom: 120 }, { width: 200, height: 100 }, { width: 1000, height: 800 });

@@ -577,8 +577,7 @@ window.EFTForge.workbench = (function () {
                 btn.dataset.confirming = '1';
                 btn.classList.add('confirming');
                 btn.textContent = _t('ui.confirm');
-                setTimeout(_disarmReset, 3000);
-                btn.addEventListener('mouseleave', _disarmReset, { once: true });
+                EFTForge.interact.armConfirm(btn, _disarmReset);
                 return;
             }
             _disarmReset();

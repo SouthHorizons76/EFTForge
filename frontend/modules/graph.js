@@ -1537,7 +1537,7 @@ function _buildGraphSVG(container, { fromLerp = false } = {}) {
     }
 
     // Middle click scrolls the page by itself unless its mousedown is stopped
-    svg.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); }, { signal });
+    EFTForge.interact.onMouseButton(svg, (e) => { if (e.button === 1) e.preventDefault(); }, { signal });
 
     svg.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "touch") { touchDown(e); return; }

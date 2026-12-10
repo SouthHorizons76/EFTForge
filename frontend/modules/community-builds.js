@@ -570,8 +570,7 @@ function _confirmUnlistByIdx(btn, idx) {
         btn.style.color = "";
         btn.style.borderColor = "";
     };
-    setTimeout(reset, 3000);
-    btn.addEventListener("mouseleave", reset, { once: true });
+    EFTForge.interact.armConfirm(btn, reset);
 }
 
 async function _unlistPublicBuildByIdx(idx) {

@@ -353,11 +353,11 @@ window.EFTForge.armorSim = (function () {
                 _scheduleRun();
             });
             field.addEventListener('change', function () { field.value = String(_targetHealth()[part]); });
-            // A press on the bar's name or unit puts the number up for typing over; one on the
-            // number itself is left alone, so a drag selects in it
-            field.parentElement.addEventListener('mousedown', function (event) {
+            // A click or tap on the bar's name or unit puts the number up for typing over (and
+            // opens a phone's keyboard, which only a click may do); one on the number itself is
+            // left alone, so a drag selects in it
+            field.parentElement.addEventListener('click', function (event) {
                 if (event.target === field) return;
-                event.preventDefault();
                 field.focus();
                 field.select();
             });

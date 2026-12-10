@@ -1233,8 +1233,10 @@ window.EFTForge = window.EFTForge || {};
         };
         document.addEventListener("pointerup", end);
         document.addEventListener("pointercancel", end);
-        _dock.addEventListener("dblclick", (e) => {
-            if (EFTForge.shell.isNarrow() || _isControl(e.target) || tab.contains(e.target)) return;
+        EFTForge.interact.onDoubleTap(_dock, (e) => {
+            if (EFTForge.shell.isNarrow() || _isControl(e.target) || tab.contains(/** @type {Node} */ (e.target))) return;
+            // A finger taps through the body's rows, and only the tab and edges move the dock
+            if (e.pointerType === "touch" && _dock.querySelector(".b3d-dock-body")?.contains(/** @type {Node} */ (e.target))) return;
             const s = _dockState();
             delete s.pos;
             _saveDock(s);

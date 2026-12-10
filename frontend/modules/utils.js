@@ -491,9 +491,7 @@ function _createModalOverlay(id, title, opts = {}) {
     document.body.appendChild(overlay);
     document.getElementById(closeId).addEventListener("click", () => overlay.remove());
     if (closeOnBackdrop) {
-        let _mdOnBackdrop = false;
-        overlay.addEventListener("mousedown", e => { _mdOnBackdrop = e.target === overlay; });
-        overlay.addEventListener("click", (e) => { if (e.target === overlay && _mdOnBackdrop) overlay.remove(); });
+        EFTForge.interact.onBackdrop(overlay, () => overlay.remove());
     }
 
     if (tabs && tabs.length > 0) {
@@ -1021,6 +1019,20 @@ function _csAutoAttach(el) {
         // A finger would cover a tooltip at its own spot, so a pressed one sits above the element
         if (anchor) EFTForge.interact.place(tip, anchor, { side: "top", align: "center", gap: 8 });
         else position(cx, cy);
+        // A pressed tooltip too long for its box takes a finger, so its content scrolls (a
+        // mouse scrolls it with the wheel over its element, as the filter presets do)
+        tip.classList.toggle("is-scrollable", !!anchor && _overflows(tip));
+    }
+
+    // Whether el, or anything in it, scrolls because its content is taller than its box
+    function _overflows(el) {
+        const scrolls = (n) => n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY);
+        return scrolls(el) || Array.prototype.some.call(el.querySelectorAll("*"), scrolls);
+    }
+
+    // A press or a scroll inside a pressed tooltip that scrolls is the finger reading it
+    function _inScrollable(target) {
+        return tip.classList.contains("is-scrollable") && (target === tip || tip.contains(/** @type {Node} */ (target)));
     }
 
     // A tooltip on (or inside) a [data-tooltip-delay] element waits that many ms of hover
@@ -1037,7 +1049,7 @@ function _csAutoAttach(el) {
 
     function hide() {
         _cancelPending();
-        tip.classList.remove("visible", "html-tip");
+        tip.classList.remove("visible", "html-tip", "is-scrollable");
         activeTarget = null;
         _anchor = null;
     }
@@ -1114,9 +1126,10 @@ function _csAutoAttach(el) {
     // Hide when the mouse leaves an element (the next pointerover shows the one it entered)
     document.addEventListener("pointerleave", (e) => { if (hovers(e)) hide(); }, true);
 
-    // A pressed tooltip stays until the next touch anywhere, a scroll or a change of layout
-    document.addEventListener("pointerdown", () => { if (_anchor) hide(); }, true);
-    document.addEventListener("scroll", () => { if (_anchor) hide(); }, { capture: true, passive: true });
+    // A pressed tooltip stays until the next touch anywhere, a scroll or a change of layout,
+    // bar those inside one that scrolls
+    document.addEventListener("pointerdown", (e) => { if (_anchor && !_inScrollable(e.target)) hide(); }, true);
+    document.addEventListener("scroll", (e) => { if (_anchor && !_inScrollable(e.target)) hide(); }, { capture: true, passive: true });
     EFTForge.shell.onChange(() => { if (_anchor) hide(); });
 
     // A long press shows the tooltip of what's under the finger. Something with its own long

@@ -378,8 +378,7 @@ function _confirmUnlistMyBuild(btn, buildId) {
         btn.style.color = "";
         btn.style.borderColor = "";
     };
-    setTimeout(reset, 3000);
-    btn.addEventListener("mouseleave", reset, { once: true });
+    EFTForge.interact.armConfirm(btn, reset);
 }
 window._confirmUnlistMyBuild = _confirmUnlistMyBuild;
 

@@ -1820,9 +1820,9 @@ function renderTabBar() {
             if (/** @type {Element} */ (e.target).closest(".tab-chip-close")) return;
             switchToTab(tab.id);
         });
-        chip.addEventListener("mousedown", (e) => {
-            // Middle-click's native pan/autoscroll gesture arms on mousedown, before
-            // auxclick ever fires (that only fires after mouseup) - preventing default
+        EFTForge.interact.onMouseButton(chip, (e) => {
+            // Middle click's native pan/autoscroll gesture arms on mousedown, before
+            // auxclick ever fires (that only fires after mouseup): preventing default
             // there is too late, the browser has already entered autoscroll mode.
             if (e.button === 1) e.preventDefault();
         });
@@ -2274,7 +2274,10 @@ document.addEventListener("pointermove", (e) => {
     if (/** @type {Element} */ (e.target).closest(".tab-chip, #tab-preview-tooltip, #tab-bar-scroll")) return;
     _tpHide();
 }, { passive: true });
-document.addEventListener("mouseleave", () => { if (_tpActiveTabId) _tpHide(); });
+// A mouse leaving the window goes out to nothing
+document.addEventListener("pointerout", (e) => {
+    if (!e.relatedTarget && EFTForge.interact.hovers(e) && _tpActiveTabId) _tpHide();
+});
 window.addEventListener("blur", () => { if (_tpActiveTabId) _tpHide(); });
 
 window.EFTForge.tabs = {

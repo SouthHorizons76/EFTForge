@@ -176,9 +176,7 @@ function _buildCropModal(img, onConfirm, onCancel) {
 
     // Factory wires X-btn and backdrop to overlay.remove() - extend both to also cleanup
     document.getElementById("avatar-crop-overlay-close").addEventListener("click", () => { cleanup(); onCancel(); });
-    let _mdOnBackdrop = false;
-    overlay.addEventListener("pointerdown", e => { _mdOnBackdrop = e.target === overlay; });
-    overlay.addEventListener("click", e => { if (e.target === overlay && _mdOnBackdrop) { cleanup(); onCancel(); } });
+    EFTForge.interact.onBackdrop(overlay, () => { cleanup(); onCancel(); });
 
     document.getElementById("avatar-crop-cancel").addEventListener("click", () => {
         cleanup();

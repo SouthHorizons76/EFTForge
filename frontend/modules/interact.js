@@ -22,6 +22,11 @@ window.EFTForge = window.EFTForge || {};
     // A finger has to rest this long on something the page scrolls through before moving it
     // drags it, so a swipe across a list stays a scroll
     const DRAG_HOLD_MS = 250;
+    // Two taps or clicks this close in time are one double tap. Windows' own double click
+    // time, roomy enough for a finger
+    const DOUBLE_TAP_MS = 500;
+    // How long an armed confirm button waits for its second click
+    const CONFIRM_MS = 3000;
 
     const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
@@ -453,9 +458,100 @@ window.EFTForge = window.EFTForge || {};
         return () => abort.abort();
     }
 
+    // A double click with a mouse, a double tap with a finger or pen, on root: two quick
+    // presses that each let go where they started. skip(target) leaves a press out (a control,
+    // a part that drags). handler gets the second pointerup. Returns the function that
+    // unhooks it.
+    function onDoubleTap(root, handler, { skip = null } = {}) {
+        const abort = new AbortController();
+        const opts = { signal: abort.signal };
+        let down = null;
+        let last = null;
+        root.addEventListener("pointerdown", (e) => {
+            if (e.button !== 0 || e.isPrimary === false) { down = null; last = null; return; }
+            down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        }, opts);
+        root.addEventListener("pointerup", (e) => {
+            const d = down;
+            down = null;
+            if (!d || e.pointerId !== d.id) return;
+            // A press that moved was a drag or a scroll, and starts the count over
+            if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > MOVE_TOLERANCE_PX || (skip && skip(/** @type {Element} */ (e.target)))) {
+                last = null;
+                return;
+            }
+            const t = now();
+            if (last && last.type === e.pointerType && t - last.t <= DOUBLE_TAP_MS &&
+                Math.hypot(e.clientX - last.x, e.clientY - last.y) <= MOVE_TOLERANCE_PX * 2) {
+                last = null;
+                handler(e);
+                return;
+            }
+            last = { t, x: e.clientX, y: e.clientY, type: e.pointerType };
+        }, opts);
+        root.addEventListener("pointercancel", () => { down = null; last = null; }, opts);
+        return () => abort.abort();
+    }
+
+    // A confirm button the caller has just armed (its first click turned it into "Confirm"
+    // and set btn.dataset.confirming to "1"): reset() puts it back when a mouse or pen leaves
+    // it, when a press lands anywhere else, or after ms. A finger never leaves a button the
+    // way a mouse does, so the press elsewhere is what disarms it under touch. reset runs at
+    // most once and only while the button is still armed, so the confirming click itself,
+    // which acts and clears the mark, leaves nothing behind. Returns the function that
+    // disarms it now.
+    function armConfirm(btn, reset, { ms = CONFIRM_MS } = {}) {
+        const abort = new AbortController();
+        const opts = { signal: abort.signal };
+        let timer = null;
+        function disarm() {
+            if (abort.signal.aborted) return;
+            abort.abort();
+            if (timer) clearTimeout(timer);
+            if (btn.dataset.confirming === "1") reset();
+        }
+        btn.addEventListener("pointerleave", (e) => { if (hovers(e)) disarm(); }, opts);
+        const doc = btn.ownerDocument || document;
+        doc.addEventListener("pointerdown", (e) => { if (!btn.contains(/** @type {Node} */ (e.target))) disarm(); }, { ...opts, capture: true });
+        if (ms > 0) timer = setTimeout(disarm, ms);
+        return disarm;
+    }
+
+    // close() for a click on a modal's backdrop, only when the press began there too, so
+    // selecting text in the dialog and letting go outside it never closes it. Returns the
+    // function that unhooks it.
+    function onBackdrop(overlay, close) {
+        const abort = new AbortController();
+        const opts = { signal: abort.signal };
+        let pressed = false;
+        overlay.addEventListener("pointerdown", (e) => { pressed = e.target === overlay; }, opts);
+        overlay.addEventListener("click", (e) => {
+            const fromHere = pressed && e.target === overlay;
+            pressed = false;
+            if (fromHere) close(e);
+        }, opts);
+        return () => abort.abort();
+    }
+
+    // A raw mousedown, for the few places where the physical mouse button is the point: a
+    // middle click's autoscroll arms on mousedown (preventing pointerdown is too late), and a
+    // second button pressed while another is held sends no pointerdown at all, which key
+    // binding needs. Mouse only by nature, so nothing a finger needs goes here. Returns the
+    // function that unhooks it.
+    function onMouseButton(target, handler, { capture = false, signal = null } = {}) {
+        const abort = new AbortController();
+        if (signal) {
+            if (signal.aborted) return () => {};
+            signal.addEventListener("abort", () => abort.abort(), { once: true });
+        }
+        target.addEventListener("mousedown", handler, { capture, signal: abort.signal });
+        return () => abort.abort();
+    }
+
     EFTForge.interact = {
         LONG_PRESS_MS,
         DRAG_HOLD_MS,
+        DOUBLE_TAP_MS,
         onSecondary,
         pressDrag,
         placeFloating,
@@ -467,5 +563,9 @@ window.EFTForge = window.EFTForge || {};
         hovers,
         onHover,
         noMenu,
+        onDoubleTap,
+        armConfirm,
+        onBackdrop,
+        onMouseButton,
     };
 })();

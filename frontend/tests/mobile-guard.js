@@ -26,11 +26,17 @@ const JS_RULES = {
     deviceCheck: /\bisMobileLayout\s*\(|dataset\.mobile\b|data-mobile|maxTouchPoints|navigator\.userAgent|\((?:any-)?pointer:\s*(?:coarse|fine)\)|\((?:any-)?hover:\s*(?:none|hover)\)/g,
     // Placing things by the window's size by hand: use interact.place / shell.viewport
     windowSize: /\binner(?:Width|Height)\b/g,
-    // Interactions a finger can't make: use interact.onSecondary and its siblings
-    mouseOnly: /addEventListener\(\s*["'](?:contextmenu|mouseenter|mouseover)["']|\bon(?:contextmenu|mouseenter|mouseover)\s*=/gi,
+    // Interactions a finger can't make: use interact.onSecondary, onHover, onDoubleTap,
+    // armConfirm and their siblings. A finger never leaves a button the way a mouse does, and
+    // a double tap sends no dblclick on every browser
+    mouseOnly: /addEventListener\(\s*["'](?:contextmenu|mouseenter|mouseover|mouseleave|mouseout|dblclick)["']|\bon(?:contextmenu|mouseenter|mouseover|mouseleave|mouseout|dblclick)\s*=/gi,
     // Drags a finger can't make: a moving finger sends no mousemove. Use pointer events, and
     // interact.pressDrag where the page scrolls under the item
     mouseDrag: /addEventListener\(\s*["'](?:mousemove|mouseup)["']|\bon(?:mousemove|mouseup)\s*=/gi,
+    // Presses read from the mouse: a finger's mousedown only comes after it lifts, and never
+    // for a scroll. Use pointerdown or click, interact.onBackdrop for a modal's backdrop, and
+    // interact.onMouseButton where the physical button is the point (middle click, binding)
+    mousePress: /addEventListener\(\s*["']mousedown["']|\bonmousedown\s*=/gi,
     // The old mobile mode's own helpers and markup
     mobileMode: /\b(?:open|close)MobileRightPanel\b|mobile-(?:right-open|publish-mode|publish-tray|panel-backdrop|drawer-back|drag-handle)/g,
 };

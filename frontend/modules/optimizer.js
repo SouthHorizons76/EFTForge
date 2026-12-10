@@ -602,8 +602,7 @@ window.EFTForge.optimizer = (function () {
             btn.dataset.tooltip = _t('optimizer.presetDeleteTitle');
             window.EFTForge.tooltip?.refresh(btn);
         };
-        setTimeout(reset, 3000);
-        btn.addEventListener('mouseleave', reset, { once: true });
+        EFTForge.interact.armConfirm(btn, reset);
     }
 
     function _renderCustomPresetRow() {
@@ -2977,7 +2976,7 @@ window.EFTForge.optimizer = (function () {
 
         let dragState = null;
         // Middle click scrolls the page by itself unless its mousedown is stopped
-        svg.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }, { signal });
+        EFTForge.interact.onMouseButton(svg, e => { if (e.button === 1) e.preventDefault(); }, { signal });
 
         svg.addEventListener('pointerdown', e => {
             if (e.pointerType === 'touch') { touchDown(e); return; }

@@ -971,7 +971,7 @@ window.EFTForge.atlas = (function () {
 
     // Two clicks to act, like the main app's delete buttons: the first turns the button
     // red and asks to confirm; it reverts after 3 s or when the pointer leaves.
-    const _confirmTimers = new WeakMap();   // button -> its pending revert
+    const _confirmDisarms = new WeakMap();   // button -> what unhooks its pending revert
 
     function confirmClick(btn, action) {
         if (btn.dataset.confirming === '1') {
@@ -986,20 +986,22 @@ window.EFTForge.atlas = (function () {
         btn.style.background = '#3d0f0f';
         btn.style.color = '#eee';
         btn.style.borderColor = '#f44336';
-        _confirmTimers.set(btn, setTimeout(() => clearConfirm(btn), 3000));
-        btn.addEventListener('mouseleave', () => clearConfirm(btn), { once: true });
+        _confirmDisarms.set(btn, EFTForge.interact.armConfirm(btn, () => clearConfirm(btn)));
     }
 
     function clearConfirm(btn) {
-        clearTimeout(_confirmTimers.get(btn));
-        _confirmTimers.delete(btn);
-        if (btn.dataset.confirming !== '1') return;
-        delete btn.dataset.confirming;
-        btn.textContent = btn.dataset.confirmLabel || '';
-        delete btn.dataset.confirmLabel;
-        btn.style.background = '';
-        btn.style.color = '';
-        btn.style.borderColor = '';
+        const disarm = _confirmDisarms.get(btn);
+        _confirmDisarms.delete(btn);
+        if (btn.dataset.confirming === '1') {
+            delete btn.dataset.confirming;
+            btn.textContent = btn.dataset.confirmLabel || '';
+            delete btn.dataset.confirmLabel;
+            btn.style.background = '';
+            btn.style.color = '';
+            btn.style.borderColor = '';
+        }
+        // The mark is gone first, so unhooking doesn't call us again
+        if (disarm) disarm();
     }
 
     function removeKey() {

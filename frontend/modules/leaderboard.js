@@ -411,11 +411,7 @@ window.EFTForge.leaderboard = (function () {
             const allOpt = document.createElement('div');
             allOpt.className = 'lb-gun-option' + (_gunFilter === 'all' ? ' selected' : '');
             allOpt.textContent = t('lb.gunFilterAll');
-            allOpt.addEventListener('mousedown', function (e) {
-                e.preventDefault();
-                _setGunFilter('all');
-                dropdown.classList.remove('open');
-            });
+            allOpt.addEventListener('click', function () { _pick('all'); });
             dropdown.appendChild(allOpt);
 
             const filtered = q
@@ -426,12 +422,7 @@ window.EFTForge.leaderboard = (function () {
                 const opt = document.createElement('div');
                 opt.className = 'lb-gun-option' + (_gunFilter === gun.id ? ' selected' : '');
                 opt.textContent = gun.name;
-                opt.addEventListener('mousedown', function (e) {
-                    e.preventDefault();
-                    _setGunFilter(gun.id);
-                    dropdown.classList.remove('open');
-                    input.blur();
-                });
+                opt.addEventListener('click', function () { _pick(gun.id); });
                 dropdown.appendChild(opt);
             });
         }
@@ -446,11 +437,31 @@ window.EFTForge.leaderboard = (function () {
             dropdown.classList.add('open');
         });
 
+        // A press in the list takes the focus from the input (a mouse's at once, a finger's
+        // tap a moment later) before its click picks the gun, so the list stays open through
+        // it. A finger scrolling the list never clicks, so it never picks.
+        let pressInList = false;
+        function _close() {
+            pressInList = false;
+            dropdown.classList.remove('open');
+            // restore the display label once the input is left
+            if (document.activeElement !== input) _updateGunInputLabel();
+        }
+        function _pick(gunId) {
+            _setGunFilter(gunId);
+            _close();
+            input.blur();
+        }
+        dropdown.addEventListener('pointerdown', function () { pressInList = true; });
+        document.addEventListener('pointerdown', function (e) {
+            if (!dropdown.classList.contains('open')) return;
+            const target = /** @type {Node} */ (e.target);
+            if (input.contains(target) || dropdown.contains(target)) return;
+            _close();
+        }, true);
+
         input.addEventListener('blur', function () {
-            // slight delay so mousedown on options fires first
-            setTimeout(function () { dropdown.classList.remove('open'); }, 150);
-            // restore display label on blur
-            _updateGunInputLabel();
+            if (!pressInList) _close();
         });
 
         // clear input text when focused so user can type a new search

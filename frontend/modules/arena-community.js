@@ -471,8 +471,7 @@ window.EFTForge.arenaCommunity = (function () {
             btn.innerHTML = label;
             btn.classList.remove('confirming');
         };
-        setTimeout(reset, 3000);
-        btn.addEventListener('mouseleave', reset, { once: true });
+        EFTForge.interact.armConfirm(btn, reset);
     }
 
     /* ===========================
