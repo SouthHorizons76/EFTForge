@@ -767,6 +767,16 @@ def file_stamp(file_path: str) -> str:
     return f"{os.path.basename(file_path)}:{stat.st_mtime_ns}:{stat.st_size}"
 
 
+# Bumped whenever this file reads a snapshot into tarkov.db differently, so a deploy applies
+# the snapshot it already has again instead of waiting for new game data
+APPLY_VERSION = 2
+
+
+def applied_stamp(file_path: str) -> str:
+    """What applied_snapshot()["stamp"] holds once this code has applied file_path."""
+    return f"{file_stamp(file_path)}|apply{APPLY_VERSION}"
+
+
 def _applied_file() -> str:
     from config import RUNTIME_DIR
 
@@ -848,7 +858,7 @@ def apply_to_main_db(db, file_path: str) -> int:
     db.commit()
 
     record = {
-        "stamp": file_stamp(file_path),
+        "stamp": applied_stamp(file_path),
         "version": data.snapshot.get("version"),
         "detected": data.snapshot.get("detected"),
         "applied_at": time.time(),

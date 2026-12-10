@@ -151,10 +151,10 @@ def fetch_remote(game: str, session: requests.Session | None = None) -> bool:
 def apply_game_snapshot() -> bool:
     """Apply the main game snapshot to tarkov.db if it isn't the one applied last."""
     from database import SessionLocal
-    from game_snapshot import applied_snapshot, apply_to_main_db, file_stamp, pick_snapshot_file
+    from game_snapshot import applied_snapshot, applied_stamp, apply_to_main_db, pick_snapshot_file
 
     file_path = pick_snapshot_file(GAME_SNAPSHOT_PATH) if GAME_SNAPSHOT_PATH else None
-    if not file_path or applied_snapshot().get("stamp") == file_stamp(file_path):
+    if not file_path or applied_snapshot().get("stamp") == applied_stamp(file_path):
         return False
     from services import sync
 
