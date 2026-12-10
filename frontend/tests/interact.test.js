@@ -96,6 +96,17 @@ test("a right click fires at the cursor and blocks the browser's menu", () => {
     assert.equal(calls[0].y, 6);
 });
 
+test("noMenu blocks the browser's menu where asked, and unhooks", () => {
+    const { interact } = load();
+    const root = new FakeEl();
+    const inside = new FakeEl("view", root);
+    const unhook = interact.noMenu(root, { when: (t) => !!t.closest(".view") });
+    assert.equal(fire(root, "contextmenu", inside).defaultPrevented, true);
+    assert.equal(fire(root, "contextmenu", root).defaultPrevented, false);
+    unhook();
+    assert.equal(fire(root, "contextmenu", inside).defaultPrevented, false);
+});
+
 test("the context menu key fires at the target's center", () => {
     const { interact } = load();
     const root = new FakeEl();

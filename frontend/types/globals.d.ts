@@ -100,6 +100,7 @@ interface EFTForgeInteract {
     onSecondary(root: Element, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, removes?: ((target: Element, origin: Element) => HTMLElement | null) | null }): () => void;
     onLongPress(root: Element | Document, handler: (e: SecondaryEvent) => void, options?: { selector?: string | null, delay?: number, skip?: ((target: Element | Document, origin: Element) => boolean) | null, capture?: boolean }): () => void;
     hovers(e: PointerEvent | null | undefined): boolean;
+    noMenu(root: Element | Document, options?: { when?: ((target: Element) => boolean) | null }): () => void;
     onHover<T extends Element | Document>(root: T, handlers: { enter?: ((e: PointerEvent, el: any) => void) | null, move?: ((e: PointerEvent, el: any) => void) | null, leave?: ((e: PointerEvent, el: any) => void) | null }, options?: { selector?: string | null }): () => void;
     pressDrag(e: PointerEvent, options?: { onMove?: ((e: PointerEvent) => void) | null, onEnd?: ((e: PointerEvent) => void) | null, onCancel?: (() => void) | null, hold?: number | null, tolerance?: number }): () => void;
     placeFloating(anchor: FloatAnchor, size: { width: number, height: number }, viewport: { width: number, height: number }, options?: FloatOptions): { left: number, top: number, side: FloatSide };

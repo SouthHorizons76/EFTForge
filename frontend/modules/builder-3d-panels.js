@@ -8,11 +8,16 @@ window.EFTForge = window.EFTForge || {};
 //   - view buttons: hide slots, sight picture, reset view
 //   - sight bar: sight switching, scope modes, zoom, ADS simulation switch
 //   - ADS panel: aim state, arm stamina, breath, skills
-//   - range panel: target distance, paper target, range world on or off (and the key
-//     colour behind the weapon while it is off), aspect ratio
+//   - settings modal: the range (target distance, paper target, range world on or off and the
+//     key colour behind the weapon while it is off), display, and the ADS simulation's settings
 //   - tactical devices: power and mode per light or laser
 //   - muzzle smoke and flash (sight picture): what to show of them, and how much each shot makes
 //   - recoil overview (sight picture): where each shot of the string being fired landed, and its statistics
+//   - touch controls (sight picture, ADS simulation, finger input): aim, fire, breath and
+//     reload, drawn by the viewer itself (setTouchControls), so they and the finger turning
+//     the view are one touch
+// In the narrow layout every panel, the stats dock included, opens from one tab bar at the
+// bottom as a sheet, one at a time, and nothing drags.
 // ============================================================
 
 (function () {
@@ -20,7 +25,6 @@ window.EFTForge = window.EFTForge || {};
     const TACTICAL_FOLD_KEY = "eftforge_b3d_tactical_collapsed";
     const TACTICAL_POS_KEY = "eftforge_b3d_tactical_pos"; // {orbit: [fx, fy], sight: [fx, fy]}
     const ADS_POS_KEY = "eftforge_b3d_ads_pos";           // {sight: [fx, fy]}
-    const RANGE_POS_KEY = "eftforge_b3d_range_pos";       // {sight: [fx, fy]}
     const SMOKE_POS_KEY = "eftforge_b3d_smoke_pos";       // {sight: [fx, fy]}
     const OVERVIEW_POS_KEY = "eftforge_b3d_overview_pos"; // {sight: [fx, fy]}
     const BINDINGS_KEY = "eftforge_b3d_key_bindings";     // {action: binding}: the range's key bindings
@@ -31,6 +35,8 @@ window.EFTForge = window.EFTForge || {};
     const OVERVIEW_PLOT = 240;                            // the plot's side, CSS pixels
     const OVERVIEW_COLOR = "#ff3df2";                     // the plot's impacts
     const SMOKE_SHOWN_KEY = "eftforge_b3d_smoke_shown";
+    const BREATH_KEY = "eftforge_b3d_breath";             // {touch, mouse}: the breath key's mode for each input
+    const FOLDS_KEY = "eftforge_b3d_folds";               // {ads, overview}: panels folded to their heading
     const MUZZLE_SHOW_KEY = "eftforge_b3d_muzzle_show"; // {smoke, flash}: which the viewer draws
     const SMOKE_TAB_KEY = "eftforge_b3d_smoke_tab";       // "smoke" or "flash": the stats shown while both draw
     const FPS_KEY = "eftforge_b3d_game_fps";             // the game frame rate the overswing follows; 0 follows the display
@@ -126,6 +132,9 @@ window.EFTForge = window.EFTForge || {};
     }
 
     const _send = (...a) => _api?.send(...a);
+    // Key hints on our buttons ("(H)", "(Esc)") only where there's a mouse, so a keyboard is likely.
+    const _hints = () => EFTForge.shell.input().hover;
+    const _narrow = () => EFTForge.shell.isNarrow();
 
     // --------------------------------------------------------- view buttons
 
@@ -146,17 +155,17 @@ window.EFTForge = window.EFTForge || {};
         if (!_viewBtns) return;
         const sight = _s.mode === "sight";
         const slots = _viewBtns.querySelector('[data-act="slots"]');
-        _txt(slots, `${_t(_s.slotsHidden ? "b3d.showSlots" : "b3d.hideSlots")} (H)`);
+        _txt(slots, _t(_s.slotsHidden ? "b3d.showSlots" : "b3d.hideSlots") + (_hints() ? " (H)" : ""));
         slots.hidden = sight;
         const settings = /** @type {HTMLElement} */ (_viewBtns.querySelector('[data-act="settings"]'));
         _txt(settings, _t("b3d.settings"));
-        _tip(settings, _t("b3d.settingsTip"));
-        settings.hidden = !(sight && _s.ads?.on);
+        _tip(settings, _t(_hints() ? "b3d.settingsTip" : "b3d.settingsTipTouch"));
+        settings.hidden = !sight;
         const hideUi = _viewBtns.querySelector('[data-act="hideui"]');
         _txt(hideUi, _t("b3d.hideUi"));
         hideUi.hidden = !sight;
         const sightBtn = _viewBtns.querySelector('[data-act="sight"]');
-        _txt(sightBtn, sight ? `${_t("b3d.exitSight")} (Esc)` : _withKey(_t("b3d.sight"), "range"));
+        _txt(sightBtn, sight ? _t("b3d.exitSight") + (_hints() ? " (Esc)" : "") : _withKey(_t("b3d.sight"), "range"));
         sightBtn.hidden = !sight && !_s.hasSights;
         // The ADS simulation places the eye itself: nothing to reset.
         const reset = _viewBtns.querySelector('[data-act="reset"]');
@@ -183,6 +192,7 @@ window.EFTForge = window.EFTForge || {};
                 _write(SMOKE_SHOWN_KEY, _s.smokeShown ? "1" : "0");
                 if (_s.smokeShown) _s.smokeCollapsed = false;
                 _renderSmoke();
+                _renderSheet();
             } }),
             el("button.b3d-chip.b3d-overview-btn", { onclick: () => _setOverview({ on: !_s.overview?.on }) }),
         ]);
@@ -244,13 +254,45 @@ window.EFTForge = window.EFTForge || {};
         for (const b of _sightBar.querySelectorAll(".b3d-zoom-end")) b.classList.toggle("active", z.factor === Number(b.dataset.end));
     }
 
+    // --------------------------------------------------------- folding
+
+    // Every panel over the range folds down to its heading, out of the way of the sight
+    // picture: the tactical devices and the smoke panel draw it themselves, these two are
+    // folded by a class (.b3d-foldable.collapsed in styles.css). Only the wide layout folds:
+    // the narrow one's sheet shows one panel at a time already.
+    let _folds = {};
+    try { _folds = JSON.parse(_read(FOLDS_KEY)) || {}; } catch { /* none folded */ }
+
+    function _foldButton(key) {
+        return el("button.b3d-chip.b3d-fold", { type: "button", dataset: { fold: key }, onclick: () => {
+            _folds = { ..._folds, [key]: !_folds[key] };
+            _write(FOLDS_KEY, JSON.stringify(_folds));
+            _renderFolds();
+        } });
+    }
+
+    function _renderFolds() {
+        for (const [key, panel, drag] of [["ads", _adsPanel, ADS_DRAG], ["overview", _overviewPanel, OVERVIEW_DRAG]]) {
+            if (!panel) continue;
+            const folded = !!_folds[key];
+            panel.classList.toggle("collapsed", folded);
+            const btn = panel.querySelector(`[data-fold="${key}"]`);
+            if (btn) {
+                _txt(btn, folded ? "▾" : "▴");
+                _tip(btn, _t(folded ? "b3d.expand" : "b3d.collapse"));
+            }
+            _place(drag);
+        }
+        _place(SMOKE_DRAG);
+    }
+
     // --------------------------------------------------------- ADS panel
 
     let _adsPanel = null;
-    function _pair(labelKey, attr, send, modes = ["toggle", "hold"], value = m => m) {
+    function _pair(labelKey, attr, send, modes = ["toggle", "hold"], value = m => m, picked = null) {
         return el("div.b3d-ads-row", {}, [
             el("span.b3d-ads-name", { dataset: { label: labelKey } }),
-            ...modes.map(m => el("button.b3d-chip", { dataset: { [attr]: m }, onclick: () => _send(send, value(m)) })),
+            ...modes.map(m => el("button.b3d-chip", { dataset: { [attr]: m }, onclick: () => { _send(send, value(m)); picked?.(m); } })),
         ]);
     }
     function _poolRow(pool, labelKey, maxTip, drainTip) {
@@ -283,8 +325,8 @@ window.EFTForge = window.EFTForge || {};
             skills.append(el("span.b3d-skill-name", { dataset: { key, label, tipKey: tip } }), input, el("span.b3d-skill-level", { dataset: { key } }));
         }
         // The panel keeps what changes while shooting; the rest is in the settings modal.
-        _adsPanel = el("div.b3d-panel.b3d-adspanel", {}, [
-            el("div.b3d-ads-head", {}, [el("span.b3d-ads-state")]),
+        _adsPanel = el("div.b3d-panel.b3d-adspanel.b3d-sheet-panel.b3d-foldable", {}, [
+            el("div.b3d-ads-head", {}, [el("span.b3d-ads-state"), _foldButton("ads")]),
             _pair("b3d.stance", "stance", "setStance", STANCES),
             _pair("b3d.fireMode", "fireMode", "setFireMode", FIRE_MODES),
             // Off, the weapon holds what its magazine takes and has to be reloaded (R).
@@ -315,7 +357,7 @@ window.EFTForge = window.EFTForge || {};
                 el("div.modal-body", {}, [el("div.b3d-settings-col", {}, [
                     section("b3d.setControls", [
                         _pair("b3d.aimKey", "aimMode", "setAimMode"),
-                        _pair("b3d.breathKey", "breathMode", "setBreathMode"),
+                        _pair("b3d.breathKey", "breathMode", "setBreathMode", undefined, undefined, _saveBreath),
                         _sensRow("hip", "b3d.sensHip", "b3d.sensHipTip"),
                         _sensRow("aim", "b3d.sensAim", "b3d.sensAimTip"),
                         _sensRow("optic", "b3d.sensOptic", "b3d.sensOpticTip", 1),
@@ -353,6 +395,11 @@ window.EFTForge = window.EFTForge || {};
                 ])]),
             ]),
         ]);
+        // Everything but the display (and the range, added later) is the ADS simulation's, and
+        // hides while the fixed eye is on (.b3d-no-ads).
+        for (const sec of _settings.querySelectorAll(".modal-section")) {
+            if (!sec.classList.contains("b3d-display-section")) sec.classList.add("b3d-ads-only");
+        }
         _settings.addEventListener("click", (e) => { if (e.target === _settings) _closeSettings(); });
         _makeDraggable(ADS_DRAG);
         _root.append(_adsPanel);
@@ -570,7 +617,7 @@ window.EFTForge = window.EFTForge || {};
 
     // A button's text with its key after it, while that key is bound.
     function _withKey(text, action) {
-        const b = _s.keyBinds?.[action];
+        const b = _hints() && _s.keyBinds?.[action];
         return b ? `${text} (${keyLabel(b)})` : text;
     }
 
@@ -591,7 +638,7 @@ window.EFTForge = window.EFTForge || {};
         _settings.hidden = false;
         window.addEventListener("keydown", _settingsKey, true);
         _renderAds();
-        _renderDisplay();
+        _renderRange();
         _renderBindings();
     }
 
@@ -687,7 +734,12 @@ window.EFTForge = window.EFTForge || {};
         if (!_adsPanel) return;
         const show = !!st?.on && _s.mode === "sight";
         _adsPanel.hidden = !show;
-        if (!show) { _closeSettings(); return; }
+        _settings?.classList.toggle("b3d-no-ads", !show);
+        if (!show) {
+            // The modal holds the range too, so it stays open on the fixed eye.
+            if (_s.mode !== "sight") _closeSettings();
+            return;
+        }
         // The panel and the settings modal, drawn as one.
         const $ = (sel) => _adsPanel.querySelector(sel) || _settings.querySelector(sel);
         const $$ = (sel) => /** @type {HTMLElement[]} */ ([..._adsPanel.querySelectorAll(sel), ..._settings.querySelectorAll(sel)]);
@@ -737,8 +789,13 @@ window.EFTForge = window.EFTForge || {};
         /** @type {HTMLElement} */ (_adsPanel.querySelector(".b3d-anims")).hidden = !anims.length;
         _adsPanel.querySelector(".b3d-anims .custom-select-wrapper")?.classList.toggle("b3d-anim-playing", !!st.animation);
         // The FOV row shares their look but not their setting (it is drawn below).
+        // A finger turns the view and pinches the zoom with the same settings: under touch
+        // they're named for it.
+        const touchSens = EFTForge.shell.input().coarse;
         for (const row of $$(".b3d-sens-row:not(.b3d-fov-row)")) {
-            _tip(row, _t(row.dataset.tipKey));
+            const name = /** @type {HTMLElement} */ (row.querySelector(".b3d-ads-name"));
+            _txt(name, _t(name.dataset.label + (touchSens ? "Touch" : "")));
+            _tip(row, _t(row.dataset.tipKey + (touchSens ? "Touch" : "")));
             const box = /** @type {HTMLInputElement} */ (row.querySelector("[data-sens]"));
             const slider = /** @type {HTMLInputElement} */ (row.querySelector("[data-sens-slider]"));
             const v = st.lookSensitivity?.[box.dataset.sens];
@@ -826,8 +883,8 @@ window.EFTForge = window.EFTForge || {};
     function _buildRangePanel() {
         const slider = el("input.b3d-range-slider", { type: "range", min: "0", max: "1000", step: "1", value: "0" });
         slider.addEventListener("input", () => { if (_s.range) _send("setRange", { distance: _toDistance(Number(slider.value), _s.range) }); });
-        _rangePanel = el("div.b3d-panel.b3d-rangepanel", {}, [
-            el("div.b3d-panel-head", {}, [el("span.b3d-mini-title", { dataset: { label: "b3d.range" } }), el("span.b3d-range-dist")]),
+        _rangePanel = el("div.modal-section.b3d-range-section", {}, [
+            el("div.b3d-range-head", {}, [el("div.modal-label", { dataset: { label: "b3d.range" } }), el("span.b3d-range-dist")]),
             slider,
             el("div.b3d-chip-row.b3d-presets"),
             el("div.b3d-chip-row.b3d-targets"),
@@ -838,8 +895,7 @@ window.EFTForge = window.EFTForge || {};
             el("button.b3d-chip.b3d-clear-decals", { dataset: { tipKey: "b3d.clearDecalsTip" }, onclick: () => _send("clearDecals") })]),
             _buildKeyRow(),
         ]);
-        _makeDraggable(RANGE_DRAG);
-        _root.append(_rangePanel);
+        _settings.querySelector(".b3d-settings-col").prepend(_rangePanel);
     }
 
     function _setFps(v) {
@@ -907,8 +963,9 @@ window.EFTForge = window.EFTForge || {};
     }
 
     function _renderRange() {
-        if (!_rangePanel) return;
-        _rangePanel.hidden = _s.mode !== "sight";
+        // Every shot sends the range's state: we draw it only while the settings show it
+        // (opening them draws it).
+        if (!_rangePanel || !_settings || _settings.hidden) return;
         for (const n of _rangePanel.querySelectorAll("[data-label]")) n.textContent = _t(n.dataset.label);
         const st = _s.range;
         if (st) {
@@ -955,8 +1012,6 @@ window.EFTForge = window.EFTForge || {};
             if (key && document.activeElement !== custom) custom.value = key;
         }
         _renderDisplay();
-        _place(RANGE_DRAG);
-        _place(SMOKE_DRAG);
     }
 
     // --------------------------------------------------------- tactical devices
@@ -990,7 +1045,7 @@ window.EFTForge = window.EFTForge || {};
     function _renderTactical() {
         if (!_root) return;
         const devices = _s.devices || [];
-        if (!_tacPanel) { _tacPanel = el("div.b3d-panel.b3d-tactical"); _makeDraggable(TACTICAL_DRAG); _root.append(_tacPanel); }
+        if (!_tacPanel) { _tacPanel = el("div.b3d-panel.b3d-tactical.b3d-sheet-panel"); _makeDraggable(TACTICAL_DRAG); _root.append(_tacPanel); }
         _tacPanel.hidden = !devices.length;
         _tacPanel.classList.toggle("sight", _s.mode === "sight");
         _tacPanel.classList.toggle("collapsed", _s.tacticalCollapsed);
@@ -1050,9 +1105,10 @@ window.EFTForge = window.EFTForge || {};
             power.classList.toggle("active", device.on);
             top.append(power);
             const current = device.modes[device.mode];
-            const row = el(`div.b3d-tac-device${device.on ? ".powered" : ""}`, {
-                onmouseenter: () => _hoverDevice(device.id), onmouseleave: () => _hoverDevice(null),
-            }, [top, el("div.b3d-tac-mode", { text: current ? _emitterName(current, device.mode) + (_infraredOnly(current) ? " · IR" : "") : "" })]);
+            const row = el(`div.b3d-tac-device${device.on ? ".powered" : ""}`, {},
+                [top, el("div.b3d-tac-mode", { text: current ? _emitterName(current, device.mode) + (_infraredOnly(current) ? " · IR" : "") : "" })]);
+            // A tap sends hover events too, which would leave the part marked
+            EFTForge.interact.onHover(row, { enter: () => _hoverDevice(device.id), leave: () => _hoverDevice(null) });
             list.append(row);
         });
         _tacPanel.append(list);
@@ -1131,7 +1187,7 @@ window.EFTForge = window.EFTForge || {};
     function _renderSmoke() {
         if (!_root) return;
         const st = _s.smoke;
-        if (!_smokePanel) { _smokePanel = el("div.b3d-panel.b3d-smoke"); _makeDraggable(SMOKE_DRAG); _root.append(_smokePanel); }
+        if (!_smokePanel) { _smokePanel = el("div.b3d-panel.b3d-smoke.b3d-sheet-panel"); _makeDraggable(SMOKE_DRAG); _root.append(_smokePanel); }
         _renderSmokeButton();
         _smokePanel.hidden = !st || _s.mode !== "sight" || !_s.smokeShown || !_s.ads?.on;
         _smokePanel.classList.toggle("collapsed", _s.smokeCollapsed);
@@ -1367,8 +1423,8 @@ window.EFTForge = window.EFTForge || {};
     }
 
     function _buildOverviewPanel() {
-        _overviewPanel = el("div.b3d-panel.b3d-overview", {}, [
-            el("div.b3d-panel-head", {}, [el("span.b3d-mini-title"), el("span.b3d-overview-dist")]),
+        _overviewPanel = el("div.b3d-panel.b3d-overview.b3d-sheet-panel.b3d-foldable", {}, [
+            el("div.b3d-panel-head", {}, [el("span.b3d-mini-title"), el("span.b3d-overview-dist"), _foldButton("overview")]),
             el("canvas.b3d-overview-plot"),
             el("div.b3d-overview-empty"),
             el("div.b3d-smoke-rows"),
@@ -1417,16 +1473,16 @@ window.EFTForge = window.EFTForge || {};
             b.classList.toggle("active", Number(b.dataset.pause) === st.pause);
         }
         _overviewPanel.querySelector(".b3d-smoke-note").textContent = _t("b3d.ovNote");
-        _place(OVERVIEW_DRAG);
+        _renderFolds();
     }
 
-    // Left where the stylesheet has it, the panel goes in the right column: above the range
-    // panel and below the tactical devices, scrolling when the room between them runs short.
+    // Left where the stylesheet has it, the panel goes in the right column: above the view
+    // buttons and below the tactical devices, scrolling when the room between them runs short.
     function _placeSmokeDefault() {
+        if (_narrow()) return; // the sheet places it
         const H = _root.clientHeight, st = _smokePanel.style;
-        const range = _rangePanel && !_rangePanel.hidden ? _rangePanel : null;
         const tac = _tacPanel && !_tacPanel.hidden ? _tacPanel : null;
-        const bottom = range ? H - range.offsetTop + PANEL_MARGIN : 60;
+        const bottom = 60;
         const top = tac ? tac.offsetTop + tac.offsetHeight + PANEL_MARGIN : 96;
         st.bottom = bottom + "px";
         st.maxHeight = Math.max(80, H - bottom - top) + "px";
@@ -1434,17 +1490,16 @@ window.EFTForge = window.EFTForge || {};
 
     // --------------------------------------------------------- dragged panels
 
-    // The tactical devices, the ADS panel and the range panel drag like the stats dock.
+    // The tactical devices, the ADS, recoil and smoke panels drag like the stats dock.
     // Each remembers where it was left (a fraction of the view) under its storage key, by
     // spot: the tactical panel keeps one per view mode, since the sight view gives it a
     // default place of its own. A double-click puts a panel back where the stylesheet has it.
     const TACTICAL_DRAG = { key: TACTICAL_POS_KEY, panel: () => _tacPanel, spot: () => (_s.mode === "sight" ? "sight" : "orbit") };
     const ADS_DRAG = { key: ADS_POS_KEY, panel: () => _adsPanel, spot: () => "sight" };
-    const RANGE_DRAG = { key: RANGE_POS_KEY, panel: () => _rangePanel, spot: () => "sight" };
     const SMOKE_DRAG = { key: SMOKE_POS_KEY, panel: () => _smokePanel, spot: () => "sight", place: () => _placeSmokeDefault() };
     const OVERVIEW_DRAG = { key: OVERVIEW_POS_KEY, panel: () => _overviewPanel, spot: () => "sight" };
     // The smoke panel last: its own place depends on the others'.
-    const DRAGGED = [TACTICAL_DRAG, ADS_DRAG, RANGE_DRAG, OVERVIEW_DRAG, SMOKE_DRAG];
+    const DRAGGED = [TACTICAL_DRAG, ADS_DRAG, OVERVIEW_DRAG, SMOKE_DRAG];
 
     function _positions(d) {
         if (!d.saved) { try { d.saved = JSON.parse(_read(d.key)) || {}; } catch { d.saved = {}; } }
@@ -1460,7 +1515,7 @@ window.EFTForge = window.EFTForge || {};
     function _place(d) {
         const panel = d.panel();
         if (!panel || !_root || panel.hidden) return;
-        const pos = _positions(d)[d.spot()];
+        const pos = _narrow() ? null : _positions(d)[d.spot()];
         const st = panel.style;
         if (!pos) {
             st.left = st.top = st.right = st.bottom = st.maxHeight = "";
@@ -1480,6 +1535,8 @@ window.EFTForge = window.EFTForge || {};
     function _startsDrag(e) {
         const t = e.target;
         if (!(t instanceof Element) || t.closest("button, input, select, a, [role=button]")) return false;
+        // A finger drags a panel by its heading only: the rest scrolls under it.
+        if (e.pointerType === "touch" && !t.closest(".b3d-panel-head, .b3d-ads-head")) return false;
         if (t.scrollHeight > t.clientHeight && e.offsetX >= t.clientWidth) return false;
         return getComputedStyle(t).cursor !== "pointer";
     }
@@ -1488,11 +1545,11 @@ window.EFTForge = window.EFTForge || {};
     function _makeDraggable(d) {
         const panel = d.panel();
         panel.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0 || !_startsDrag(e)) return;
+            if (e.button !== 0 || _narrow() || !_startsDrag(e)) return;
             _drag = { d, panel, x: e.clientX, y: e.clientY, left: panel.offsetLeft, top: panel.offsetTop, moved: false, id: e.pointerId };
         });
         panel.addEventListener("dblclick", (e) => {
-            if (!_startsDrag(e)) return;
+            if (_narrow() || !_startsDrag(e)) return;
             _savePosition(d, null);
             _place(d);
         });
@@ -1526,6 +1583,96 @@ window.EFTForge = window.EFTForge || {};
     };
     document.addEventListener("pointerup", _endDrag);
     document.addEventListener("pointercancel", _endDrag);
+
+    // --------------------------------------------------------- sheet (narrow layout)
+
+    // Every panel that floats over a wide view opens from one tab bar at the bottom of a
+    // narrow one, one at a time: the current build (builder-3d.js's stats dock) and the
+    // tactical devices, and in the sight picture the ADS, smoke and recoil panels.
+    // A tab shows while its panel would show; tapping the open tab closes the sheet. CSS
+    // does the rest (.b3d-sheet-on), so the wide layout never notices.
+    /** @type {[string, string, () => HTMLElement | null][]} */
+    const SHEET = [
+        ["build", "b3d.sheetBuild", () => _dock],
+        ["ads", "b3d.sheetAds", () => _adsPanel],
+        ["overview", "b3d.sheetOverview", () => _overviewPanel],
+        ["smoke", "b3d.sheetSmoke", () => _smokePanel],
+        ["tactical", "b3d.sheetTactical", () => _tacPanel],
+    ];
+    let _dock = null, _sheetTabs = null, _sheet = null, _sheetKey = "";
+
+    function _buildSheet() {
+        _sheetTabs = el("div.b3d-sheet-tabs", { role: "tablist" });
+        _sheetTabs.addEventListener("click", (e) => {
+            const tab = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-tab]"));
+            if (!tab) return;
+            _sheet = _sheet === tab.dataset.tab ? null : tab.dataset.tab;
+            _renderSheet();
+        });
+        _root.append(_sheetTabs);
+    }
+
+    function _renderSheet() {
+        if (!_sheetTabs) return;
+        const tabs = SHEET.filter(([, , panel]) => {
+            const p = panel();
+            return p && !p.hidden && p.isConnected;
+        });
+        if (!tabs.some(([key]) => key === _sheet)) _sheet = null;
+        const key = tabs.map(([k]) => k).join(",") + "|" + EFTForge.state.lang;
+        if (key !== _sheetKey) {
+            _sheetKey = key;
+            _sheetTabs.replaceChildren(...tabs.map(([k, label]) => el("button.b3d-sheet-tab", {
+                type: "button", role: "tab", text: _t(label), dataset: { tab: k } })));
+        }
+        for (const b of /** @type {NodeListOf<HTMLElement>} */ (_sheetTabs.querySelectorAll("[data-tab]"))) {
+            b.classList.toggle("active", b.dataset.tab === _sheet);
+            b.setAttribute("aria-selected", String(b.dataset.tab === _sheet));
+        }
+        for (const [k, , panel] of SHEET) panel()?.classList.toggle("b3d-sheet-on", k === _sheet);
+        document.body.classList.toggle("b3d-sheet-open", !!_sheet);
+    }
+
+    // --------------------------------------------------------- touch controls
+
+    // The ADS simulation's aim, fire, breath and reload as buttons for a finger. The viewer
+    // draws them inside its frame (setTouchControls): a browser keeps every finger of a touch
+    // in the page the first one came down in, so buttons on our page could never fire while
+    // another finger turns the view. We switch them on for touch input, in our words, clear
+    // of the optimizer's edge tab.
+    let _touchKey = "";
+    // The breath key's mode is kept for touch and mouse apart: a finger holding Breath down
+    // while others aim and fire is one too many, so touch starts on toggle. A mouse with no
+    // choice of ours keeps whatever the viewer has saved.
+    let _breathKey = "";
+    function _savedBreath() {
+        try { return JSON.parse(_read(BREATH_KEY)) || {}; } catch { return {}; }
+    }
+    function _saveBreath(mode) {
+        const saved = _savedBreath();
+        saved[EFTForge.shell.input().coarse ? "touch" : "mouse"] = mode;
+        _write(BREATH_KEY, JSON.stringify(saved));
+        _breathKey = "";
+    }
+    function _sendBreath() {
+        if (!_api) return;
+        const touch = EFTForge.shell.input().coarse;
+        const mode = touch ? (_savedBreath().touch || "toggle") : _savedBreath().mouse;
+        const key = `${touch}:${mode}`;
+        if (key === _breathKey) return;
+        _breathKey = key;
+        if (mode) _send("setBreathMode", mode);
+    }
+    function _sendTouch() {
+        if (!_api) return;
+        const on = EFTForge.shell.input().coarse;
+        const labels = { aim: _t("b3d.touchAim"), fire: _t("b3d.touchFire"), breath: _t("b3d.touchBreath"), reload: _t("b3d.touchReload") };
+        const right = (parseFloat(getComputedStyle(_root).getPropertyValue("--b3d-edge")) || 0) + 16;
+        const key = JSON.stringify([on, labels, right]);
+        if (key === _touchKey) return;
+        _touchKey = key;
+        _send("setTouchControls", { on, labels, right });
+    }
 
     // --------------------------------------------------------- stacking
 
@@ -1578,7 +1725,7 @@ window.EFTForge = window.EFTForge || {};
         _send("setEscapeHeld", on);
         if (on && _s.diagOpen) _send("setAdsDiagnosticsPanel", false);
         if (_unhide) {
-            _unhide.querySelector("button").textContent = `${_t("b3d.showUi")} (Esc)`;
+            _unhide.querySelector("button").textContent = _t("b3d.showUi") + (_hints() ? " (Esc)" : "");
             if (on) _showUnhide(true);
             else { clearTimeout(_unhideTimer); _unhide.classList.remove("shown"); }
         }
@@ -1594,11 +1741,20 @@ window.EFTForge = window.EFTForge || {};
         _renderTactical();
         _renderSmoke();
         _renderOverview();
+        _sendTouch();
+        _sendBreath();
+        _renderFolds();
+        _renderSheet();
     }
 
     function mount(root, api) {
         _root = root;
         _api = api;
+        _dock = api.dock || null;
+        _dock?.classList.add("b3d-sheet-panel");
+        _sheet = null;
+        _sheetKey = "";
+        _touchKey = _breathKey = "";
         _stack = [];
         _s.mode = "orbit";
         _s.sight = { mode: "orbit" };
@@ -1615,6 +1771,7 @@ window.EFTForge = window.EFTForge || {};
         _buildAdsPanel();
         _buildRangePanel();
         _buildUnhide();
+        _buildSheet();
         _tacPanel = _smokePanel = _overviewPanel = null;
         _resizeObs = new ResizeObserver(_placeAll);
         _resizeObs.observe(_root);
@@ -1632,12 +1789,17 @@ window.EFTForge = window.EFTForge || {};
         _closeSettings();
         _settings?.remove();
         _settings = null;
+        _dock?.classList.remove("b3d-sheet-panel", "b3d-sheet-on");
+        document.body.classList.remove("b3d-sheet-open");
         _viewBtns = _sightBar = _adsPanel = _rangePanel = _tacPanel = _smokePanel = _overviewPanel = null;
+        _dock = _sheetTabs = null;
+        _sheet = null;
     }
 
     async function onReady() {
         if (!_api) return;
         _root.classList.remove("b3d-waiting");
+        _touchKey = _breathKey = ""; // a fresh viewer has no touch controls yet, nor our breath mode
         _send("setSlotsHidden", _s.slotsHidden);
         _send("setSkills", { ..._savedSkills(), strength: EFTForge.state.currentStrengthLevel ?? 10 });
         _send("setMuzzleEffects", _s.muzzleShow);
@@ -1681,7 +1843,7 @@ window.EFTForge = window.EFTForge || {};
                 _s.sight = data;
                 _renderSightBar();
                 break;
-            case "zoom": _renderZoom(data); break;
+            case "zoom": _renderZoom(data); return; // every frame, and it never changes which panels show
             case "ads": {
                 // The smoke and the overview only show in the simulation.
                 const prev = _s.ads, was = prev?.on;
@@ -1695,8 +1857,9 @@ window.EFTForge = window.EFTForge || {};
                 }
                 break;
             }
-            case "range": _s.range = data; _renderRange(); break;
-            case "display": _s.display = data; _renderRange(); break;
+            // Both only feed the settings now, so the sheet's tabs can't change.
+            case "range": _s.range = data; _renderRange(); return;
+            case "display": _s.display = data; _renderRange(); return;
             case "tactical": _s.devices = data || []; _renderTactical(); break;
             case "smoke": _s.smoke = data || null; _renderSmoke(); break;
             case "recoiloverview": _s.overview = data || null; _renderOverview(); break;
@@ -1706,10 +1869,16 @@ window.EFTForge = window.EFTForge || {};
                 _write(SLOTS_HIDDEN_KEY, _s.slotsHidden ? "1" : "0");
                 _renderViewButtons();
                 break;
-            default: break;
+            default: return;
         }
+        _renderSheet();
     }
 
+    // Crossing between layouts places the panels anew, and a new kind of input shows or hides
+    // the key hints on our buttons.
+    EFTForge.shell.onChange(() => { if (_root) { _renderAll(); _placeAll(); } });
+
     EFTForge.builder3dPanels = { mount, unmount, onReady, onEvent, render: _renderAll, setUiHidden, keyCode, boundCodes, pairedWith,
-        get uiHidden() { return _uiHidden; } };
+        get uiHidden() { return _uiHidden; },
+        get sheetTabs() { return _sheetTabs; } };
 })();

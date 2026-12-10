@@ -3,10 +3,11 @@ window.EFTForge = window.EFTForge || {};
 // ============================================================
 // 3D BUILDER
 //
-// The builder's main mode on desktop: the Kitbash! 3D viewer fills the build area
-// and our own UI floats over it (build controls top left, the current build panel,
-// the attachment table docked on the right, the view panels in builder-3d-panels.js).
-// The 2D workbench stays one click away and the choice is remembered.
+// The Kitbash! 3D viewer fills the build area and our own UI floats over it (build
+// controls top left, the current build panel, the attachment table docked on the right,
+// the view panels in builder-3d-panels.js). In the narrow layout the panels open from a tab
+// bar at the bottom instead and the attachment table is the side page, as in 2D. The 2D
+// workbench stays one click away and the choice is remembered.
 //
 // The viewer is an iframe at config.VIEWER_URL, driven only through its postMessage
 // protocol (Kitbash! spec/viewer-api.md, "Embedding"). We stay the source of truth
@@ -18,6 +19,7 @@ window.EFTForge = window.EFTForge || {};
     const MODE_KEY   = "eftforge_builder_mode";   // "3d" | "2d"
     const PICKER_KEY = "eftforge_b3d_picker";     // "table" | "game"
     const DOCK_KEY   = "eftforge_b3d_stats_dock"; // {pos: [fx, fy], collapsed}
+    const TOPLEFT_KEY = "eftforge_b3d_topleft_hidden"; // "1": the top left controls are tucked away
     const INTRO_KEY  = "eftforge_b3d_intro_done"; // "1" once the first-use intro is through
     const GAME_FILES_KEY = "eftforge_b3d_game_files"; // "1": the viewer reads textures from the player's game install
     const GAME_OFFER_KEY = "eftforge_b3d_game_files_offer"; // "1" once the game files screen was answered
@@ -72,29 +74,76 @@ window.EFTForge = window.EFTForge || {};
     let _native = null;           // {key, parentNode, slot, items, byTpl}
     let _nativeSeq = 0;
 
-    // The 3D view needs the wide layout's room for now
     function _supported() {
-        return !!EFTForge.config.VIEWER_URL && !EFTForge.shell.isNarrow();
+        return !!EFTForge.config.VIEWER_URL;
     }
 
-    // Crossing between layouts: a narrow screen drops back to 2D, and the wide one comes back
-    // to the user's saved mode for a build that's open
-    EFTForge.shell.onChange(({ layoutChanged }) => {
-        if (!layoutChanged) return;
-        const buildArea = _el("left-build-area");
-        const buildOpen = !!EFTForge.state.currentGun && !!buildArea && buildArea.style.display !== "none"
-            && !document.getElementById("main-container")?.classList.contains("no-gun");
-        if (buildOpen) onGunOpen();
-        else {
-            _leave3d();
-            _renderModeToggle();
-        }
+    // Crossing between layouts: the stats dock floats in one and sits in the sheet in the other.
+    // A new kind of input may call for the rotate veil, or let it go.
+    EFTForge.shell.onChange(({ layoutChanged, inputChanged }) => {
+        if (layoutChanged && isActive()) requestAnimationFrame(_placeDock);
+        if (inputChanged) _renderChromeLabels(); // the game files switch comes and goes with it
+        _checkPortrait();
     });
 
+    // --------------------------------------------------------- rotate veil
+
+    // Under a finger the 3D view is a landscape screen's: held upright, a veil in the intro's
+    // look asks for the screen to be turned sideways, with the 2D builder as the way out. The
+    // viewer keeps loading behind it. A mouse never gets it, however tall its window.
+    let _rotate = null;
+    // A phone held upright (faded), an arrow turning it clockwise, and the same phone on its
+    // side: its bottom, with the home line, ends up on the left.
+    const _PHONE_SVG = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+        '<g opacity="0.4"><rect x="1.5" y="1.5" width="7.5" height="12.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>' +
+        '<line x1="4.4" y1="11.6" x2="6.1" y2="11.6" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></g>' +
+        '<rect x="10.5" y="14.5" width="12" height="7.5" rx="1.5" stroke="currentColor" stroke-width="1.4"/>' +
+        '<line x1="12.9" y1="17.4" x2="12.9" y2="19.1" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>' +
+        '<path d="M12.5 3.5A8 8 0 0 1 20.5 11.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+        '<path d="M18.6 9.5L20.5 11.4L22.4 9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+    function _portrait() {
+        const v = EFTForge.shell.viewport();
+        return EFTForge.shell.input().coarse && v.height > v.width;
+    }
+
+    function _checkPortrait() {
+        const want = isActive() && _portrait();
+        if (!want) { _rotate?.remove(); _rotate = null; return; }
+        if (_rotate) return;
+        _rotate = document.createElement("div");
+        _rotate.id = "b3d-rotate";
+        _rotate.setAttribute("role", "dialog");
+        _rotate.setAttribute("aria-modal", "true");
+        _rotate.setAttribute("aria-labelledby", "b3d-rotate-title");
+        _rotate.innerHTML = `
+            <div class="b3d-intro-body">
+                <div class="b3d-intro-folder b3d-rotate-icon">${_PHONE_SVG}</div>
+                <h2 id="b3d-rotate-title" class="b3d-intro-title">${_t("b3d.rotateTitle")}</h2>
+                <p class="b3d-intro-text">${_t("b3d.rotateBody")}</p>
+                <div class="b3d-intro-foot"><div class="b3d-intro-btns">
+                    <button class="modal-btn b3d-intro-btn b3d-rotate-2d" type="button">${_t("b3d.rotate2d")}</button>
+                </div></div>
+            </div>`;
+        _rotate.querySelector(".b3d-rotate-2d").addEventListener("click", () => setMode("2d"));
+        _el("main-container").appendChild(_rotate);
+    }
+
+    // On a narrow screen the attachment table is the side page: leaving it (its back bar, the
+    // back gesture) is done picking, so the slot box leaves its open state with it.
+    let _sideWasOpen = false;
+    new MutationObserver(() => {
+        const open = document.body.classList.contains("side-open");
+        if (_sideWasOpen && !open && isActive() && _tableOpen()) closePicker();
+        _sideWasOpen = open;
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
     // The game files mode needs the viewer on our own origin and a browser that lets a page
-    // read a folder (Chromium's File System Access); elsewhere the switch stays hidden.
+    // read a folder (Chromium's File System Access); elsewhere the switch stays hidden. Nor
+    // under a finger: the game is a PC game, so a touch screen has no install to read.
     function _gameFilesAvailable() {
-        return !!EFTForge.config.VIEWER_GAME_URL && typeof (/** @type {any} */ (window)).showDirectoryPicker === "function";
+        return !!EFTForge.config.VIEWER_GAME_URL && typeof (/** @type {any} */ (window)).showDirectoryPicker === "function"
+            && !EFTForge.shell.input().coarse;
     }
 
     function _viewerUrl() {
@@ -860,8 +909,8 @@ window.EFTForge = window.EFTForge || {};
 
     // No browser context menu anywhere in the 3D viewer, as inside the frame itself. Only the
     // default goes: our own right-click actions (removing a part from the table) still run.
-    document.addEventListener("contextmenu", (e) => {
-        if (isActive() && /** @type {Element} */ (e.target).closest?.("#main-container, .hidden-stats-popover, .b3d-frame-select")) e.preventDefault();
+    EFTForge.interact.noMenu(document, {
+        when: (target) => isActive() && !!target.closest?.("#main-container, .hidden-stats-popover, .b3d-frame-select"),
     });
 
     // --------------------------------------------------------- keys
@@ -940,7 +989,7 @@ window.EFTForge = window.EFTForge || {};
     // --------------------------------------------------------- layout
 
     const _el = (id) => document.getElementById(id);
-    let _topLeft = null, _dock = null, _dockBody = null, _ammoRow = null, _pickerToggle = null, _gameFilesToggle = null;
+    let _topLeft = null, _topTab = null, _dock = null, _dockBody = null, _ammoRow = null, _pickerToggle = null, _gameFilesToggle = null;
 
     // The About button's icon (index.html, #about-btn).
     const _HANDLE_SVG = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">' +
@@ -948,6 +997,24 @@ window.EFTForge = window.EFTForge || {};
         '<line x1="9" y1="8" x2="9" y2="13" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
         '<circle cx="9" cy="5.5" r="0.85" fill="currentColor"/>' +
         '</svg>';
+
+    // The dock tab's arrows, drawn: the arrow characters turn into emoji on iOS.
+    const _chevron = (d) => `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="${d}" ` +
+        'stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const _CHEVRON_RIGHT = _chevron("M3.5 1.5L7 5L3.5 8.5");
+    const _CHEVRON_LEFT = _chevron("M6.5 1.5L3 5L6.5 8.5");
+
+    // How short the build area is, for the top left controls and the stats dock: 1 from about
+    // 860px tall, down to a little over half on a phone held sideways. styles.css shrinks them
+    // half that much (--b3d-scale).
+    const SCALE_FULL_H = 860, SCALE_MIN = 0.55;
+    function _applyScale() {
+        const area = _el("main-container");
+        if (!area) return;
+        const k = Math.max(SCALE_MIN, Math.min(1, area.clientHeight / SCALE_FULL_H));
+        const v = String(Math.round(k * 100) / 100);
+        if (area.style.getPropertyValue("--b3d-scale") !== v) area.style.setProperty("--b3d-scale", v);
+    }
 
     function _buildChrome() {
         if (_topLeft) return;
@@ -957,7 +1024,16 @@ window.EFTForge = window.EFTForge || {};
         // The full mag toggle and the ammo pickers (built inside #stats, see _moveAmmo).
         _ammoRow = document.createElement("div");
         _ammoRow.id = "b3d-ammo";
-        _topLeft.append(_ammoRow);
+        // A tab on the cluster's right edge tucks it away, leaving only the tab to bring it back.
+        _topTab = document.createElement("button");
+        _topTab.className = "b3d-topleft-tab";
+        _topTab.type = "button";
+        _topTab.addEventListener("click", () => {
+            _write(TOPLEFT_KEY, _read(TOPLEFT_KEY, "") === "1" ? "" : "1");
+            _renderChromeLabels();
+            _placeDock();
+        });
+        _topLeft.append(_ammoRow, _topTab);
         area.appendChild(_topLeft);
         // The compact picker switch joins the view buttons bottom right (_enter3d).
         _pickerToggle = document.createElement("button");
@@ -1012,11 +1088,18 @@ window.EFTForge = window.EFTForge || {};
             gf.querySelector(".b3d-gamefiles-label").textContent = _t("b3d.gameFiles");
             gf.dataset.tooltip = _gameFilesTip();
         }
+        if (_topLeft) {
+            const hidden = _read(TOPLEFT_KEY, "") === "1";
+            _topLeft.classList.toggle("collapsed", hidden);
+            _topTab.innerHTML = hidden ? _CHEVRON_RIGHT : _CHEVRON_LEFT;
+            _topTab.setAttribute("aria-label", _t(hidden ? "b3d.showControls" : "b3d.hideControls"));
+            _topTab.dataset.tooltip = _t(hidden ? "b3d.showControls" : "b3d.hideControls");
+        }
         if (_dock) {
             const s = _dockState();
             _dock.classList.toggle("collapsed", !!s.collapsed);
             const tab = _dock.querySelector(".b3d-dock-tab");
-            tab.innerHTML = s.collapsed ? "&#9654;" : "&#9664;";
+            tab.innerHTML = s.collapsed ? _CHEVRON_RIGHT : _CHEVRON_LEFT;
             tab.setAttribute("aria-label", _t(s.collapsed ? "b3d.expand" : "b3d.collapse"));
         }
     }
@@ -1055,6 +1138,12 @@ window.EFTForge = window.EFTForge || {};
     // than the area itself scrolls.
     function _placeDock() {
         if (!_dock || !isActive()) return;
+        _applyScale();
+        if (EFTForge.shell.isNarrow()) {
+            _dock.style.left = _dock.style.top = _dockBody.style.maxHeight = "";
+            EFTForge.statsPanel?.followHiddenStatsBtn();
+            return;
+        }
         const area = _el("main-container");
         const W = area.clientWidth, H = area.clientHeight;
         // The body is zoomed (styles.css), so its max-height is in its own, smaller pixels.
@@ -1065,7 +1154,9 @@ window.EFTForge = window.EFTForge || {};
         if (s.pos) {
             x = s.pos[0] * W; y = s.pos[1] * H;
         } else {
-            x = 16; y = (_topLeft ? _topLeft.offsetTop + _topLeft.offsetHeight : 120) + 12;
+            // On screen pixels: the controls are zoomed, so their offsets are in their own.
+            const r = _topLeft?.getBoundingClientRect(), a = area.getBoundingClientRect();
+            x = 16; y = (r && r.height ? r.bottom - a.top : 120) + 12;
         }
         const w = _dock.offsetWidth, h = _dock.offsetHeight;
         x = Math.max(DOCK_MARGIN, Math.min(W - w - DOCK_MARGIN, x));
@@ -1092,9 +1183,11 @@ window.EFTForge = window.EFTForge || {};
         const tab = _dock.querySelector(".b3d-dock-tab");
         let drag = null;
         _dock.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0) return;
+            if (e.button !== 0 || EFTForge.shell.isNarrow()) return;
             const onTab = tab.contains(e.target);
             if (!onTab && _isControl(e.target)) return;
+            // A finger scrolls the body and drags the dock by its tab or edges.
+            if (e.pointerType === "touch" && _dock.querySelector(".b3d-dock-body")?.contains(/** @type {Node} */ (e.target))) return;
             drag = { x: e.clientX, y: e.clientY, left: _dock.offsetLeft, top: _dock.offsetTop, moved: false, onTab, id: e.pointerId };
         });
         document.addEventListener("pointermove", (e) => {
@@ -1141,7 +1234,7 @@ window.EFTForge = window.EFTForge || {};
         document.addEventListener("pointerup", end);
         document.addEventListener("pointercancel", end);
         _dock.addEventListener("dblclick", (e) => {
-            if (_isControl(e.target) || tab.contains(e.target)) return;
+            if (EFTForge.shell.isNarrow() || _isControl(e.target) || tab.contains(e.target)) return;
             const s = _dockState();
             delete s.pos;
             _saveDock(s);
@@ -1317,9 +1410,12 @@ window.EFTForge = window.EFTForge || {};
 
     function _bindIntro() {
         _intro.querySelector(".b3d-intro-prev")?.addEventListener("click", () => _goIntro(_introStep - 1));
-        // Skipping the tour still stops at the game files screen.
-        _intro.querySelector(".b3d-intro-skip")?.addEventListener("click", () =>
-            _goIntro(_steps.includes("gamefiles") ? _steps.indexOf("gamefiles") : _steps.indexOf("warn")));
+        // Skipping the tour still stops at the game files screen, else at the warning; with
+        // neither (a touch screen), it ends the intro.
+        _intro.querySelector(".b3d-intro-skip")?.addEventListener("click", () => {
+            const stop = _steps.includes("gamefiles") ? "gamefiles" : "warn";
+            if (_steps.includes(stop)) _goIntro(_steps.indexOf(stop)); else _finishIntro();
+        });
         const next = _intro.querySelector(".b3d-intro-next");
         next.addEventListener("click", () => {
             if (_introStep === _steps.length - 1) _finishIntro(); else _goIntro(_introStep + 1);
@@ -1402,9 +1498,11 @@ window.EFTForge = window.EFTForge || {};
         '<path d="M7 11.5L9.2 13.5L13.2 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
     function _tourSteps() {
-        if (!_gameFilesAvailable() || _gameFiles || _read(GAME_OFFER_KEY, "") === "1") return TOUR;
-        const steps = TOUR.slice();
-        steps.splice(steps.indexOf("warn"), 0, "gamefiles");
+        // The warning is about playing the game alongside us, which a touch screen never does.
+        const steps = EFTForge.shell.input().coarse ? TOUR.filter(s => s !== "warn") : TOUR.slice();
+        if (!_gameFilesAvailable() || _gameFiles || _read(GAME_OFFER_KEY, "") === "1") return steps;
+        const at = steps.indexOf("warn");
+        steps.splice(at < 0 ? steps.length : at, 0, "gamefiles");
         return steps;
     }
 
@@ -1595,7 +1693,8 @@ window.EFTForge = window.EFTForge || {};
         };
         const filled = (slots || []).filter(s => s.child?.shown && _resolveSlot(s.key)).sort((a, b) => rank(a) - rank(b));
         const W = _intro.clientWidth, H = _intro.clientHeight, M = 8;
-        const covers = [_dock, _topLeft, _hud?.querySelector(".b3d-viewbtns"), ...(_hud?.querySelectorAll(".b3d-panel") || [])]
+        const covers = [_dock, _topLeft, _hud?.querySelector(".b3d-viewbtns"), EFTForge.builder3dPanels?.sheetTabs,
+            ...(_hud?.querySelectorAll(".b3d-panel") || [])]
             .map(el => _introRect(el)).filter(Boolean);
         let fallback = null;
         for (const s of filled.slice(0, 12)) {
@@ -1642,10 +1741,17 @@ window.EFTForge = window.EFTForge || {};
 
         const gun = EFTForge.state.currentGun;
         const holes = [];
+        // Gestures for a finger, keys and buttons where there's a mouse.
+        const touch = !EFTForge.shell.input().hover;
         let veil = 0.35, anchor = null, sides = [], body = "";
         if (step === "camera") {
-            body = `<p class="b3d-intro-card-text">${EFTForge.lang.tFmt("b3d.introCameraBody", { gun: esc(gun?.name || gun?.short_name) })}</p>` +
-                _introKeysHtml([
+            body = `<p class="b3d-intro-card-text">${EFTForge.lang.tFmt(touch ? "b3d.introCameraBodyTouch" : "b3d.introCameraBody", { gun: esc(gun?.name || gun?.short_name) })}</p>` +
+                _introKeysHtml(touch ? [
+                    ["b3d.introTouchDrag", "b3d.introRotate"],
+                    ["b3d.introTouchPan", "b3d.introPan"],
+                    ["b3d.introTouchPinch", "b3d.introZoom"],
+                    ["b3d.introTouchDouble", "b3d.introReset"],
+                ] : [
                     ["b3d.introKeyDrag", "b3d.introRotate"],
                     ["b3d.introKeyPan", "b3d.introPan"],
                     ["b3d.introKeyWheel", "b3d.introZoom"],
@@ -1668,15 +1774,19 @@ window.EFTForge = window.EFTForge || {};
             const toggle = _introRect(_pickerToggle, 6, 6);
             if (toggle) holes.push(toggle);
             body = `<p class="b3d-intro-card-text">${text}</p>` +
-                _introKeysHtml([["b3d.introKeyLeft", "b3d.introPick"], ["b3d.introKeyRight", "b3d.introRemove"]]) +
+                _introKeysHtml(touch
+                    ? [["b3d.introTouchTap", "b3d.introPick"], ["b3d.introTouchHold", "b3d.introRemove"]]
+                    : [["b3d.introKeyLeft", "b3d.introPick"], ["b3d.introKeyRight", "b3d.introRemove"]]) +
                 `<p class="b3d-intro-card-note">${_t("b3d.introSlotsPicker")}</p>`;
         } else if (step === "panels") {
+            // On a narrow screen the panel opens from the sheet's tab bar: point at that.
+            const narrow = EFTForge.shell.isNarrow();
             veil = 0.72;
-            anchor = _introRect(_dock, 6, 10);
+            anchor = narrow ? _introRect(EFTForge.builder3dPanels?.sheetTabs, 0, 0) : _introRect(_dock, 6, 10);
             if (anchor) holes.push(anchor);
-            sides = ["right", "below", "left", "above"];
+            sides = narrow ? ["above"] : ["right", "below", "left", "above"];
             body = `<p class="b3d-intro-card-text">${_t("b3d.introPanelsBody")}</p>` +
-                `<p class="b3d-intro-card-note">${_t("b3d.introPanelsMove")}</p>`;
+                `<p class="b3d-intro-card-note">${_t(narrow ? "b3d.introPanelsSheet" : "b3d.introPanelsMove")}</p>`;
         } else if (step === "sight") {
             // Point at the sight button rather than opening the sight picture, which would
             // load the range and its models just for the tour.
@@ -1684,7 +1794,7 @@ window.EFTForge = window.EFTForge || {};
             anchor = _introRect(_hud?.querySelector('.b3d-viewbtns [data-act="sight"]'), 6, 6);
             if (anchor) holes.push(anchor);
             sides = ["left", "below", "above", "right"];
-            body = `<p class="b3d-intro-card-text">${_t("b3d.introSightBody")}</p>`;
+            body = `<p class="b3d-intro-card-text">${_t(touch ? "b3d.introSightBodyTouch" : "b3d.introSightBody")}</p>`;
         }
 
         // The camera step lets the pointer through, so the user can try the controls right away.
@@ -1768,7 +1878,7 @@ window.EFTForge = window.EFTForge || {};
         // As wide as the same controls are in the 2D left panel (its width less 20px of
         // padding and 20px of right margin), so switching modes leaves them in place.
         const width2d = parseFloat(/** @type {HTMLElement | null} */ (document.querySelector(".left-panel"))?.style.width) || 660;
-        _topLeft.style.width = Math.max(300, width2d - 40) + "px";
+        _topLeft.style.setProperty("--b3d-topleft-w", Math.max(300, width2d - 40) + "px");
         document.body.classList.add("builder-3d");
         // A table left open in 2D belongs to a slot the 3D view has no open box for: close it,
         // as leaving 3D does.
@@ -1815,12 +1925,14 @@ window.EFTForge = window.EFTForge || {};
         _lastParallax = "";
         clearTimeout(_readyTimer);
         _readyTimer = setTimeout(() => { if (!_ready) _fail("timed out"); }, READY_TIMEOUT_MS);
-        EFTForge.builder3dPanels?.mount(_hud, { call, send });
+        EFTForge.builder3dPanels?.mount(_hud, { call, send, dock: _dock });
         _hud.querySelector(".b3d-viewbtns")?.prepend(_pickerToggle);
         _hud.querySelector(".b3d-viewbtns")?.prepend(_gameFilesToggle);
         _renderChromeLabels();
+        _applyScale();
         // After the controls are in place: its screens point at them.
         _mountIntro(container);
+        _checkPortrait();
         requestAnimationFrame(_placeDock);
     }
 
@@ -1848,7 +1960,9 @@ window.EFTForge = window.EFTForge || {};
         _tableKey = null;
         _native = null;
         _arrange(false);
+        _el("main-container")?.style.removeProperty("--b3d-scale");
         document.body.classList.remove("builder-3d", "b3d-picker-open");
+        _checkPortrait();
         // The 2D panel widths skipped window resizes while hidden: let them check the size now.
         window.dispatchEvent(new Event("resize"));
         // The 2D workbench needs a fresh render of its slots.
@@ -1964,7 +2078,7 @@ window.EFTForge = window.EFTForge || {};
     }
 
     window.addEventListener("message", _onMessage);
-    window.addEventListener("resize", () => { if (isActive()) { _placeDock(); _sendBackdrop(); _introOnResize(); } });
+    window.addEventListener("resize", () => { if (isActive()) { _placeDock(); _sendBackdrop(); _introOnResize(); _checkPortrait(); } });
 
     // Every build change renders the workbench (attachment-grid.js, build-preview.js
     // chain on renderFullTree); we chain on top and sync the view from there.

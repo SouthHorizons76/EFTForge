@@ -441,6 +441,18 @@ window.EFTForge = window.EFTForge || {};
         return stop;
     }
 
+    // No browser context menu over root (where when(target) says so), from a right click, the
+    // menu key or a long press, for a surface whose secondary actions are its own (a 3D view).
+    // Leaves the event itself alone, so onSecondary's handlers inside still run. Returns the
+    // function that unhooks it.
+    function noMenu(root, { when = null } = {}) {
+        const abort = new AbortController();
+        root.addEventListener("contextmenu", (e) => {
+            if (!when || when(/** @type {Element} */ (e.target))) e.preventDefault();
+        }, { signal: abort.signal });
+        return () => abort.abort();
+    }
+
     EFTForge.interact = {
         LONG_PRESS_MS,
         DRAG_HOLD_MS,
@@ -454,5 +466,6 @@ window.EFTForge = window.EFTForge || {};
         onLongPress,
         hovers,
         onHover,
+        noMenu,
     };
 })();
