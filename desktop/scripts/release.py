@@ -83,12 +83,17 @@ def web_version() -> str:
 def preflight(tag: str) -> None:
     if run("git", "rev-parse", "--abbrev-ref", "HEAD", capture=True) != "main":
         _die("not on main")
-    # only the version files may be dirty; anything else would be left out of the release commit
+    # we only commit the version files and CI builds the pushed tag, so other local changes (the
+    # regenerated ammo chart, say) can't leak in; just say they're being left out
     version_files = {os.path.relpath(p, REPO_DIR).replace(os.sep, "/") for p in (CONF, CARGO_TOML, CARGO_LOCK)}
     status = run("git", "status", "--porcelain", "--untracked-files=no", capture=True).splitlines()
     dirty = "\n".join(line for line in status if line[3:] not in version_files)
     if dirty:
-        _die("working tree has uncommitted changes:\n" + dirty)
+        print("Not part of this release (uncommitted):\n" + dirty)
+    # a staged file would ride along in the release commit, so that one still stops us
+    staged = run("git", "diff", "--cached", "--name-only", capture=True).splitlines()
+    if any(path not in version_files for path in staged):
+        _die("files are staged for commit; unstage them first:\n" + "\n".join(staged))
     run("git", "fetch", "origin", "main", "--tags")
     if run("git", "rev-list", "--count", "HEAD..origin/main", capture=True) != "0":
         _die("origin/main has commits you haven't pulled")
