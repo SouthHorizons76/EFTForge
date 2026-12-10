@@ -4813,13 +4813,6 @@ body.bp-working .bp-display-wrap .kb-working-logo,
     height: 66px;
 }
 
-/* Mobile scaling */
-@media (max-width: 480px) {
-    .attachment-grid { grid-template-columns: repeat(10, 40px); }
-    .ag-extras .tree-slot.ag-cell { width: 40px; height: 48px; }
-    .ag-empty { font-size: 14px; }
-}
-
 /* Parent slot pulse when hovering a child slot */
 @keyframes ag-parent-pulse {
     0%, 100% { opacity: 0.15; }
@@ -7172,24 +7165,22 @@ html[data-input="touch"] .cb-comment-delete-btn::before {
 .news-post-content strong { color: #e8e8e8; }
 .news-post-content em    { color: #b8b8b8; }
 
-/* News responsive overrides */
-@media (max-width: 640px) {
-  #news-overlay {
-    width: 100%;
-    min-width: unset;
-    max-width: unset;
-  }
+/* News on a narrow screen: the whole width */
+:where(html[data-layout="narrow"]) #news-overlay {
+  width: 100%;
+  min-width: unset;
+  max-width: unset;
+}
 
-  .news-body {
-    padding: 16px 14px;
-  }
+:where(html[data-layout="narrow"]) .news-body {
+  padding: 16px 14px;
+}
 
-  .news-post-content h1 { font-size: 20px; }
-  .news-post-content h2 { font-size: 16px; }
+:where(html[data-layout="narrow"]) .news-post-content h1 { font-size: 20px; }
+:where(html[data-layout="narrow"]) .news-post-content h2 { font-size: 16px; }
 
-  .news-header {
-    padding: 0 14px;
-  }
+:where(html[data-layout="narrow"]) .news-header {
+  padding: 0 14px;
 }
 
 /* =========================
@@ -7562,16 +7553,15 @@ html[data-input="touch"] .cb-comment-delete-btn::before {
   height: 13px;
 }
 
-@media (max-width: 640px) {
-  #leaderboard-overlay {
-    width: 100%;
-    min-width: unset;
-    max-width: unset;
-  }
-  .leaderboard-header { padding: 0 14px; }
-  .leaderboard-controls { padding: 10px 12px 10px; }
-  .lb-entry { padding: 10px 12px; }
+/* The leaderboard on a narrow screen: the whole width */
+:where(html[data-layout="narrow"]) #leaderboard-overlay {
+  width: 100%;
+  min-width: unset;
+  max-width: unset;
 }
+:where(html[data-layout="narrow"]) .leaderboard-header { padding: 0 14px; }
+:where(html[data-layout="narrow"]) .leaderboard-controls { padding: 10px 12px 10px; }
+:where(html[data-layout="narrow"]) .lb-entry { padding: 10px 12px; }
 
 /* =============================================
    STAT TRACKER PANEL
@@ -7904,18 +7894,17 @@ html[data-input="touch"] .cb-comment-delete-btn::before {
 .tracker-note-atlas:hover { text-decoration: underline; }
 body.atlas-entry-shown .tracker-note-atlas { display: block; }
 
-@media (max-width: 640px) {
-  #tracker-overlay {
-    width: 100%;
-    min-width: unset;
-    max-width: unset;
-  }
-  .tracker-controls { padding: 6px 10px; flex-wrap: wrap; }
-  .tracker-type-filter { width: 100%; }
-  .tracker-period-wrap { width: 100%; }
-  .tracker-filter-btn { flex: 1; }
-  .tracker-col { min-width: 160px; }
+/* The tracker on a narrow screen: the whole width */
+:where(html[data-layout="narrow"]) #tracker-overlay {
+  width: 100%;
+  min-width: unset;
+  max-width: unset;
 }
+:where(html[data-layout="narrow"]) .tracker-controls { padding: 6px 10px; flex-wrap: wrap; }
+:where(html[data-layout="narrow"]) .tracker-type-filter { width: 100%; }
+:where(html[data-layout="narrow"]) .tracker-period-wrap { width: 100%; }
+:where(html[data-layout="narrow"]) .tracker-filter-btn { flex: 1; }
+:where(html[data-layout="narrow"]) .tracker-col { min-width: 160px; }
 
 /* =============================================
    AMMO TABLE OVERLAY
@@ -8567,11 +8556,13 @@ html[data-layout="narrow"] body #ballistics-right .ammo-th { top: var(--side-bac
   min-width: 0;
 }
 .bw-flight-visuals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
-/* The glass on the left, its zoom, distance and readout beside it; stacked when narrow */
+/* The glass on the left, its zoom, distance and readout beside it; stacked when the card is
+   too narrow for both */
 /* The side column stretches to the glass's height, its note sitting at the bottom */
+.bw-scope-card { container: bw-scope / inline-size; }
 .bw-scope-layout { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 20px; align-items: stretch; }
 .bw-scope-side { display: flex; flex-direction: column; min-width: 0; }
-@media (max-width: 900px) {
+@container bw-scope (max-width: 560px) {
   .bw-scope-layout { grid-template-columns: minmax(0, 1fr); }
 }
 .bw-chart-card .bw-toggle-row { margin-bottom: 10px; }
@@ -10150,14 +10141,12 @@ html[data-input="touch"] .optimizer-dual-slider input[type="range"]::-moz-range-
     gap: 6px;
   }
 }
-/* The Ballistics Workbench borrows these field rows */
-@media (max-width: 480px) {
-  .optimizer-field-row,
-  .bw-slider-fields {
-    flex-direction: column;
-    gap: 8px;
-  }
-}
+/* The Ballistics Workbench borrows these field rows: there they wrap once their fields run out
+   of room, each field then the row's whole width */
+.ballistics-mode .optimizer-field-row,
+.bw-slider-fields { flex-wrap: wrap; row-gap: 8px; }
+.ballistics-mode .optimizer-field-row > .optimizer-field,
+.bw-slider-fields > .optimizer-field { flex: 1 1 140px; }
 
 /* Empty / loading / error placeholder for the results pane */
 .optimizer-results-empty {
@@ -10706,11 +10695,10 @@ html[data-layout="narrow"] body .optimizer-explore-merged-body {
   padding: 40px; text-align: center; color: #666; font-size: 13px;
 }
 
-@media (max-width: 640px) {
-  #ammo-overlay { width: 100%; min-width: unset; }
-  .ammo-cal-chip { font-size: 10px; padding: 3px 6px; }
-  .ammo-cal-grid { grid-template-columns: repeat(2, 1fr); }
-}
+/* The ammo table on a narrow screen: the whole width */
+:where(html[data-layout="narrow"]) #ammo-overlay { width: 100%; min-width: unset; }
+:where(html[data-layout="narrow"]) .ammo-cal-chip { font-size: 10px; padding: 3px 6px; }
+:where(html[data-layout="narrow"]) .ammo-cal-grid { grid-template-columns: repeat(2, 1fr); }
 
 /* =============================================
    NARROW LAYOUT (shell.js)
@@ -10765,63 +10753,58 @@ html[data-layout="narrow"] body .bw-left-tool {
 
 /* Landscape: two-column grid (stats left | slot tree right),
    both columns scroll independently within the panel height. */
-@media (orientation: landscape) and (min-width: 600px) {
-  html[data-layout="narrow"] body .left-panel { overflow: hidden; }
-  html[data-layout="narrow"] body .ballistics-left { flex: 1; min-height: 0; }
-  html[data-layout="narrow"] body .bw-left-tool { flex: 1; min-height: 0; overflow-y: auto; }
-  html[data-layout="narrow"] body #left-build-area {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: auto auto 1fr;
-  }
-  html[data-layout="narrow"] body #build-controls { grid-column: 1 / -1; }
-  html[data-layout="narrow"] body #view-toggle    { grid-column: 1 / -1; }
-  html[data-layout="narrow"] body #stats {
-    grid-column: 1;
-    grid-row: 3;
-    overflow-y: auto;
-    min-height: 0;
-    padding-right: 8px;
-    border-right: 1px solid #1e1e1e;
-  }
-  html[data-layout="narrow"] body #slots {
-    grid-column: 2;
-    grid-row: 3;
-    overflow-y: auto;
-    min-height: 0;
-    padding-left: 8px;
-    flex: none;
-    overflow-x: hidden;
-  }
-  html[data-layout="narrow"] body #price-overview {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    overflow-y: auto;
-    min-height: 0;
-    flex: none;
-  }
-
+html[data-layout="narrow"]:where([data-room~="landscape"]) body .left-panel { overflow: hidden; }
+html[data-layout="narrow"]:where([data-room~="landscape"]) body .ballistics-left { flex: 1; min-height: 0; }
+html[data-layout="narrow"]:where([data-room~="landscape"]) body .bw-left-tool { flex: 1; min-height: 0; overflow-y: auto; }
+html[data-layout="narrow"]:where([data-room~="landscape"]) body #left-build-area {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto 1fr;
+}
+html[data-layout="narrow"]:where([data-room~="landscape"]) body #build-controls { grid-column: 1 / -1; }
+html[data-layout="narrow"]:where([data-room~="landscape"]) body #view-toggle { grid-column: 1 / -1; }
+html[data-layout="narrow"]:where([data-room~="landscape"]) body #stats {
+  grid-column: 1;
+  grid-row: 3;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 8px;
+  border-right: 1px solid #1e1e1e;
+}
+html[data-layout="narrow"]:where([data-room~="landscape"]) body #slots {
+  grid-column: 2;
+  grid-row: 3;
+  overflow-y: auto;
+  min-height: 0;
+  padding-left: 8px;
+  flex: none;
+  overflow-x: hidden;
+}
+html[data-layout="narrow"]:where([data-room~="landscape"]) body #price-overview {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  overflow-y: auto;
+  min-height: 0;
+  flex: none;
 }
 
 /* --- Short screens, wide layout (a phone held sideways, a small laptop) ---
    The build's stats would stay put and leave the slots under them a sliver, so the
    whole column scrolls as one instead, as the narrow layout's does. Not in 3D, whose
    pieces float over the view. */
-@media (max-height: 700px) {
-  html[data-layout="wide"] body:not(.builder-3d) .left-panel { overflow-y: auto; overflow-x: hidden; }
-  html[data-layout="wide"] body:not(.builder-3d) #left-build-area { flex: none; }
-  html[data-layout="wide"] body:not(.builder-3d) #slots,
-  html[data-layout="wide"] body:not(.builder-3d) #price-overview {
-    flex: none;
-    overflow: visible;
-    /* No scrollbar of their own any more: pad as #stats does so both line up */
-    padding-right: 20px;
-  }
-  html[data-layout="wide"] body:not(.builder-3d) .ballistics-left,
-  html[data-layout="wide"] body:not(.builder-3d) .bw-left-tool { flex: none; overflow: visible; }
+html[data-layout="wide"]:where([data-room~="short"]) body:not(.builder-3d) .left-panel { overflow-y: auto; overflow-x: hidden; }
+html[data-layout="wide"]:where([data-room~="short"]) body:not(.builder-3d) #left-build-area { flex: none; }
+html[data-layout="wide"]:where([data-room~="short"]) body:not(.builder-3d) #slots,
+html[data-layout="wide"]:where([data-room~="short"]) body:not(.builder-3d) #price-overview {
+  flex: none;
+  overflow: visible;
+  /* No scrollbar of their own any more: pad as #stats does so both line up */
+  padding-right: 20px;
 }
+html[data-layout="wide"]:where([data-room~="short"]) body:not(.builder-3d) .ballistics-left,
+html[data-layout="wide"]:where([data-room~="short"]) body:not(.builder-3d) .bw-left-tool { flex: none; overflow: visible; }
 
 /* --- The side region is a page of its own --- */
 html[data-layout="narrow"] .container { overflow: hidden; }
@@ -10906,9 +10889,7 @@ html[data-layout="narrow"] body .left-panel :is(#slots, #stats, #weapon-selector
 html[data-layout="narrow"] body .left-panel :is(#build-controls, #view-toggle, .bw-controls, .bw-nav, .back-button,
   .arena-class-row) { margin-right: 0; }
 /* Sideways, the stats and slots sit in two columns with a line between them */
-@media (orientation: landscape) and (min-width: 600px) {
-  html[data-layout="narrow"] body .left-panel :is(#stats) { padding-right: 8px; }
-}
+html[data-layout="narrow"]:where([data-room~="landscape"]) body .left-panel :is(#stats) { padding-right: 8px; }
 /* Wide under a finger (a tablet): the scrollers hide their scrollbar (above), so the room the
    rows above them leave for it has to come from their padding, as #stats's does */
 html[data-layout="wide"][data-input="touch"] body :is(#slots, #weapon-selector, #price-overview) { padding-right: 20px; }
@@ -10977,9 +10958,7 @@ html[data-input="touch"] body .tree-press-hint {
   vertical-align: middle;
 }
 /* Held sideways, the workbench title's row is short on room: drop the hint there */
-@media (orientation: landscape) {
-  html[data-input="touch"] body .tree-press-hint { display: none; }
-}
+html[data-input="touch"]:where([data-room~="landscape"]) body .tree-press-hint { display: none; }
 html[data-layout="narrow"] body .toggle-btn { padding: 10px 0; font-size: 13px; }
 /* An icon alone has no text to give it width */
 html[data-layout="narrow"] body .ag-export-img-btn { padding: 10px 12px; }
@@ -11102,38 +11081,39 @@ html[data-layout="narrow"] body #build-controls .back-button { white-space: norm
    Core layout comes from html[data-layout] above.
 ============================================= */
 
-@media (max-width: 767px) {
-  /* Header compression */
-  header { --header-pad: 10px; gap: 8px; }
+/* The desktop app's own titlebar fit (window-controls.js) on a small window */
+@media (max-width: 767px) { /* the header spans the window */
   header.has-window-controls .header-scroll { margin-right: 128px; }
-  .header-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
-  .header-scroll::-webkit-scrollbar { display: none; }
-  .header-content { min-width: max-content; }
-  #tarkov-clock { display: none; }
-  .header-btn { padding: 5px 8px; font-size: 11px; letter-spacing: 0.5px; }
-  .header-nav-btn { padding: 0 10px; font-size: 11px; }
-  /* #about-btn visible on mobile */
-  .header-title-group { display: none; }
-
-  /* iOS zoom-on-focus fix */
-  .search-input, input[type="text"] { font-size: 16px; }
-
-  /* Hide ergo and evo columns on mobile (too narrow) */
-  .attachment-table th:nth-child(6),
-  .attachment-table td:nth-child(6),
-  .attachment-table th:nth-child(7),
-  .attachment-table td:nth-child(7) { display: none; }
-
 }
+
+/* A bar too narrow for everything at full size is compressed before anything moves into the
+   header menu (header-menu.js adds header-compact): tighter padding and buttons, and the
+   wordmark and the Tarkov clock go */
+header.header-compact { --header-pad: 10px; gap: 8px; }
+:where(header.header-compact) .header-scroll { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
+:where(header.header-compact) .header-scroll::-webkit-scrollbar { display: none; }
+:where(header.header-compact) .header-content { min-width: max-content; }
+:where(header.header-compact) #tarkov-clock { display: none; }
+:where(header.header-compact) .header-btn { padding: 5px 8px; font-size: 11px; letter-spacing: 0.5px; }
+:where(header.header-compact) .header-nav-btn { padding: 0 10px; font-size: 11px; }
+:where(header.header-compact) .header-title-group { display: none; }
+
+/* iOS zoom-on-focus fix */
+:where(html[data-layout="narrow"]) .search-input,
+:where(html[data-layout="narrow"]) input[type="text"] { font-size: 16px; }
+
+/* Hide the ergo and evo columns on a narrow screen (too narrow) */
+:where(html[data-layout="narrow"]) .attachment-table th:nth-child(6),
+:where(html[data-layout="narrow"]) .attachment-table td:nth-child(6),
+:where(html[data-layout="narrow"]) .attachment-table th:nth-child(7),
+:where(html[data-layout="narrow"]) .attachment-table td:nth-child(7) { display: none; }
 
 /* =============================================
    WIDE BUT CRAMPED - the two panels with a slimmer left one
 ============================================= */
 
-@media (min-width: 768px) and (max-width: 1023px) {
-  html[data-layout="wide"] body .left-panel { width: 420px !important; }
-  html[data-layout="wide"] body #tarkov-clock { display: none; }
-}
+html[data-layout="wide"]:where([data-room~="cramped"]) body .left-panel { width: 420px !important; }
+html[data-layout="wide"]:where([data-room~="cramped"]) body #tarkov-clock { display: none; }
 
 /* Publishing on a narrow screen: a gold tab on the edge the side page slides in from. On the
    build it sits at the right edge and opens the publish confirmation; with the confirmation
@@ -12362,12 +12342,13 @@ html[data-layout="narrow"] .b3d-foldable .b3d-fold { display: none; }
 .b3d-settings [hidden] { display: none !important; }
 /* Outside the HUD, so it takes the panels' text and sliders here. */
 .b3d-settings .modal-body { color: #ccc; font-size: 12px; }
-/* Two columns: the controls and key bindings, then the rest; one column on narrow screens. */
-.b3d-settings .modal-window { max-width: 920px; width: calc(100vw - 40px); }
+/* Two columns: the controls and key bindings, then the rest; one column once the dialog is
+   too narrow for two. Its lists are absolute, so the container holds nothing fixed. */
+.b3d-settings .modal-window { max-width: 920px; width: calc(100vw - 40px); container: b3d-settings / inline-size; }
 .b3d-settings .modal-body { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; align-items: start; }
 .b3d-settings-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .b3d-settings-col + .b3d-settings-col { border-left: 1px solid #2a2a2a; padding-left: 28px; }
-@media (max-width: 820px) {
+@container b3d-settings (max-width: 740px) {
   .b3d-settings .modal-body { grid-template-columns: 1fr; }
   .b3d-settings-col + .b3d-settings-col { border-left: 0; padding-left: 0; border-top: 1px solid #2a2a2a; padding-top: 14px; }
 }
@@ -13229,22 +13210,20 @@ html[data-layout="narrow"] body .arena-class-tabs .arena-class-row { margin-righ
 
 /* Three columns while the loadout is open: the board, the rig and pockets, the item list. The
    panels keep a fixed split, so the draggable divider goes. */
-@media (min-width: 769px) {
-  .arena-loadout-mode:not(.arena-shop-mode) #panel-resizer { display: none !important; }
-  .arena-loadout-mode:not(.arena-shop-mode) .left-panel { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
-  .arena-loadout-mode:not(.arena-shop-mode) .right-panel { flex: 0 0 clamp(560px, 38vw, 880px) !important; min-width: 0; }
-  /* The shop: the side and its kit on the left, its contents as wide as a loadout's board
-     column (the loadout's left panel less the 18px gap and the rig and pockets, --arena-carry-w
-     from arena-loadout.js; plus 12px, since the shop's body pads 20px on the right where the
-     loadout's pads 8px), the rest for the shop and its list, no divider */
-  .arena-shop-mode #panel-resizer { display: none !important; }
-  .arena-shop-mode .left-panel {
-    flex: 0 0 max(360px, calc(100% - clamp(560px, 38vw, 880px) - 18px + 12px - var(--arena-carry-w, 460px))) !important;
-    width: auto !important;
-    min-width: 0;
-  }
-  .arena-shop-mode .right-panel { flex: 1 1 auto !important; min-width: 0; }
+:where(html[data-layout="wide"]) .arena-loadout-mode:not(.arena-shop-mode) #panel-resizer { display: none !important; }
+:where(html[data-layout="wide"]) .arena-loadout-mode:not(.arena-shop-mode) .left-panel { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
+:where(html[data-layout="wide"]) .arena-loadout-mode:not(.arena-shop-mode) .right-panel { flex: 0 0 clamp(560px, 38vw, 880px) !important; min-width: 0; }
+/* The shop: the side and its kit on the left, its contents as wide as a loadout's board
+   column (the loadout's left panel less the 18px gap and the rig and pockets, --arena-carry-w
+   from arena-loadout.js; plus 12px, since the shop's body pads 20px on the right where the
+   loadout's pads 8px), the rest for the shop and its list, no divider */
+:where(html[data-layout="wide"]) .arena-shop-mode #panel-resizer { display: none !important; }
+:where(html[data-layout="wide"]) .arena-shop-mode .left-panel {
+  flex: 0 0 max(360px, calc(100% - clamp(560px, 38vw, 880px) - 18px + 12px - var(--arena-carry-w, 460px))) !important;
+  width: auto !important;
+  min-width: 0;
 }
+:where(html[data-layout="wide"]) .arena-shop-mode .right-panel { flex: 1 1 auto !important; min-width: 0; }
 .arena-carry-panel { display: flex; flex-direction: column; gap: 6px; }
 .arena-carry-head {
   display: flex;
@@ -13397,6 +13376,10 @@ body.arena-dragging #eft-tooltip { display: none !important; }
   cursor: pointer;
 }
 .arena-rotate-btn.active { background: #f5c542; border-color: #f5c542; color: #111; }
+/* A finger's selection (arena-loadout.js _select): framed gold, the slots that take it green */
+.arena-citem.arena-tap-selected { outline: 2px solid #f5c542; outline-offset: -2px; z-index: 4; }
+[data-arena-key].arena-tap-selected { outline: 2px solid #f5c542; outline-offset: -2px; }
+[data-arena-key].arena-tap-can { outline: 2px solid #5aa04a; outline-offset: -2px; }
 .arena-drop-mark { position: absolute; z-index: 3; pointer-events: none; box-sizing: border-box; }
 /* The game's highlight colours, as TarkTetris has them (theme.js HIGHLIGHT): a move green, a
    split, merge or transfer yellow, anything that can't go red. A fill, no border. */
@@ -13993,26 +13976,26 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
   .arena-shop-col:not(.is-gear) .arena-shop-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 }
 
-@media (max-width: 768px) {
-  .game-mode-switch { margin-left: 6px; }
-  .arena-left-body { padding-right: 12px; }
-  /* Phones: the rig and pockets under the board, the whole panel scrolling as one */
-  .arena-left { flex-direction: column; gap: 10px; overflow-y: auto; }
-  .arena-left-main { min-height: auto; flex: none; min-width: 0; }
-  .arena-left-body { overflow: visible; padding-bottom: 0; }
-  .arena-carry { overflow: visible; padding-right: 12px; min-width: 0; width: auto; }
-  .arena-class-picker { padding-right: 12px; }
-  /* Too narrow for five banners: back to rows */
-  .arena-class-cards { grid-template-columns: 1fr; min-height: 0; max-height: none; flex: none; }
-  .arena-class-card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 14px; text-align: left; border-top-width: 1px; border-left: 3px solid var(--arena-meta-dim); }
-  .arena-class-card[data-arena-open="blastgang"] { border-left-color: #a33a33; }
-  .arena-class-card-name { flex: 1 0 50%; font-size: 17px; letter-spacing: 1.2px; }
-  .arena-class-card-art { flex: 0 0 auto; order: -1; }
-  .arena-class-card-icon { width: 32px; height: 32px; }
-  .arena-class-card-logo { width: 90px; }
-  .arena-class-card-lines { flex: 1 0 100%; }
-  .arena-shop-open-mobile { display: block; }
-}
+:where(html[data-layout="narrow"]) .game-mode-switch { margin-left: 6px; }
+:where(html[data-layout="narrow"]) .arena-left-body { padding-right: 12px; }
+/* Narrow: the rig and pockets beside the board where both fit (a phone held sideways), under
+   it where they don't, the whole panel scrolling as one. Side by side the board takes all the
+   room left over; on a line of its own the rig and pockets take the whole width. */
+:where(html[data-layout="narrow"]) .arena-left { flex-wrap: wrap; align-content: flex-start; gap: 10px 18px; overflow-y: auto; }
+:where(html[data-layout="narrow"]) .arena-left-main { min-height: auto; flex: 999 1 360px; min-width: 0; }
+:where(html[data-layout="narrow"]) .arena-left-body { overflow: visible; padding-bottom: 0; }
+:where(html[data-layout="narrow"]) .arena-carry { overflow: visible; padding-right: 12px; min-width: 0; width: auto; flex: 1 1 var(--carry-w, 460px); }
+:where(html[data-layout="narrow"]) .arena-class-picker { padding-right: 12px; }
+/* Too narrow for five banners: back to rows */
+:where(html[data-layout="narrow"]) .arena-class-cards { grid-template-columns: 1fr; min-height: 0; max-height: none; flex: none; }
+:where(html[data-layout="narrow"]) .arena-class-card { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 14px; text-align: left; border-top-width: 1px; border-left: 3px solid var(--arena-meta-dim); }
+:where(html[data-layout="narrow"]) .arena-class-card[data-arena-open="blastgang"] { border-left-color: #a33a33; }
+:where(html[data-layout="narrow"]) .arena-class-card-name { flex: 1 0 50%; font-size: 17px; letter-spacing: 1.2px; }
+:where(html[data-layout="narrow"]) .arena-class-card-art { flex: 0 0 auto; order: -1; }
+:where(html[data-layout="narrow"]) .arena-class-card-icon { width: 32px; height: 32px; }
+:where(html[data-layout="narrow"]) .arena-class-card-logo { width: 90px; }
+:where(html[data-layout="narrow"]) .arena-class-card-lines { flex: 1 0 100%; }
+:where(html[data-layout="narrow"]) .arena-shop-open-mobile { display: block; }
 
 /* =============================================
    ARENA CLASS TABS AND PRESETS (tab-manager.js, arena-community.js)
@@ -14116,13 +14099,10 @@ html.arena-mode .container.no-gun:not(.arena-loadout-mode) #arena-right { displa
 }
 .arena-publish-actions { justify-content: center; }
 
-@media (max-width: 900px) {
-  .arena-cb-list { grid-template-columns: repeat(2, 1fr); }
-}
 /* Two to a row on a narrow screen: one card the screen's width draws its board far too big */
 html[data-layout="narrow"] body .arena-cb-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html[data-layout="narrow"] body .arena-cb-card .cb-card-footer { flex-wrap: wrap; }
-/* Where the Arena column scrolls on its own (the phone rule below), it clips at its edges, which
+/* Where the Arena column scrolls on its own (the narrow rules above), it clips at its edges, which
    the button rows reach: it reaches into the left panel's padding and pads itself back, so a
    button's badge (Explore Presets) shows whole and everything else stays where it was */
 html[data-layout="narrow"] body .arena-left { margin: -12px -20px 0 0; padding: 12px 20px 0 0; }

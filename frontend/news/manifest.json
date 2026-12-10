@@ -1,6 +1,19 @@
 {
   "posts": [
     {
+      "id": "2026-12-09-v240-release",
+      "title": "v2.4.0 - Closing the Gap between Mouse and Touch",
+      "title_zh": "v2.4.0 - 消灭桌面与移动之间的距离",
+      "date": "2026-12-09",
+      "tags": ["patch-notes", "major-update"],
+      "title_media": "./news/images/v240/v240Thumbnail.webp",
+      "thumbnail": "./news/images/v240/v240Thumbnail.webp",
+      "thumbnail_style": "width: 65%;",
+      "thumbnail_img_style": "object-position: center 55%; transform: translateX(20px);",
+      "file": "2026-12-09-v240-release.md",
+      "file_zh": "2026-12-09-v240-release.zh.md"
+    },
+    {
       "id": "2026-11-15-v230-release",
       "title": "v2.3.0 - Staying on Top of the Game",
       "title_zh": "v2.3.0 - 依旧保持断层式领先",

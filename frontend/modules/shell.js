@@ -6,8 +6,10 @@ window.EFTForge = window.EFTForge || {};
 // plugged into a tablet switch over without a reload.
 //
 // We mirror the answers onto <html> as data-layout ("wide" or "narrow") and data-input
-// ("mouse" or "touch") for the shell's own CSS. Components size themselves with container
-// queries instead, so they fit whatever box the shell gives them.
+// ("mouse" or "touch") for the shell's own CSS, plus data-room, the page's shape as tokens
+// ("landscape" or "portrait", "short", "cramped"), for the few page level rules that need
+// more than the layout. Components size themselves with container queries instead, so they
+// fit whatever box the shell gives them. CSS never asks the window itself (mobile-guard).
 (function initShell() {
     /* --- UI scale ---
        A finger-sized screen gets the page drawn as if the screen were bigger, then shrunk
@@ -23,6 +25,11 @@ window.EFTForge = window.EFTForge || {};
     // Never below this: past it the text can't be read even with the phone at your nose
     const MIN_SCALE = 0.3;
     const SCALE_MODES = ["auto", "1", "0.85", "0.7", "0.55", "0.4"];
+    // A page that wants a wider page than the size gives (wantWidth) is zoomed out further,
+    // but never below this: past it there's no room for that page's layout, and it takes the
+    // one it has for the room there is
+    const WANT_MIN_SCALE = 0.5;
+    const wants = new Map();
 
     /**
      * The zoom for a mode on a screen whose short side is shortSide CSS px at 100%.
@@ -93,6 +100,11 @@ window.EFTForge = window.EFTForge || {};
         // the next resize reads it again
         const ideal = visible > 0 ? Math.min(screenSize.ideal, visible) : screenSize.ideal;
         appliedScale = coarse ? scaleFor(scaleMode(), screenSize.short) : 1;
+        const want = Math.max(0, ...wants.values());
+        if (coarse && want > 0 && ideal > 0 && ideal / appliedScale < want) {
+            const fit = Math.floor(ideal / want * 1000) / 1000;
+            if (fit >= WANT_MIN_SCALE) appliedScale = fit;
+        }
         const content = viewportContent(appliedScale, ideal, zoomLocked);
         if (meta.getAttribute("content") !== content) meta.setAttribute("content", content);
     }
@@ -106,6 +118,22 @@ window.EFTForge = window.EFTForge || {};
 
     function uiScale() {
         return { mode: scaleMode(), scale: appliedScale, modes: SCALE_MODES.slice() };
+    }
+
+    /**
+     * A page whose layout wants the page at least px CSS px wide (BlastGang's shop, the desktop
+     * layout) says so while it's on show, null when it goes: a touch screen is then zoomed out
+     * as a whole until the page is that wide, as long as that leaves it readable
+     * (WANT_MIN_SCALE). A mouse is never zoomed: there the page takes the layout that fits.
+     * @param {string} owner
+     * @param {number | null} px
+     */
+    function wantWidth(owner, px) {
+        const before = wants.get(owner) || null;
+        const next = px > 0 ? Math.ceil(px) : null;
+        if (before === next) return;
+        if (next) wants.set(owner, next); else wants.delete(owner);
+        applyScale();
     }
 
     applyScale();
@@ -199,16 +227,43 @@ window.EFTForge = window.EFTForge || {};
     const hoverMq = mq(HOVER_QUERY);
     const coarseMq = mq(COARSE_QUERY);
 
+    // The page's shape, for CSS only (html[data-room~="..."]): held sideways; short, as a
+    // small laptop or a phone held sideways is, where fixed columns leave the rows a sliver;
+    // cramped, the wide layout's two panels with little to spare
+    const ROOM_QUERIES = {
+        landscape: "(orientation: landscape)",
+        short: "(max-height: 700px)",
+        cramped: "(max-width: 1023px)",
+    };
+    const roomMqs = Object.fromEntries(Object.entries(ROOM_QUERIES).map(([k, q]) => [k, mq(q)]));
+
+    // Widths a page on show needs for its wide layout, by owner (needWidth): narrower than
+    // the widest of them, the whole app takes the narrow layout while it's there
+    const needs = new Map();
+    let needMq = null;
+
     const listeners = new Set();
     let state = read();
 
     /** @returns {{ layout: ShellLayout, hover: boolean, coarse: boolean }} */
     function read() {
         return {
-            layout: narrowMq.matches ? "narrow" : "wide",
+            layout: narrowMq.matches || (needMq && needMq.matches) ? "narrow" : "wide",
             hover: !!hoverMq.matches,
             coarse: !!coarseMq.matches,
         };
+    }
+
+    function room() {
+        const tokens = [roomMqs.landscape.matches ? "landscape" : "portrait"];
+        if (roomMqs.short.matches) tokens.push("short");
+        if (roomMqs.cramped.matches) tokens.push("cramped");
+        return tokens.join(" ");
+    }
+
+    function mirrorRoom() {
+        const root = document.documentElement;
+        if (root) root.dataset.room = room();
     }
 
     function mirror() {
@@ -216,6 +271,7 @@ window.EFTForge = window.EFTForge || {};
         if (!root) return;
         root.dataset.layout = state.layout;
         root.dataset.input = state.coarse ? "touch" : "mouse";
+        mirrorRoom();
     }
 
     function update() {
@@ -232,9 +288,33 @@ window.EFTForge = window.EFTForge || {};
     }
 
     // Safari before 14 only has the old addListener on a MediaQueryList
-    for (const list of [narrowMq, hoverMq, coarseMq]) {
-        if (typeof list.addEventListener === "function") list.addEventListener("change", update);
-        else if (typeof list.addListener === "function") list.addListener(update);
+    const listen = (list, fn) => {
+        if (typeof list.addEventListener === "function") list.addEventListener("change", fn);
+        else if (typeof list.addListener === "function") list.addListener(fn);
+    };
+    for (const list of [narrowMq, hoverMq, coarseMq]) listen(list, update);
+    for (const list of Object.values(roomMqs)) listen(list, mirrorRoom);
+
+    /**
+     * A page whose wide layout needs more width than the shell's own threshold (Arena's three
+     * columns) says so while it's on show: below px wide it gets the narrow layout, its side
+     * region a page of its own, as on any narrow screen. null when it goes.
+     * @param {string} owner
+     * @param {number | null} px
+     */
+    function needWidth(owner, px) {
+        const before = needs.get(owner) || null;
+        const next = px > 0 ? Math.ceil(px) : null;
+        if (before === next) return;
+        if (next) needs.set(owner, next); else needs.delete(owner);
+        const most = Math.max(0, ...needs.values());
+        if (needMq) {
+            if (typeof needMq.removeEventListener === "function") needMq.removeEventListener("change", update);
+            else if (typeof needMq.removeListener === "function") needMq.removeListener(update);
+        }
+        needMq = most > NARROW_MAX_WIDTH + 1 ? mq(`(max-width: ${most - 1}px)`) : null;
+        if (needMq) listen(needMq, update);
+        update();
     }
 
     function layout() { return state.layout; }
@@ -398,6 +478,8 @@ window.EFTForge = window.EFTForge || {};
         closeSide,
         isSideOpen,
         holdBack,
+        needWidth,
+        wantWidth,
         uiScale,
         setUiScale,
         _scaleFor: scaleFor,

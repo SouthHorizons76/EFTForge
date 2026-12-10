@@ -389,7 +389,9 @@ window.EFTForge.arenaLoadout = (function () {
         if (!_active) return;
         _wtHide();
         _closeSplit();
+        _deselect();
         _active = false;
+        _needRoom();
         _pick = _freshPick();
         // A weapon being edited keeps its own tab in _editing
         if (_tabsOn()) {
@@ -929,8 +931,32 @@ window.EFTForge.arenaLoadout = (function () {
         _renderRight();
     }
 
+    // The loadout's three columns need room for all of them: the board at its narrowest, the
+    // rig and pockets, and the item list at its narrowest (styles.css: .arena-left-main's
+    // min-width, the 18px gap, --arena-carry-w, the right panel's 560px, and the panels'
+    // padding). Narrower than that, the page takes the narrow layout and the list opens as
+    // a side page, as it does on a phone held upright. The shop keeps two columns.
+    const LOADOUT_BOARD_MIN = 360;
+    const LOADOUT_LIST_MIN = 560;
+    const LOADOUT_PAD = 20 + 18 + 20;
+    // BlastGang's shop keeps the desktop layout wherever it can: its side and kit beside the
+    // shop, whose four columns need SHOP_MIN (styles.css: the .arena-shop container query) with
+    // the panels' padding. A touch screen is zoomed out to fit it; with no room even then (a
+    // phone held upright), the shop reads top to bottom.
+    const SHOP_SIDE_MIN = 360;
+    const SHOP_MIN = 760;
+    const SHOP_PAD = 80;
+    function _needRoom() {
+        const need = _active && _view === 'loadout' && _data
+            ? LOADOUT_BOARD_MIN + _reserveCarryWidth() + LOADOUT_LIST_MIN + LOADOUT_PAD
+            : null;
+        EFTForge.shell.needWidth('arena-loadout', need);
+        EFTForge.shell.wantWidth('arena-shop', _active && _view === 'shop' ? SHOP_SIDE_MIN + SHOP_MIN + SHOP_PAD : null);
+    }
+
     function render() {
         if (!_active) return;
+        _needRoom();
         const left = document.getElementById('arena-left-body');
         if (!left) return;
         const carry = document.getElementById('arena-carry');
@@ -1761,6 +1787,7 @@ window.EFTForge.arenaLoadout = (function () {
         GEAR_LAYOUT.forEach(function (spot) { _drawSpot(board, spot, BOARD_FRAME); });
         _wireTiles(board);
         if (_flashBefore) flashBoardChanges(_flashBefore, board, _movedTest(_flashBefore));
+        _markSelection();
     }
 
     // One slot and its plates or helmet parts, into `board` in `frame`'s coordinates
@@ -2447,6 +2474,8 @@ window.EFTForge.arenaLoadout = (function () {
     }
 
     function _changed() {
+        // A change may have moved or taken what a finger selected
+        _deselect();
         _save();
         if (!_active) return;
         // Only a change sweeps the slots it touched: the board drawn again for anything
@@ -2698,6 +2727,7 @@ window.EFTForge.arenaLoadout = (function () {
             });
             box.appendChild(strip);
         }
+        _markSelection();
     }
 
     // One container window: a header with the meta points of what's inside, then its grids
@@ -3398,7 +3428,7 @@ window.EFTForge.arenaLoadout = (function () {
             split = true;
         }
         if (_drag && _drag.release) _drag.release();
-        _drag = Object.assign({ x0: e.clientX, y0: e.clientY, started: false, r: 0, split: split, touch: e.pointerType === 'touch',
+        _drag = Object.assign({ x0: e.clientX, y0: e.clientY, t0: Date.now(), started: false, r: 0, split: split, touch: e.pointerType === 'touch',
             pointerId: e.pointerId, touchSplit: false }, info);
         // A swipe across the list or the board stays a scroll; see interact.js pressDrag
         _drag.release = EFTForge.interact.pressDrag(e, { onMove: _dragMove, onEnd: _dragEnd, onCancel: _dragCancel });
@@ -3505,11 +3535,12 @@ window.EFTForge.arenaLoadout = (function () {
     // The item list, red while something worn or carried is dragged: a drop there discards it.
     // A finger's drag, or a list that's a side page off screen (the narrow layout), gets a red
     // bar along the top of the screen instead, as TarkTetris' touch drag does: a finger would
-    // cover the list it drags over, and one off screen can't be reached.
+    // cover the list it drags over, and one off screen can't be reached. A finger's selection
+    // gets the bar too, a tap on it discarding.
     function _showDiscardZone() {
         const zone = document.createElement('div');
         zone.className = 'arena-discard-zone';
-        if (_drag.touch || EFTForge.shell.isNarrow()) {
+        if (!_drag || _drag.touch || EFTForge.shell.isNarrow()) {
             zone.classList.add('is-bar');
         } else {
             const right = document.getElementById('arena-right');
@@ -3522,7 +3553,7 @@ window.EFTForge.arenaLoadout = (function () {
             zone.style.height = rect.height + 'px';
         }
         zone.innerHTML = '<div class="arena-discard-label"><img src="' + MENU_ART + 'discard.webp" alt="" draggable="false"><span>' +
-            escapeHtml(_t('arena.dropDiscard')) + '</span></div>';
+            escapeHtml(_t(_drag ? 'arena.dropDiscard' : 'arena.tapDiscard')) + '</span></div>';
         document.body.appendChild(zone);
     }
 
@@ -3539,6 +3570,7 @@ window.EFTForge.arenaLoadout = (function () {
 
     function _beginDrag() {
         _drag.started = true;
+        _deselect();
         _closeMenu();
         if (!(_compat && _compat.key === _compatKey())) _carryCompat().catch(function () { /* checked again on drop */ });
         if (_drag.kind !== 'card') _showDiscardZone();
@@ -3562,6 +3594,12 @@ window.EFTForge.arenaLoadout = (function () {
     // R, or the Rotate button a finger's drag shows: turn the dragged grid item, kept centered
     // on the finger or cursor, and mark again where it can go
     function _rotateDrag() {
+        // A finger's selection turns where it stands; the tap that places it applies the turn
+        if (!_drag && _sel && _sel.grid) {
+            _sel.r = _sel.r ? 0 : 1;
+            if (_rotateBtn) _rotateBtn.classList.toggle('active', !!_sel.r !== !!_sel.r0);
+            return;
+        }
         if (!_drag || !_drag.started || !_drag.grid) return;
         _drag.r = _drag.r ? 0 : 1;
         _sizeGhost();
@@ -3590,7 +3628,8 @@ window.EFTForge.arenaLoadout = (function () {
                 _rotateDrag();
             });
         }
-        _drag.r0 = _drag.r;
+        const owner = _drag || _sel;
+        if (owner) owner.r0 = owner.r;
         _rotateBtn.textContent = _t('arena.rotate');
         _rotateBtn.classList.remove('active');
         document.body.appendChild(_rotateBtn);
@@ -3813,7 +3852,10 @@ window.EFTForge.arenaLoadout = (function () {
     // A press the browser took over for a scroll, or that turned out to be one: put back
     // anything the drag had lifted and drop nothing
     function _dragCancel() {
-        if (_drag) _drag.over = null;
+        if (_drag) {
+            _drag.over = null;
+            _drag.cancelled = true;
+        }
         _dragEnd();
     }
 
@@ -3824,8 +3866,13 @@ window.EFTForge.arenaLoadout = (function () {
         window.removeEventListener('pointerdown', _dragSecondFinger, true);
         const drag = _drag;
         _drag = null;
-        _hideRotate();
-        if (!drag || !drag.started) return;
+        // A finger's selection keeps its Rotate through the taps it takes
+        if (!_sel) _hideRotate();
+        if (!drag) return;
+        if (!drag.started) {
+            _tapEnd(drag);
+            return;
+        }
         // The click that ends a drag isn't a click on what's under it
         _swallowClick = true;
         setTimeout(function () { _swallowClick = false; }, 0);
@@ -3833,6 +3880,11 @@ window.EFTForge.arenaLoadout = (function () {
         _hideDiscardZone();
         drag.ghost.remove();
         document.body.classList.remove('arena-dragging');
+        _applyDrop(drag);
+    }
+
+    // What dropping drag where drag.over says does, for a drag and a finger's selection alike
+    function _applyDrop(drag) {
         const over = drag.over;
         if (!over) return;
         if (over.type === 'stack') {
@@ -3919,6 +3971,183 @@ window.EFTForge.arenaLoadout = (function () {
         } else {
             _pickGear(key, row);
         }
+    }
+
+    /* ---- Tap to select (a finger; TarkTetris' touch controls) ----
+       A finger's tap on a carried item or an equipped slot selects it: framed gold, the slots
+       that take it outlined green, Rotate shown for a grid item that isn't square and the red
+       bar along the top to discard it. A tap on a slot, a grid cell or another item then drops
+       it there as a drag would (a magazine onto its gun, rounds onto a magazine, a stack onto a
+       stack), turning it to fit a cell where only the other way fits. A tap where it can't go
+       keeps it selected, a tap on nothing lets it go, and a second tap on it lets it go and does
+       what a tap does (a magazine opens its ammo, a slot its list). Turned with Rotate, that
+       second tap puts it back turned instead, where it lay if it fits there. */
+
+    let _sel = null;           // the selected item's press ({kind, index | key, size, grid, r, r0, ...})
+    let _tapClickUntil = 0;    // the click a handled tap ends with is swallowed until then
+
+    function _selectable(drag) {
+        return drag.kind === 'carried' || drag.kind === 'slot';
+    }
+
+    function _sameItem(a, b) {
+        return !!a && !!b && a.kind === b.kind && (a.kind === 'carried' ? a.index === b.index : a.key === b.key);
+    }
+
+    function _swallowTap() {
+        _tapClickUntil = Date.now() + 500;
+    }
+
+    // A press that ended without moving: a finger's quick tap selects, drops or lets go
+    function _tapEnd(drag) {
+        if (!drag.touch || drag.cancelled || Date.now() - drag.t0 >= EFTForge.interact.LONG_PRESS_MS) return;
+        if (_sameItem(_sel, drag)) {
+            if (_sel.grid && !!_sel.r !== !!_sel.r0) {
+                _swallowTap();
+                _placeTurned(drag.x0, drag.y0);
+                return;
+            }
+            // Let go; the click goes on to do what a tap does
+            _deselect();
+            return;
+        }
+        if (_sel) {
+            const over = _selTarget(drag.x0, drag.y0);
+            if (over) {
+                _swallowTap();
+                _dropSel(over);
+                return;
+            }
+        }
+        if (!_selectable(drag)) {
+            _deselect();
+            return;
+        }
+        _swallowTap();
+        _select(drag);
+    }
+
+    function _select(drag) {
+        _deselect();
+        _closeMenu();
+        _wtHide();
+        _sel = Object.assign({}, drag, { started: true, over: null, split: false, touchSplit: false, release: null, ghost: null, img: null });
+        _sel.r0 = _sel.r;
+        _showDiscardZone();
+        if (_sel.grid && _sel.size[0] !== _sel.size[1]) _showRotate();
+        window.addEventListener('click', _selClick, true);
+        document.addEventListener('keydown', _selKey, true);
+        _markSelection();
+    }
+
+    function _deselect() {
+        if (!_sel) return;
+        _sel = null;
+        window.removeEventListener('click', _selClick, true);
+        document.removeEventListener('keydown', _selKey, true);
+        _unmarkSelection();
+        _hideRotate();
+        _hideDiscardZone();
+    }
+
+    function _selKey(e) {
+        if (e.key === 'Escape') _deselect();
+    }
+
+    function _unmarkSelection() {
+        document.querySelectorAll('.arena-tap-selected, .arena-tap-can').forEach(function (node) {
+            node.classList.remove('arena-tap-selected', 'arena-tap-can');
+        });
+    }
+
+    // The selection framed and the slots that take it outlined; again after every redraw
+    function _markSelection() {
+        _unmarkSelection();
+        if (!_sel) return;
+        const el = _sel.kind === 'carried'
+            ? document.querySelector('#arena-carry .arena-citem[data-index="' + _sel.index + '"]')
+            : document.querySelector('#arena-board [data-arena-key="' + _sel.key + '"], #arena-carry [data-arena-key="' + _sel.key + '"]');
+        if (!el) {
+            _deselect();
+            return;
+        }
+        el.classList.add('arena-tap-selected');
+        const saved = _drag;
+        _drag = _sel;
+        try {
+            document.querySelectorAll('#arena-board [data-arena-key], #arena-carry [data-arena-key]').forEach(function (node) {
+                const tile = /** @type {HTMLElement} */ (node);
+                if (tile !== el && _dropsOnSlot(tile.dataset.arenaKey)) tile.classList.add('arena-tap-can');
+            });
+        } finally {
+            _drag = saved;
+        }
+    }
+
+    /**
+     * Where the selection would drop under (x, y), as a drag's _dragOver reads it: the drop, or
+     * null where it can't go, or undefined over nothing it could go to. Turned the other way
+     * where only that fits a cell (TarkTetris targetAt autoRotate), unless keepTurn.
+     */
+    function _selTarget(x, y, keepTurn) {
+        const saved = _drag;
+        _drag = _sel;
+        try {
+            _dragOver(x, y);
+            let over = _sel.over;
+            const bad = !over && !!document.querySelector('.arena-drop-bad, .arena-drop-mark.is-bad');
+            const onCell = !!document.querySelector('.arena-drop-mark');
+            if (!over && bad && onCell && !keepTurn && _sel.grid && _sel.size[0] !== _sel.size[1]) {
+                const r = _sel.r;
+                _sel.r = r ? 0 : 1;
+                _dragOver(x, y);
+                _sel.r = r;
+                over = _sel.over;
+            }
+            _clearOver();
+            _sel.over = null;
+            if (over) return over;
+            return bad ? null : undefined;
+        } finally {
+            _drag = saved;
+        }
+    }
+
+    function _dropSel(over) {
+        const drag = _sel;
+        _deselect();
+        drag.over = over;
+        _applyDrop(drag);
+    }
+
+    // The selection turned with Rotate: back where it lay if it fits there turned, else where
+    // the tap centers it
+    function _placeTurned(x, y) {
+        const c = _loadout.carried[_sel.index];
+        const d = _sel.r ? [_sel.size[1], _sel.size[0]] : _sel.size;
+        if (c && c.where && _free(_taken(_sel.index), c.where, c.grid, c.x, c.y, d[0], d[1])) {
+            _dropSel({ type: 'cell', spot: { where: c.where, grid: c.grid, x: c.x, y: c.y, r: _sel.r } });
+            return;
+        }
+        const over = _selTarget(x, y, true);
+        if (over) _dropSel(over);
+    }
+
+    // A tap anywhere but an item while something is selected (an item's own press ends in
+    // _tapEnd, its click swallowed): a drop where it can go, nothing where it can't, and on
+    // nothing it could go to the selection lets go and the click does what it does
+    function _selClick(e) {
+        if (!_sel || Date.now() < _tapClickUntil) return;
+        const target = /** @type {Element} */ (e.target);
+        if (target && target.closest && target.closest('.arena-rotate-btn, .arena-menu')) return;
+        const over = _selTarget(e.clientX, e.clientY);
+        if (over === undefined) {
+            _deselect();
+            return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        if (over) _dropSel(over);
     }
 
     /* ---- Splitting a stack ----
@@ -4186,8 +4415,9 @@ window.EFTForge.arenaLoadout = (function () {
 
     // Swallow the click a finished drag ends with, before anything under it sees it
     document.addEventListener('click', function (e) {
-        if (!_swallowClick) return;
+        if (!_swallowClick && Date.now() >= _tapClickUntil) return;
         _swallowClick = false;
+        _tapClickUntil = 0;
         e.stopPropagation();
         e.preventDefault();
     }, true);

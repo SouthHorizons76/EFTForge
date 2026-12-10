@@ -42,6 +42,20 @@ window.EFTForge = window.EFTForge || {};
     let _mode = _read(MODE_KEY, "2d") === "3d" ? "3d" : "2d";
     let _pickerStyle = _read(PICKER_KEY, "table") === "game" ? "game" : "table";
     let _failedThisSession = false;
+    // The view was taken away under memory pressure (_lost): 2D for the rest of the visit, and
+    // the notice still owed when the page itself was what went
+    let _lostNotice = false;
+    // Set while the 3D view is up and cleared whenever the page goes away on its own terms, so
+    // a page that finds it set died with the view open: iOS reloads a tab whose page took too
+    // much memory, and a WebGL page is the usual one. That page opens in 2D this time.
+    const LIVE_KEY = "eftforge_b3d_live";
+    try {
+        if (sessionStorage.getItem(LIVE_KEY)) {
+            sessionStorage.removeItem(LIVE_KEY);
+            _failedThisSession = true;
+            _lostNotice = true;
+        }
+    } catch { /* no session storage: no crash check */ }
     let _gameFiles = _read(GAME_FILES_KEY, "") === "1";
     let _gameFilesInfo = null;    // the viewer's last "gamefiles" event: {state, folder, disk, cdn}
     let _frameIsGame = false;     // the open frame is the one served beside our pages
@@ -218,7 +232,10 @@ window.EFTForge = window.EFTForge || {};
             if (m.error) p.reject(new Error(m.error)); else p.resolve(m.result);
             return;
         }
-        if (m.event === "loaded") { _hello(); return; }
+        // A frame that says it's loaded once it was ready started over: its page was reloaded,
+        // as iOS does to one that took too much memory, and everything it held went with it
+        if (m.event === "loaded") { if (_ready) _lost("frame reloaded"); else _hello(); return; }
+        if (m.event === "contextlost") { _lost("webgl context lost"); return; }
         if (m.event === "settings") { _keepViewerSettings(m.data); return; }
         if (m.event === "ready") { _onReady(); return; }
         if (m.event === "error") { _fail(m.data?.message); return; }
@@ -286,6 +303,30 @@ window.EFTForge = window.EFTForge || {};
         _leave3d();
         _renderModeToggle();
     }
+
+    // The viewer's picture is gone for good (its GPU context taken back, or its page started
+    // over), which iOS does under memory pressure: back to 2D for the rest of the visit with a
+    // short notice. The 2D / 3D switch tries again.
+    function _lost(why) {
+        console.warn("[builder-3d] viewer lost:", why);
+        _failedThisSession = true;
+        _lostNotice = false;
+        replaceToast("builder-3d", _t("b3d.lost"), _t("b3d.lostMsg"), 6000, "#e74c3c");
+        _leave3d();
+        _renderModeToggle();
+    }
+
+    function _markLive(on) {
+        try {
+            if (on) sessionStorage.setItem(LIVE_KEY, "1");
+            else sessionStorage.removeItem(LIVE_KEY);
+        } catch { /* no session storage */ }
+    }
+
+    // Leaving, reloading or closing the page clears the mark; a page kept for the back button
+    // that comes back with the view still up sets it again
+    window.addEventListener("pagehide", () => _markLive(false));
+    window.addEventListener("pageshow", (e) => { if (e.persisted && isActive()) _markLive(true); });
 
     // --------------------------------------------------------- style and backdrop
 
@@ -1927,6 +1968,7 @@ window.EFTForge = window.EFTForge || {};
         _lastParallax = "";
         clearTimeout(_readyTimer);
         _readyTimer = setTimeout(() => { if (!_ready) _fail("timed out"); }, READY_TIMEOUT_MS);
+        _markLive(true);
         EFTForge.builder3dPanels?.mount(_hud, { call, send, dock: _dock });
         _hud.querySelector(".b3d-viewbtns")?.prepend(_pickerToggle);
         _hud.querySelector(".b3d-viewbtns")?.prepend(_gameFilesToggle);
@@ -1941,6 +1983,7 @@ window.EFTForge = window.EFTForge || {};
     // rerender: draw the 2D workbench again (not while leaving the build altogether).
     function _leave3d({ rerender = true } = {}) {
         if (!isActive()) return;
+        _markLive(false);
         closePicker();
         EFTForge.tooltip?.showAt(null); // one of the frame's, which it can no longer hide
         _closeFrameSelect(false);
@@ -1978,7 +2021,10 @@ window.EFTForge = window.EFTForge || {};
         const next = mode === "2d" ? "2d" : "3d";
         _mode = next;
         _write(MODE_KEY, next);
-        if (next === "3d") _failedThisSession = false;
+        if (next === "3d") {
+            _failedThisSession = false;
+            _lostNotice = false;
+        }
         if (EFTForge.state.currentGun) {
             if (next === "3d" && _supported()) _enter3d(); else _leave3d();
         }
@@ -2015,6 +2061,11 @@ window.EFTForge = window.EFTForge || {};
     function onGunOpen() {
         if (!EFTForge.state.publishMode && _supported() && _mode === "3d" && !_failedThisSession) _enter3d();
         else _leave3d();
+        // The page went down with the 3D view open: say why this build opened in 2D
+        if (_lostNotice && _mode === "3d" && !EFTForge.state.publishMode) {
+            _lostNotice = false;
+            replaceToast("builder-3d", _t("b3d.lost"), _t("b3d.lostMsg"), 6000, "#e74c3c");
+        }
         _renderModeToggle();
         _renderChromeLabels();
         _scheduleSync();

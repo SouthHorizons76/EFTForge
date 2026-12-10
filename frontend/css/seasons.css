@@ -37,9 +37,7 @@
   opacity: 0.85;
 }
 
-@media (max-width: 767px) {
-  .season-decor-top { display: none; }
-}
+:where(html[data-layout="narrow"]) .season-decor-top { display: none; }
 
 /* The on/off toggle (seasons.js, mountSetting), styled like Assume Full Magazine: the
    label stays grey and the switch goes gold. The running season's name sits beside it. */

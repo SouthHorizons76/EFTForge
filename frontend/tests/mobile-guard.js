@@ -43,6 +43,10 @@ const JS_RULES = {
 
 const CSS_RULES = {
     deviceCheck: /data-mobile/g,
+    // Asking the window's size or shape: ask html[data-layout] or html[data-room] (shell.js),
+    // or size the component with a container query. The header spans the window, so its own
+    // rules may, marked on the @media line with a comment saying so
+    windowQuery: /@media[^{]*\((?:min-|max-)?(?:device-)?(?:width|height|aspect-ratio|orientation)\s*:(?![^{]*\{[^\n]*the header spans the window)/g,
     mobileMode: /mobile-(?:right-open|publish-mode|publish-tray|panel-backdrop|drawer-back|drag-handle)/g,
 };
 

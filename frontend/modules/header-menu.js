@@ -82,14 +82,36 @@ window.EFTForge.headerMenu = (function () {
             return;
         }
         if (wasMenu) _moveBack();
+        header.classList.remove('header-tight', 'header-no-clock', 'header-compact');
         const overflows = () => content.scrollWidth > scroll.clientWidth + 1;
-        let tooWide = overflows();
-        if (!tooWide) {
-            // Measured and put back before the browser paints, so nothing shows
+        // Measured and put back before the browser paints, so nothing shows
+        const fits = () => {
+            if (overflows()) return false;
             header.classList.add('header-fit-alt');
-            tooWide = overflows();
+            const alt = overflows();
             header.classList.remove('header-fit-alt');
+            return !alt;
+        };
+        let tooWide = !fits();
+        // The expanded bar's labels are the first thing to go: its buttons as icons, as the
+        // collapsed bar has them, before anything moves into the menu. Otherwise a window just
+        // wide enough to expand the bar would show less of it than a narrower one.
+        if (tooWide && header.classList.contains('header-expanded')) {
+            header.classList.add('header-tight');
+            tooWide = !fits();
         }
+        // Then the Tarkov clock, so the wordmark stays as long as it can
+        if (tooWide && header.querySelector('#tarkov-clock')) {
+            header.classList.add('header-no-clock');
+            tooWide = !fits();
+        }
+        // Then the bar compressed (header-compact: tighter buttons, no wordmark or clock), at
+        // any width, so the menu only takes over once even that doesn't fit
+        if (tooWide) {
+            header.classList.add('header-compact');
+            tooWide = !fits();
+        }
+        if (tooWide) header.classList.remove('header-tight', 'header-no-clock', 'header-compact');
         if (tooWide) {
             _moveOut(drawer);
         } else if (wasMenu) {

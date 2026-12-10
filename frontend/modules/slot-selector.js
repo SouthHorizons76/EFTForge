@@ -2627,17 +2627,17 @@ function _buildComboRow(entry) {
         let _elGen = 0;
         const _sleep = ms => new Promise(r => setTimeout(r, ms));
 
-        EFTForge.interact.onHover(row, { enter: () => {
+        const startComboMarquee = () => {
             _elGen++;
             const myGen = _elGen;
             requestAnimationFrame(async () => {
-                if (_elGen !== myGen) return;
+                if (_elGen !== myGen || !_comboMarquee.isConnected) return;
                 const overflow = _comboMarquee.offsetWidth - _iconScroll.clientWidth;
                 if (overflow <= 2) return;
                 const dur = Math.max(1200, (overflow / 45) * 1000);
 
                 async function runCycle() {
-                    if (_elGen !== myGen) return;
+                    if (_elGen !== myGen || !_comboMarquee.isConnected) return;
                     _comboMarquee.style.transition = "none";
                     _comboMarquee.style.transform  = "translateX(0)";
                     _comboMarquee.style.opacity    = "1";
@@ -2673,12 +2673,23 @@ function _buildComboRow(entry) {
 
                 runCycle();
             });
-        }, leave: () => {
-            _elGen++;
-            _comboMarquee.style.transition = "none";
-            _comboMarquee.style.transform  = "translateX(0)";
-            _comboMarquee.style.opacity    = "1";
-        } });
+        };
+        if (EFTForge.shell.input().hover) {
+            EFTForge.interact.onHover(row, { enter: startComboMarquee, leave: () => {
+                _elGen++;
+                _comboMarquee.style.transition = "none";
+                _comboMarquee.style.transform  = "translateX(0)";
+                _comboMarquee.style.opacity    = "1";
+            } });
+        } else {
+            // A finger can't hover: the icons scroll on their own once the row is laid out, as
+            // the attachment names beside them do under touch
+            const ro = new ResizeObserver(() => {
+                if (!row.isConnected) { ro.disconnect(); _elGen++; return; }
+                startComboMarquee();
+            });
+            ro.observe(_iconScroll);
+        }
     }
 
     if (childItems.length > 0) {

@@ -1294,6 +1294,9 @@ function _sleep(ms) {
 // happen to re-render.
 function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } = {}) {
     const scope = { alive: true, observers: [], unhooks: [] };
+    // A finger can't hover, so a marquee that waits for one would never move: under touch every
+    // marquee runs on its own, as the ones without hoverOnly always do
+    const ambient = !hoverOnly || !(EFTForge.shell?.input().hover ?? true);
 
     container.querySelectorAll(".marquee-text").forEach(el => {
         const parent = el.parentElement;
@@ -1301,7 +1304,8 @@ function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } =
 
         let elGen = 0;
         const globalGen = _marqueeGeneration;
-        const isStale = () => _marqueeGeneration !== globalGen || !scope.alive;
+        // One taken off the page stops; put back, its box's resize starts it again
+        const isStale = () => _marqueeGeneration !== globalGen || !scope.alive || !el.isConnected;
 
         function resetEl() {
             elGen++;
@@ -1350,7 +1354,7 @@ function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } =
                     el.style.opacity = "1";
 
                     // Phase 1 - pause at start (skipped on hover-triggered cycles)
-                    if (!hoverOnly) await _sleep(800);
+                    if (ambient) await _sleep(800);
                     if (isStale() || elGen !== myElGen) return;
 
                     // Phase 2 - scroll to end
@@ -1391,7 +1395,7 @@ function _initMarqueeText(container, { hoverOnly = false, hoverTarget = "tr" } =
             });
         }
 
-        if (hoverOnly) {
+        if (!ambient) {
             // Start scrolling when the row is hovered, reset immediately on leave
             const row = parent.closest(hoverTarget);
             if (row) {

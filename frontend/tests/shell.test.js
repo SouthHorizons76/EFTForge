@@ -11,9 +11,11 @@ const source = fs.readFileSync(path.join(__dirname, "../modules/shell.js"), "utf
 function load({ narrow = false, hover = true, coarse = false, legacy = false, landscape = false,
     screen = { width: 440, height: 956 }, stored = {}, visual = null } = {}) {
     const lists = {};
-    const truth = { narrow, hover, coarse, landscape };
-    const keyOf = (q) => (q.includes("max-width") ? "narrow" : q.includes("hover") ? "hover"
-        : q.includes("orientation") ? "landscape" : "coarse");
+    const truth = { narrow, hover, coarse, landscape, short: false, cramped: false, need: false };
+    const keyOf = (q) => (q.includes(", (max-height") ? "narrow" : q.includes("1023px") ? "cramped"
+        : q.includes("max-width") ? "need"
+        : q.includes("max-height") ? "short" : q.includes("hover") ? "hover"
+            : q.includes("orientation") ? "landscape" : "coarse");
     const matchMedia = (query) => {
         const key = keyOf(query);
         const handlers = [];
@@ -23,7 +25,7 @@ function load({ narrow = false, hover = true, coarse = false, legacy = false, la
         };
         if (legacy) list.addListener = (h) => handlers.push(h);
         else list.addEventListener = (type, h) => { assert.equal(type, "change"); handlers.push(h); };
-        lists[key] = list;
+        (lists[key] ||= []).push(list);
         return list;
     };
     const root = { dataset: {} };
@@ -66,7 +68,7 @@ function load({ narrow = false, hover = true, coarse = false, legacy = false, la
     });
     window.window = window;
     vm.runInContext(source, window);
-    const flip = (key, value) => { truth[key] = value; lists[key]._fire(); };
+    const flip = (key, value) => { truth[key] = value; lists[key].forEach(l => l._fire()); };
     // The browser shows something new and says so
     const resize = (next) => { Object.assign(visualViewport, next); resizeListeners.forEach(fn => fn()); };
     return { shell: window.EFTForge.shell, root, flip, window, classes, panel, history, settle, userBack, entries, meta, store, resize };
@@ -77,11 +79,62 @@ test("reads layout and input from media queries and mirrors them onto <html>", (
     assert.equal(wide.shell.layout(), "wide");
     assert.equal(wide.shell.isNarrow(), false);
     assert.deepEqual({ ...wide.shell.input() }, { hover: true, coarse: false });
-    assert.deepEqual({ ...wide.root.dataset }, { layout: "wide", input: "mouse" });
+    assert.deepEqual({ ...wide.root.dataset }, { layout: "wide", input: "mouse", room: "portrait" });
 
     const phone = load({ narrow: true, hover: false, coarse: true });
     assert.equal(phone.shell.layout(), "narrow");
-    assert.deepEqual({ ...phone.root.dataset }, { layout: "narrow", input: "touch" });
+    assert.deepEqual({ ...phone.root.dataset }, { layout: "narrow", input: "touch", room: "portrait" });
+});
+
+test("a page that needs more width gets the narrow layout below it, and wide again once it goes", () => {
+    const { shell, root, flip, window } = load();
+    const asked = [];
+    const matchMedia = window.matchMedia;
+    window.matchMedia = (q) => { asked.push(q); return matchMedia(q); };
+    shell.needWidth("arena", 1440);
+    assert.deepEqual(asked, ["(max-width: 1439px)"]);
+    assert.equal(shell.layout(), "wide");
+    flip("need", true);
+    assert.equal(shell.layout(), "narrow");
+    assert.equal(root.dataset.layout, "narrow");
+    shell.needWidth("arena", 1440);
+    assert.equal(asked.length, 1);
+    shell.needWidth("arena", null);
+    assert.equal(shell.layout(), "wide");
+});
+
+test("a page that wants a wider page zooms a touch screen out to it, while that stays readable", () => {
+    // A phone held sideways: 844 x 390 at 100%, its own size picked
+    const { shell, meta } = load({ coarse: true, landscape: true, screen: { width: 390, height: 844 }, stored: { eftforge_ui_scale: "1" } });
+    assert.equal(shell.uiScale().scale, 1);
+    shell.wantWidth("shop", 1200);
+    assert.equal(shell.uiScale().scale, 0.703);
+    assert.match(meta.content, /width=1201, initial-scale=0.703/);
+    // Too wide to fit even zoomed out: the page stays as the picker has it
+    shell.wantWidth("shop", 2000);
+    assert.equal(shell.uiScale().scale, 1);
+    shell.wantWidth("shop", null);
+    assert.equal(shell.uiScale().scale, 1);
+
+    // A mouse is never zoomed
+    const desk = load({ coarse: false });
+    desk.shell.wantWidth("shop", 3000);
+    assert.equal(desk.shell.uiScale().scale, 1);
+});
+
+test("mirrors the page's shape as data-room tokens, live, without telling listeners", () => {
+    const { shell, root, flip } = load();
+    let heard = 0;
+    shell.onChange(() => { heard++; });
+    flip("landscape", true);
+    assert.equal(root.dataset.room, "landscape");
+    flip("short", true);
+    flip("cramped", true);
+    assert.equal(root.dataset.room, "landscape short cramped");
+    flip("landscape", false);
+    flip("short", false);
+    assert.equal(root.dataset.room, "portrait cramped");
+    assert.equal(heard, 0);
 });
 
 test("a short window counts as narrow, so a phone held sideways gets the narrow layout", () => {
@@ -105,7 +158,7 @@ test("tells listeners what changed, and only when something did", () => {
         { layout: "narrow", input: { hover: true, coarse: false }, layoutChanged: true, inputChanged: false },
         { layout: "narrow", input: { hover: true, coarse: true }, layoutChanged: false, inputChanged: true },
     ]);
-    assert.deepEqual({ ...root.dataset }, { layout: "wide", input: "touch" });
+    assert.deepEqual({ ...root.dataset }, { layout: "wide", input: "touch", room: "portrait" });
 });
 
 test("a listener that throws doesn't keep the others from hearing", () => {

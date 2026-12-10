@@ -19,11 +19,11 @@
 <meta property="og:type" content="website">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/images/EFTForge32x32.png">
 
-<link rel="stylesheet" href="./css/styles.css?v=7946ce80a0">
-<link rel="stylesheet" href="./css/seasons.css?v=588b62706d">
+<link rel="stylesheet" href="./css/styles.css?v=9393898b41">
+<link rel="stylesheet" href="./css/seasons.css?v=45ee2ec73d">
 <script src="modules/page-swipe.js?v=61fd66f22b"></script>
 <!-- Before <body>, so <html data-layout> is right for the first paint -->
-<script src="modules/shell.js?v=3b78974d5d"></script>
+<script src="modules/shell.js?v=50945c5b4e"></script>
 <script src="modules/seasons.js?v=4f549aa662"></script>
 <script>
 var _hmt = _hmt || [];
@@ -42,7 +42,7 @@ var _hmt = _hmt || [];
   <div class="header-glow" aria-hidden="true"></div>
   <div class="header-scroll">
   <div class="header-content">
-    <div class="header-logo-link" onclick="if (EFTForge.state.currentGun || EFTForge.workbench?.isActive()) returnToGunSelection()">
+    <div class="header-logo-link" onclick="if (EFTForge.state.currentGun || EFTForge.workbench?.isActive() || EFTForge.arenaLoadout?.isActive()) returnToGunSelection()">
       <img class="header-logo-img" src="./assets/images/EFTForge1080x1080.png" alt="EFTForge Logo" />
       <div class="header-title-group">
         <h2>EFTForge</h2>
@@ -154,7 +154,7 @@ var _hmt = _hmt || [];
   </div>
 </aside>
 <!-- Fits the bar before the first paint, so the rest of the page loading never shows it overflowing -->
-<script src="modules/header-menu.js?v=018883e7f4"></script>
+<script src="modules/header-menu.js?v=11c44a907d"></script>
 <div id="tab-bar">
   <div id="tab-bar-scroll" role="tablist" aria-label="Open builds"></div>
   <div class="tab-bar-fade tab-bar-fade-left"></div>
@@ -456,11 +456,11 @@ var _hmt = _hmt || [];
 
 <div id="toast-container"></div>
 <!-- Cache-busting: the ?v= params below (and on styles.css at line 22) are content hashes, run frontend/release_prep.py before deploying -->
-<script src="modules/config.js?v=a74548913b"></script>
+<script src="modules/config.js?v=786ef9985e"></script>
 <script src="modules/state.js?v=03d5ff8867"></script>
-<script src="modules/lang.js?v=6c202ee75e"></script>
+<script src="modules/lang.js?v=c42bf37fe2"></script>
 <script src="modules/arena.js?v=6df91551bf"></script>
-<script src="modules/utils.js?v=9e56ccff97"></script>
+<script src="modules/utils.js?v=aaf4a93cbc"></script>
 <script src="modules/interact.js?v=f775d4b55c"></script>
 <script src="modules/media-viewer.js?v=ed7c7c0cb6"></script>
 <script src="modules/calculations.js?v=719ee33adf"></script>
@@ -472,7 +472,7 @@ var _hmt = _hmt || [];
 <script src="modules/attachment-grid.js?v=515318a5d0"></script>
 <script src="modules/attachment-grid-devtool.js?v=0e9a05a64b"></script><!-- dev only -->
 <script src="modules/build-preview.js?v=f9ee25a157"></script>
-<script src="modules/slot-selector.js?v=00e136c834"></script>
+<script src="modules/slot-selector.js?v=f07e08705f"></script>
 <script src="modules/graph.js?v=9ec0020023"></script>
 <script src="data/build-code-catalog-v1.js"></script>
 <script src="modules/build-manager.js?v=ba1e0bc90d"></script>
@@ -482,7 +482,7 @@ var _hmt = _hmt || [];
 <script src="modules/notifications.js?v=0e6f13a80b"></script>
 <script src="modules/tab-manager.js?v=02c191afd0"></script>
 <script src="modules/optimizer.js?v=af054ea687"></script>
-<script src="modules/builder-3d.js?v=ba9693a2fc"></script>
+<script src="modules/builder-3d.js?v=218314da83"></script>
 <script src="modules/builder-3d-panels.js?v=35bf3ba189"></script>
 <script src="modules/profile.js?v=f5a1a87f71"></script>
 <script src="modules/screenshot-devtool.js?v=ff864eafc1"></script><!-- dev only -->
@@ -500,7 +500,7 @@ var _hmt = _hmt || [];
 <script src="modules/ballistics-workbench.js?v=22ff34aade"></script>
 <script src="data/arena-rig-layouts.js?v=6d7f41f8e3"></script>
 <script src="modules/arena-shop.js?v=6df222a22a"></script>
-<script src="modules/arena-loadout.js?v=f3f2f058d2"></script>
+<script src="modules/arena-loadout.js?v=8c18f31a79"></script>
 <script src="modules/arena-community.js?v=94f75c8b46"></script>
 <script src="modules/tracker-devtool.js?v=da80365624"></script><!-- dev only -->
 <script src="modules/perf-metrics.js?v=8a3f7bd8b1"></script>

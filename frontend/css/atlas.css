@@ -202,7 +202,7 @@ html[data-layout="narrow"] .atlas-status-close { right: 6px; }
 /* too narrow to keep it clear of the controls on both sides: back in line, between them.
    The header spans the window, so the window's width is the header's (a container query
    would make the header the containing block of its fixed dropdown lists) */
-@media (max-width: 1280px) {
+@media (max-width: 1280px) { /* the header spans the window */
   .atlas-header-center { position: static; transform: none; margin-left: auto; }
 }
 
@@ -351,7 +351,7 @@ html[data-layout="narrow"] .atlas-status-close { right: 6px; }
   pointer-events: none;
 }
 /* with the Docs button, the mode switch runs into the page buttons sooner */
-@media (max-width: 1440px) {
+@media (max-width: 1440px) { /* the header spans the window */
   .header-content:has([data-atlas-page="docs"]) .atlas-header-center { position: static; transform: none; margin-left: auto; }
 }
 
