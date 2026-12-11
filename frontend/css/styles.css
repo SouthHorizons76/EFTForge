@@ -3782,7 +3782,10 @@ html[data-layout="wide"] body #view-toggle #b3d-mode-toggle .toggle-btn {
 /* Optimizer entry point, in the view toggle row so it sits right
    under the build controls in both the 2D and 3D builders. Gold on dark like
    the active picker switch, filling solid gold on hover, so it stands apart
-   from the gray view buttons beside it. */
+   from the gray view buttons beside it. Only the fill fades: fading the label with it takes
+   both through the same mid gold, so the label vanished for a moment. The label (and the mark,
+   drawn in currentColor) swaps at once halfway through instead, where either color still
+   stands out from the fill, in both directions. */
 .optimizer-open-btn {
   flex: 0 0 auto;
   display: inline-flex;
@@ -3801,7 +3804,7 @@ html[data-layout="wide"] body #view-toggle #b3d-mode-toggle .toggle-btn {
   text-transform: uppercase;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 0.15s linear, color 0s linear 0.075s;
 }
 
 .optimizer-open-btn:hover {
@@ -8772,18 +8775,19 @@ html[data-layout="narrow"] body #ballistics-right .bw-chart-table .bw-sticky-lab
 .bw-chart-table .ammo-data-row:hover .bw-sticky-col { background: #252525; }
 .bw-sticky-label { position: sticky; left: 8px; }
 
-/* Any item table that scrolls sideways (the builder's attachment table, the workbench's picker,
-   layer, shot and compare tables, the ammo table, the optimizer's manifest) keeps each row's
-   icon, with its short name, at the left edge, so a row far to the right still says what it is.
-   app.js sets --follow-x on whatever scrolls sideways to its scrollLeft, and the icon moves back
-   by as much. A transform, not sticky, since a sticky icon can't leave its own name cell. Tables
-   that pin whole columns themselves (.bw-sticky-col) and combo rows' icon strips are left be.
-   The ammo table with every caliber merged puts a caliber column first, so its icon column is
-   named as well. */
+/* Any item table that scrolls sideways (the builder's attachment table, the
+   workbench's picker, layer, shot and compare tables, the ammo table, the optimizer's manifest)
+   keeps each row's icon, with its short name, at the left edge, so a row far to the right still
+   says what it is. app.js sets --follow-x on whatever scrolls sideways to its scrollLeft, and
+   --follow-gap on each table to how far its icons sit from that edge, so an icon only moves once
+   the scroll has brought it to the edge. A transform, not sticky, since a sticky icon can't leave
+   its own name cell. A table that isn't measured yet leaves its icons put. Tables that pin whole
+   columns themselves (.bw-sticky-col) and combo rows' icon strips are left be. The ammo table
+   with every caliber merged puts a caliber column first, so its icon column is named as well. */
 :is(td:first-child:not(.combo-name-cell), td.ammo-col-icon):not(.bw-sticky-col) :is(.attachment-icon-wrapper, .ammo-icon-wrapper) {
-  transform: translateX(var(--follow-x, 0px));
+  transform: translateX(max(0px, var(--follow-x, 0px) - var(--follow-gap, 100000px)));
 }
-.follow-scrolled-x :is(td:first-child:not(.combo-name-cell), td.ammo-col-icon):not(.bw-sticky-col) :is(.attachment-icon-wrapper, .ammo-icon-wrapper) {
+.follow-shifted :is(td:first-child:not(.combo-name-cell), td.ammo-col-icon):not(.bw-sticky-col) :is(.attachment-icon-wrapper, .ammo-icon-wrapper) {
   z-index: 1;
   background: var(--follow-bg, #111);
   box-shadow: 1px 0 0 #333;
@@ -10961,7 +10965,7 @@ html[data-input="touch"] body .tree-press-hint {
 html[data-input="touch"]:where([data-room~="landscape"]) body .tree-press-hint { display: none; }
 html[data-layout="narrow"] body .toggle-btn { padding: 10px 0; font-size: 13px; }
 /* An icon alone has no text to give it width */
-html[data-layout="narrow"] body .ag-export-img-btn { padding: 10px 12px; }
+html[data-layout="narrow"] body :is(.ag-export-img-btn, #view-list-btn, #view-grid-btn) { padding: 10px 12px; }
 html[data-layout="narrow"] body .modal-close-btn { padding: 8px 10px; }
 html[data-layout="narrow"] body .custom-select-option { padding: 10px 12px; }
 html[data-layout="narrow"] body .back-button { padding: 8px 10px; }
@@ -11040,10 +11044,6 @@ html[data-input="touch"] body textarea { font-size: 16px; }
 /* Combo icon area scrolls under a finger instead of animating on hover */
 html[data-input="touch"] body .combo-icon-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 html[data-input="touch"] body .combo-icon-scroll::-webkit-scrollbar { display: none; }
-
-/* A narrow screen always shows the grid (attachment-grid.js), so there's no view to switch */
-html[data-layout="narrow"] body #view-grid-btn,
-html[data-layout="narrow"] body #view-list-btn { display: none !important; }
 
 /* Mobile: prevent horizontal overflow in left panel */
 /* No clip of its own: the left panel already clips at the screen's edge, and its padding is

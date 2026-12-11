@@ -914,21 +914,81 @@ function initShellLayout() {
 // Whatever scrolls sideways tells the item tables inside it how far (--follow-x), so each row's
 // icon and short name stay in view at the left edge (see the CSS). One listener for the whole
 // page catches every scroller, the side panel, the workbench's table boxes and the ammo table
-// included, and the value lives on the scroller, so a table rebuilt mid scroll lines up at once.
-// A scroller nested in one that's also scrolled sideways follows only its own.
+// included. A scroller nested in one that's also scrolled sideways follows only its own.
+// Each table also gets --follow-gap, how far its icons sit from the scroller's left edge, so an
+// icon only starts following once the scroll has brought it near that edge. A table rebuilt while
+// its scroller is scrolled is measured again on the next frame.
+// How far in from the scroller's left edge a following icon stays, so it isn't flush against it
+const _FOLLOW_LEAD = 15;
+const _FOLLOW_ICON = ":is(td:first-child:not(.combo-name-cell), td.ammo-col-icon):not(.bw-sticky-col) :is(.attachment-icon-wrapper, .ammo-icon-wrapper)";
 function _initIconFollow() {
     /** @type {WeakMap<Element, number>} */
     const last = new WeakMap();
+    /** @type {Set<HTMLElement>} */
+    const scrolled = new Set();
+
+    // Whether a table belongs to a scroller nested between it and el, which it follows instead
+    const nestedIn = (table, el) => {
+        for (let n = table.parentElement; n && n !== el; n = n.parentElement) {
+            if (n.scrollWidth > n.clientWidth && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+        }
+        return false;
+    };
+
+    const measure = (el, x) => {
+        const edge = el.getBoundingClientRect().left + el.clientLeft;
+        for (const table of el.querySelectorAll("table")) {
+            if (!(table instanceof HTMLElement)) continue;
+            const icon = table.querySelector(_FOLLOW_ICON);
+            if (!icon || nestedIn(table, el)) continue;
+            // Where the icon would be with no shift, in the scroller's content
+            const shift = new DOMMatrixReadOnly(getComputedStyle(icon).transform).m41 || 0;
+            const at = icon.getBoundingClientRect().left - shift - edge + x;
+            const gap = Math.max(0, Math.round(at - _FOLLOW_LEAD));
+            table.style.setProperty("--follow-gap", gap + "px");
+            table.classList.toggle("follow-shifted", x > gap);
+        }
+    };
+
+    const update = (el, x) => {
+        if (x > 0) {
+            el.style.setProperty("--follow-x", x + "px");
+            scrolled.add(el);
+            measure(el, x);
+        } else {
+            el.style.removeProperty("--follow-x");
+            scrolled.delete(el);
+            for (const t of el.querySelectorAll("table.follow-shifted")) t.classList.remove("follow-shifted");
+        }
+        el.classList.toggle("follow-scrolled-x", x > 0);
+    };
+
     document.addEventListener("scroll", (e) => {
         const el = e.target;
         if (!(el instanceof HTMLElement)) return;
         const x = Math.max(0, Math.round(el.scrollLeft));
         if ((last.get(el) ?? 0) === x) return;
         last.set(el, x);
-        if (x > 0) el.style.setProperty("--follow-x", x + "px");
-        else el.style.removeProperty("--follow-x");
-        el.classList.toggle("follow-scrolled-x", x > 0);
+        update(el, x);
     }, { capture: true, passive: true });
+
+    let pending = 0;
+    new MutationObserver(() => {
+        if (!scrolled.size || pending) return;
+        pending = requestAnimationFrame(() => {
+            pending = 0;
+            for (const el of scrolled) {
+                if (el.isConnected) measure(el, last.get(el) ?? 0);
+                else scrolled.delete(el);
+            }
+        });
+    }).observe(document.body, { childList: true, subtree: true });
+
+    // The tables move within their scrollers when the layout changes, so measure them again
+    EFTForge.shell.onChange(({ layoutChanged }) => {
+        if (!layoutChanged) return;
+        for (const el of scrolled) measure(el, last.get(el) ?? 0);
+    });
 }
 
 // The build controls take their short labels where there's no room for the long ones

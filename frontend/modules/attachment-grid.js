@@ -2169,7 +2169,7 @@ function _animateWorkbench() {
 function showGridView() {
     if (EFTForge.state.gridView) return;
     EFTForge.state.gridView = true;
-    try { localStorage.setItem("eftforge_grid_view", "1"); } catch (_) {}
+    try { localStorage.setItem(_gridViewKey(), "1"); } catch (_) {}
     _updateTreeViewToggle();
     // Use renderFullTree so build-preview.js re-stamps the generated image after render.
     renderFullTree(false).then(() => {
@@ -2180,11 +2180,9 @@ function showGridView() {
 window.showGridView = showGridView;
 
 function showListView() {
-    // A narrow screen always shows the grid: the list spends a whole row on every slot
-    if (EFTForge.shell.isNarrow()) return;
     if (!EFTForge.state.gridView) return;
     EFTForge.state.gridView = false;
-    try { localStorage.setItem("eftforge_grid_view", "0"); } catch (_) {}
+    try { localStorage.setItem(_gridViewKey(), "0"); } catch (_) {}
     const slotsEl = document.getElementById("slots");
     if (slotsEl) delete slotsEl.dataset.view;
     _updateTreeViewToggle();
@@ -2202,17 +2200,19 @@ function _updateTreeViewToggle() {
 }
 window._updateTreeViewToggle = _updateTreeViewToggle;
 
-// A narrow screen always shows the grid, since the list spends a whole row on every slot and
-// leaves little of the build in view. Otherwise it's the saved preference, grid for first-time
-// visitors.
+// Each layout keeps its own pick, so choosing the list on a phone doesn't change what the wide
+// layout shows. Grid for first-time visitors in both, since the list spends a whole row on every
+// slot and on a narrow screen leaves little of the build in view.
+function _gridViewKey() {
+    return EFTForge.shell.isNarrow() ? "eftforge_grid_view_narrow" : "eftforge_grid_view";
+}
 function _gridViewWanted() {
-    if (EFTForge.shell.isNarrow()) return true;
-    try { return localStorage.getItem("eftforge_grid_view") !== "0"; } catch (_) { return true; }
+    try { return localStorage.getItem(_gridViewKey()) !== "0"; } catch (_) { return true; }
 }
 EFTForge.state.gridView = _gridViewWanted();
 
-// Crossing between layouts (a tablet turned, a window resized) switches the view without
-// touching the saved preference, so the wide layout comes back to what the user picked
+// Crossing between layouts (a tablet turned, a window resized) switches to that layout's own
+// pick
 EFTForge.shell.onChange(({ layoutChanged }) => {
     if (!layoutChanged) return;
     const want = _gridViewWanted();
