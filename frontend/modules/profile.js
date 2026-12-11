@@ -21,7 +21,13 @@ function setProfile(data) {
         username:   (data.username  || "").trim().slice(0, 30),
         avatar_url: data.avatar_url || "",
     }));
+    EFTForge.accountSync?.noteChange();
 }
+
+// A name or avatar set on another device came in (account-sync.js)
+window.addEventListener("eftforge:account-synced", e => {
+    if (/** @type {CustomEvent} */ (e).detail?.collections?.includes("profile")) _updateProfileBtn();
+});
 
 // Returns username or null (when user is anonymous)
 function getDisplayName() {
@@ -267,8 +273,14 @@ function showProfileModal() {
 
         <hr class="modal-divider">
 
-        <div class="modal-row">
-            <button id="profile-transfer-open-btn" class="modal-btn" style="font-size:11px;margin-right:auto;">${escapeHtml(t("profile.restoreDevice"))}</button>
+        <div class="modal-section" id="profile-sync-section" style="gap:8px;">
+            <div class="modal-label">${escapeHtml(t("sync.section"))}</div>
+            <div id="profile-sync-area" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+
+        <hr class="modal-divider" id="profile-sync-divider">
+
+        <div class="modal-row" style="justify-content:flex-end;">
             <button id="profile-modal-close" class="modal-btn" style="min-width:70px;">${escapeHtml(t("profile.cancel"))}</button>
             <button id="profile-modal-save"  class="modal-btn primary" style="min-width:70px;">${escapeHtml(t("profile.save"))}</button>
         </div>
@@ -439,150 +451,16 @@ function showProfileModal() {
     }
     _renderUuidArea(0);
 
-    body.querySelector("#profile-transfer-open-btn").addEventListener("click", () => {
-        _showTransferModal();
-    });
+    // Devices and sync (account-sync.js); gone where there's no community to sync with
+    if (EFTForge.accountSync?.available()) {
+        EFTForge.accountSync.renderPanel(body.querySelector("#profile-sync-area"));
+    } else {
+        body.querySelector("#profile-sync-section")?.remove();
+        body.querySelector("#profile-sync-divider")?.remove();
+    }
 
     // A finger would get the on-screen keyboard over the dialog before it has even looked at it
     if (!EFTForge.shell.input().coarse) setTimeout(() => usernameInput.focus(), 50);
-}
-
-function _showTransferModal() {
-    const t = EFTForge.lang.t;
-    const overlay = _createModalOverlay("profile-transfer-overlay", t("profile.transferTitle"), { maxWidth: "460px" });
-    if (!overlay) return;
-    overlay.style.zIndex = "1050";
-
-    const body = document.getElementById("profile-transfer-overlay-body");
-    body.innerHTML = `
-        <div id="tr-step-1" style="display:flex;flex-direction:column;gap:10px;">
-            <label style="font-size:12px;color:#aaa;">${escapeHtml(t("profile.transferLabel"))}</label>
-            <input id="tr-uuid-input" type="text" spellcheck="false" autocomplete="off"
-                   placeholder="${escapeHtml(t("profile.transferPlaceholder") || "xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx")}"
-                   style="background:#111;border:1px solid #444;border-radius:4px;color:#eee;
-                          padding:7px 10px;font-size:12px;font-family:inherit;outline:none;
-                          width:100%;box-sizing:border-box;" />
-            <div id="tr-input-error" style="font-size:11px;color:#c0392b;min-height:14px;"></div>
-            <div class="modal-row" style="justify-content:flex-end;">
-                <button id="tr-cancel-btn" class="modal-btn">${escapeHtml(t("profile.cancel"))}</button>
-                <button id="tr-preview-btn" class="modal-btn primary">${escapeHtml(t("profile.transferPreview"))}</button>
-            </div>
-        </div>
-
-        <div id="tr-step-2" style="display:none;flex-direction:column;gap:10px;">
-            <div id="tr-will" style="display:flex;flex-direction:column;gap:4px;">
-                <div style="font-size:11px;color:#4CAF50;font-weight:700;">${escapeHtml(t("profile.transferWillTitle"))}</div>
-                <div id="tr-will-body" style="font-size:12px;color:#ccc;padding-left:8px;line-height:1.7;"></div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:4px;">
-                <div style="font-size:11px;color:#c0392b;font-weight:700;">${escapeHtml(t("profile.transferWontTitle"))}</div>
-                <div style="font-size:12px;color:#777;padding-left:8px;line-height:1.7;">
-                    ${escapeHtml(t("profile.transferWont1"))}<br>
-                    ${escapeHtml(t("profile.transferWont2"))}
-                </div>
-            </div>
-            <div style="font-size:11px;color:#f5c542;background:rgba(245,197,66,0.07);border:1px solid rgba(245,197,66,0.2);border-radius:4px;padding:8px 10px;line-height:1.5;">
-                ${escapeHtml(t("profile.transferAlert"))}
-            </div>
-            <div class="modal-row" style="justify-content:flex-end;">
-                <button id="tr-back-btn" class="modal-btn">${escapeHtml(t("profile.transferBack"))}</button>
-                <button id="tr-confirm-btn" class="modal-btn primary">${escapeHtml(t("profile.transferConfirm"))}</button>
-            </div>
-        </div>
-    `;
-
-    const step1      = /** @type {HTMLElement | null} */ (body.querySelector("#tr-step-1"));
-    const step2      = /** @type {HTMLElement | null} */ (body.querySelector("#tr-step-2"));
-    const uuidInput  = /** @type {HTMLInputElement | null} */ (body.querySelector("#tr-uuid-input"));
-    const inputError = body.querySelector("#tr-input-error");
-    const willBody   = body.querySelector("#tr-will-body");
-
-    let _previewData = null;
-
-    body.querySelector("#tr-cancel-btn").addEventListener("click", () => overlay.remove());
-    body.querySelector("#tr-back-btn").addEventListener("click", () => {
-        step2.style.display = "none";
-        step1.style.display = "flex";
-        inputError.textContent = "";
-        _previewData = null;
-    });
-
-    body.querySelector("#tr-preview-btn").addEventListener("click", async () => {
-        const val = uuidInput.value.trim();
-        if (!val) { inputError.textContent = t("profile.transferNoData"); return; }
-
-        const previewBtn = /** @type {HTMLButtonElement | null} */ (body.querySelector("#tr-preview-btn"));
-        previewBtn.disabled = true;
-        previewBtn.textContent = t("profile.transferPreviewing");
-        inputError.textContent = "";
-
-        try {
-            _previewData = await EFTForge.api.transferPreview(val);
-        } catch (err) {
-            const rawMsg = err.message || "";
-            if (rawMsg.toLowerCase().includes("current") || rawMsg.toLowerCase().includes("yourself")) {
-                inputError.textContent = t("profile.transferSelf");
-            } else {
-                inputError.textContent = t("profile.transferError");
-            }
-            previewBtn.disabled = false;
-            previewBtn.textContent = t("profile.transferPreview");
-            return;
-        }
-
-        if (_previewData.old_builds === 0 && _previewData.old_comments === 0) {
-            inputError.textContent = t("profile.transferNoData");
-            previewBtn.disabled = false;
-            previewBtn.textContent = t("profile.transferPreview");
-            return;
-        }
-
-        willBody.innerHTML =
-            `${_previewData.old_builds} ${t("profile.transferBuilds")}, ` +
-            `${_previewData.old_comments} ${t("profile.transferComments")} ` +
-            `<span style="color:#666;">(${t("profile.transferFromOld")})</span><br>` +
-            `${_previewData.cur_builds} ${t("profile.transferBuilds")}, ` +
-            `${_previewData.cur_comments} ${t("profile.transferComments")} ` +
-            `<span style="color:#666;">(${t("profile.transferUnaffected")})</span>`;
-
-        step1.style.display = "none";
-        step2.style.display = "flex";
-        previewBtn.disabled = false;
-        previewBtn.textContent = t("profile.transferPreview");
-    });
-
-    body.querySelector("#tr-confirm-btn").addEventListener("click", async () => {
-        const confirmBtn = /** @type {HTMLButtonElement | null} */ (body.querySelector("#tr-confirm-btn"));
-        const backBtn    = /** @type {HTMLButtonElement | null} */ (body.querySelector("#tr-back-btn"));
-        confirmBtn.disabled = true;
-        backBtn.disabled    = true;
-        confirmBtn.textContent = t("profile.transferring");
-
-        try {
-            const result = await EFTForge.api.transferAccount(uuidInput.value.trim());
-            overlay.remove();
-            if (typeof showToast === "function") {
-                const total = result.transferred_builds + result.transferred_comments;
-                showToast(
-                    t("profile.transferDoneTitle"),
-                    `${total} ${t("profile.transferDoneMsg")}`,
-                    4000,
-                    "#4CAF50",
-                );
-            }
-        } catch (err) {
-            confirmBtn.disabled    = false;
-            backBtn.disabled       = false;
-            confirmBtn.textContent = t("profile.transferConfirm");
-            const errEl = body.querySelector("#tr-will");
-            if (errEl) {
-                const msg = document.createElement("div");
-                msg.style.cssText = "font-size:11px;color:#c0392b;margin-top:4px;";
-                msg.textContent = t("profile.transferFailed");
-                errEl.appendChild(msg);
-            }
-        }
-    });
 }
 
 function _closeProfileModal() {

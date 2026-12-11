@@ -20,10 +20,12 @@ import models_stat_changelog  # noqa: F401
 import models_traders  # noqa: F401
 import models_weapon_presets  # noqa: F401
 from catalog_cache import DATA_VERSION_HEADER, CatalogCacheMiddleware
+from client_compat import mark_unknown_routes
 from config import BETA_MODE, CORS_ORIGINS, DESKTOP_MODE, ENABLE_API_DOCS, LOCAL_DEV
 from db_migrations import prepare_databases
 from optimizer.cancellation import SolveCancellationMiddleware
 from routers import (
+    account_sync,
     admin_builds,
     announcements,
     arena,
@@ -71,6 +73,8 @@ _LAN_DEV_ORIGIN = (
 )
 
 app = FastAPI(title="EFTForge API", docs_url=_docs_url, redoc_url=_redoc_url, openapi_url=_openapi_url)
+# A desktop app calling an endpoint we no longer have learns it should update (client_compat.py)
+mark_unknown_routes(app)
 # Local dev connected mode (DEV modal), and the beta's read-only view of the live
 # community. Added first so it sits inside CORS and the forwarded responses still
 # get our CORS headers.
@@ -129,6 +133,7 @@ for _module in (
     images,
     admin_builds,
     profile,
+    account_sync,
     community_builds,
     arena_presets,
     comments,

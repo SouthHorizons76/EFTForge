@@ -141,3 +141,74 @@ class BuildComment(BuildsBase):
         Index("ix_build_comments_build_id", "build_id"),
         Index("ix_build_comments_ip_hash", "ip_hash"),
     )
+
+
+# ---------------------------------------------------
+# Account sync (routers/account_sync.py): the saved builds, saved Arena presets, favorite
+# attachments and profile a browser keeps in localStorage, shared by every device holding
+# the same client id. Opt in: an account only gets rows once one of its devices turns sync on.
+# ---------------------------------------------------
+
+
+class SyncAccount(BuildsBase):
+    __tablename__ = "sync_accounts"
+
+    account_hash = Column(String, primary_key=True)  # client_id_hash, like ip_hash elsewhere
+    # Bumped once by every request that changes something; each changed item takes it, so a
+    # device asks for "everything newer than the version I last saw"
+    version = Column(Integer, nullable=False, default=0)
+    # Changes older than this were folded away with their tombstones: a device that last saw
+    # a version below it gets the whole live state again
+    min_version = Column(Integer, nullable=False, default=0)
+    live_items = Column(Integer, nullable=False, default=0)
+    live_bytes = Column(Integer, nullable=False, default=0)
+    net_hash = Column(String, nullable=True)  # the network that started syncing it, for its limits
+    created_at = Column(DateTime, nullable=False, default=_utcnow)
+    updated_at = Column(DateTime, nullable=False, default=_utcnow)
+
+
+class SyncItem(BuildsBase):
+    __tablename__ = "sync_items"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    account_hash = Column(String, nullable=False)
+    collection = Column(String, nullable=False)  # "builds" | "arena" | "favorites" | "profile"
+    item_id = Column(String, nullable=False)
+    data = Column(Text, nullable=True)  # compact JSON; NULL once deleted
+    deleted = Column(Boolean, nullable=False, default=False)
+    version = Column(Integer, nullable=False)
+    updated_at = Column(DateTime, nullable=False, default=_utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("account_hash", "collection", "item_id", name="uq_sync_item"),
+        Index("ix_sync_items_account_version", "account_hash", "version"),
+    )
+
+
+class AccountLinkCode(BuildsBase):
+    __tablename__ = "account_link_codes"
+
+    # HMAC of the code, never the code itself
+    code_hash = Column(String, primary_key=True)
+    account_hash = Column(String, nullable=False)
+    # The account's client id XORed with a pad only the code opens, so the table alone never
+    # gives the id away. Emptied once redeemed.
+    sealed = Column(String, nullable=False)
+    created_at = Column(Integer, nullable=False)  # Unix seconds
+    expires_at = Column(Integer, nullable=False)
+    redeemed_at = Column(Integer, nullable=True)
+
+    __table_args__ = (Index("ix_account_link_codes_account", "account_hash"),)
+
+
+class AccountRateEvent(BuildsBase):
+    """One request counted against a limit that every worker shares."""
+
+    __tablename__ = "account_rate_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    bucket = Column(String, nullable=False)
+    key = Column(String, nullable=False)
+    at = Column(Integer, nullable=False)  # Unix seconds
+
+    __table_args__ = (Index("ix_account_rate_events_lookup", "bucket", "key", "at"),)

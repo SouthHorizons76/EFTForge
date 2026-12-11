@@ -89,7 +89,14 @@ window.EFTForge.arenaCommunity = (function () {
             if (e && e.name === 'QuotaExceededError') showToast(_t('toast.storageFull'), _t('toast.storageFullMsg'), 4000);
         }
         syncButtons();
+        if (EFTForge.accountSync) EFTForge.accountSync.noteChange();
     }
+
+    // Saved presets another device changed came in (account-sync.js)
+    window.addEventListener('eftforge:account-synced', function (e) {
+        const detail = /** @type {CustomEvent} */ (e).detail;
+        if (detail && detail.collections && detail.collections.indexOf('arena') !== -1) syncButtons();
+    });
 
     function _savedFor(classId) {
         return _saved().filter(function (p) { return p.classId === classId; });

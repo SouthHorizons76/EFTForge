@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from config import BETA_MODE, LOCAL_DEV, REMOTE_ORIGIN, RUNTIME_DIR
+from config import BETA_MODE, LOCAL_DEV, MIN_DESKTOP_VERSION, REMOTE_ORIGIN, RUNTIME_DIR
 from routers.shared import get_db, require_admin
 from services import arena, community_proxy, sync
 
@@ -36,6 +36,15 @@ def health_check(request: Request, db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"DB unavailable: {exc}")
     return {"status": "ok", "started": SERVER_START_TIME}
+
+
+@router.get("/health/clients")
+def client_versions():
+    """The oldest desktop app version we fully support; older ones show an update notice."""
+    return JSONResponse(
+        {"desktop": {"min_version": MIN_DESKTOP_VERSION or None}},
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 # ---------------------------------------------------

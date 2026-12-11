@@ -169,6 +169,15 @@ GITEE_TOKEN = os.environ.get("GITEE_TOKEN", "")
 # Generates images and logs what would be uploaded, but writes nothing.
 GITEE_DRY_RUN = os.environ.get("GITEE_DRY_RUN", "0") == "1"
 
+# The oldest desktop app version the live site fully supports, published at /health/clients.
+# Older apps show an update notice (client_compat.py). Raise it with any release that changes
+# or removes something earlier apps call; empty means every version is fine.
+MIN_DESKTOP_VERSION = os.environ.get("MIN_DESKTOP_VERSION", "").strip()
+
+# The most account sync (routers/account_sync.py) may hold for every account together, in MB.
+# Past it, accounts that already sync keep working but no new one can start.
+SYNC_STORAGE_CAP_MB = int(os.environ.get("SYNC_STORAGE_CAP_MB", "4096"))
+
 # Set to 1 to permanently disable the background migration worker.
 # Use this once all builds have been migrated.
 DISABLE_BG_MIGRATE = os.environ.get("DISABLE_BG_MIGRATE", "0") == "1"

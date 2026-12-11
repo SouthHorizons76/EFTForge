@@ -737,33 +737,6 @@ async function updateUserProfile(username, avatarUrl) {
     return res.json();
 }
 
-async function transferPreview(oldUuid) {
-    const res = await fetch(`${_base()}/profile/transfer/preview`, {
-        method:  "POST",
-        headers: _clientHeaders(),
-        body:    JSON.stringify({ old_uuid: oldUuid }),
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.detail || `Server error: ${res.status}`);
-    return j;
-}
-
-async function transferAccount(oldUuid) {
-    const profile = EFTForge.profile ? EFTForge.profile.getProfile() : {};
-    const res = await fetch(`${_base()}/profile/transfer`, {
-        method:  "POST",
-        headers: _clientHeaders(),
-        body:    JSON.stringify({
-            old_uuid:   oldUuid,
-            username:   profile.username   || null,
-            avatar_url: profile.avatar_url || null,
-        }),
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(j.detail || `Server error: ${res.status}`);
-    return j;
-}
-
 async function fetchMyBuilds() {
     const res = await fetch(`${_base()}/builds/mine`, {
         headers: { "X-Client-ID": _getClientId() },
@@ -772,7 +745,7 @@ async function fetchMyBuilds() {
     return res.json();
 }
 
-EFTForge.api = { catalogFetch, fetchTraders, fetchGuns, fetchGunInit, fetchAmmo, fetchItemSlots, fetchSlotAllowedItems, fetchSlotAllowedItemsBatch, fetchItemSlotsBatch, calculateBuild, validateBuild, batchProcessCandidates, comboBatchProcess, comboFull, exploreStream, fetchFleaPrices, fetchFleaLevels, clearFleaPriceCache, fetchBulkRatings, postVote, deleteVote, fetchBulkBuildRatings, postBuildVote, deleteBuildVote, publishBuild, publishArenaPreset, fetchPublicBuilds, fetchArenaPresets, fetchMyArenaPresets, fetchMyBuilds, recordBuildLoad, unlistBuild, fetchBanStatus, fetchNotifications, fetchAnnouncements, fetchStaticAnnouncements, fetchLeaderboardBuilds, fetchLeaderboardAttachments, fetchStatChangelog, fetchStatChangelogDates, fetchSyncStatus, fetchBuildImageStatus, peekBuildImageStatus, fetchBuildComments, postBuildComment, deleteOwnComment, adminDeleteComment, uploadAvatar, updateUserProfile, transferPreview, transferAccount };
+EFTForge.api = { getClientId: _getClientId, newClientId: _uuid4, catalogFetch, fetchTraders, fetchGuns, fetchGunInit, fetchAmmo, fetchItemSlots, fetchSlotAllowedItems, fetchSlotAllowedItemsBatch, fetchItemSlotsBatch, calculateBuild, validateBuild, batchProcessCandidates, comboBatchProcess, comboFull, exploreStream, fetchFleaPrices, fetchFleaLevels, clearFleaPriceCache, fetchBulkRatings, postVote, deleteVote, fetchBulkBuildRatings, postBuildVote, deleteBuildVote, publishBuild, publishArenaPreset, fetchPublicBuilds, fetchArenaPresets, fetchMyArenaPresets, fetchMyBuilds, recordBuildLoad, unlistBuild, fetchBanStatus, fetchNotifications, fetchAnnouncements, fetchStaticAnnouncements, fetchLeaderboardBuilds, fetchLeaderboardAttachments, fetchStatChangelog, fetchStatChangelogDates, fetchSyncStatus, fetchBuildImageStatus, peekBuildImageStatus, fetchBuildComments, postBuildComment, deleteOwnComment, adminDeleteComment, uploadAvatar, updateUserProfile };
 
 // Arena mode's own data (routers/arena.py)
 async function fetchArenaItems() {

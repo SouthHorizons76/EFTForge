@@ -132,7 +132,15 @@ async function handleVoteClick(event, itemId, vote) {
 let _favorites = null;
 let _favoritesFilter = false;
 
+let _favoritesGen = 0;
+
 function _getFavorites() {
+    // Favorites another device changed came in (account-sync.js): read them again
+    const gen = EFTForge.accountSync ? EFTForge.accountSync.generation("favorites") : 0;
+    if (gen !== _favoritesGen) {
+        _favoritesGen = gen;
+        _favorites = null;
+    }
     if (!_favorites) {
         try { _favorites = new Set(JSON.parse(localStorage.getItem("eftforge_favorites") || "[]")); }
         catch { _favorites = new Set(); }
@@ -142,6 +150,7 @@ function _getFavorites() {
 
 function _saveFavorites() {
     try { localStorage.setItem("eftforge_favorites", JSON.stringify([..._getFavorites()])); } catch {}
+    EFTForge.accountSync?.noteChange();
 }
 
 function toggleFavoritesFilter() {

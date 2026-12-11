@@ -312,7 +312,15 @@ function persistSavedBuilds(data) {
         }
     }
     if (EFTForge.state.currentGun) updateGunBuildsBadge(EFTForge.state.currentGun.id);
+    EFTForge.accountSync?.noteChange();
 }
+
+// Saved builds another device changed came in (account-sync.js): refresh what shows them
+window.addEventListener("eftforge:account-synced", e => {
+    if (!/** @type {CustomEvent} */ (e).detail?.collections?.includes("builds")) return;
+    if (EFTForge.state.currentGun) updateGunBuildsBadge(EFTForge.state.currentGun.id);
+    if (document.getElementById("saved-builds-list")) renderSavedBuildsList("", _buildsListGunId);
+});
 
 function saveCurrentBuild(name, overwrite = false, tags = null) {
     if (!EFTForge.state.currentGun || !EFTForge.state.buildTree) return;

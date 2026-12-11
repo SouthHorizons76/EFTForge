@@ -25,6 +25,8 @@ import sys
 import threading
 import time
 
+import requests
+
 from solver_cache_epoch import bump_solver_cache_epoch
 from ammo_chart import start_refresh as start_chart_refresh
 
@@ -42,6 +44,7 @@ from config import (
     REMOTE_ORIGIN,
     RUNTIME_DIR,
 )
+from client_compat import is_missing_route, is_older
 from services.community_proxy import COMMUNITY_PREFIXES, forward_to_remote, make_session, path_matches
 
 _logger = logging.getLogger("uvicorn.error")
@@ -155,6 +158,67 @@ _LOCAL_BLOCKED_PREFIXES = (
 )
 
 _proxy_session = make_session(f"EFTForge-Desktop/{DESKTOP_APP_VERSION} (+https://eftforge.com)")
+
+
+# ---------------------------------------------------------------------------
+# Is this app too old for the live site? (client_compat.py)
+# ---------------------------------------------------------------------------
+
+_compat_lock = threading.Lock()
+_compat = {"missing": None, "min_version": None, "checked_at": 0.0, "check_ok": False}
+_COMPAT_TTL = 3600  # how long the live site's minimum version is trusted
+_COMPAT_RETRY = 600  # how soon to ask again after the live site couldn't be reached
+
+
+def _forward_live(request: Request, body: bytes) -> Response:
+    """Forward to the live site, noting any endpoint it no longer has."""
+    response = forward_to_remote(_proxy_session, request, body)
+    if is_missing_route(response.status_code, response.headers):
+        with _compat_lock:
+            _compat["missing"] = {"path": request.url.path, "method": request.method}
+        _logger.warning("live site has no %s %s: this app is likely outdated", request.method, request.url.path)
+    return response
+
+
+def _refresh_min_version() -> None:
+    now = time.time()
+    with _compat_lock:
+        wait = _COMPAT_TTL if _compat["check_ok"] else _COMPAT_RETRY
+        if now - _compat["checked_at"] < wait:
+            return
+        _compat["checked_at"] = now
+    minimum, ok = None, False
+    try:
+        res = _proxy_session.get(REMOTE_ORIGIN + "/health/clients", timeout=(5, 10))
+        if res.ok:
+            value = (res.json().get("desktop") or {}).get("min_version")
+            minimum = value if isinstance(value, str) and len(value) <= 32 else None
+            ok = True
+    except (requests.RequestException, ValueError, AttributeError):
+        pass
+    with _compat_lock:
+        _compat["check_ok"] = ok
+        if ok:
+            _compat["min_version"] = minimum
+
+
+def compat_status() -> dict:
+    _refresh_min_version()
+    with _compat_lock:
+        missing = _compat["missing"]
+        minimum = _compat["min_version"]
+    reason = None
+    if is_older(DESKTOP_APP_VERSION, minimum):
+        reason = "min_version"
+    elif missing:
+        reason = "missing_endpoint"
+    return {
+        "app_version": DESKTOP_APP_VERSION,
+        "min_version": minimum,
+        "outdated": reason is not None,
+        "reason": reason,
+        "missing": missing["path"] if missing else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -390,19 +454,19 @@ def init_desktop(app: FastAPI, clear_caches=None) -> None:
         path = request.url.path
         if path_matches(path, _NEWS_PREFIX) or path_matches(path, _ATLAS_ENTRY_PATH):
             body = await request.body()
-            return await run_in_threadpool(forward_to_remote, _proxy_session, request, body)
+            return await run_in_threadpool(_forward_live, request, body)
         if _is_live_drawing(path) and get_settings()["community_mode"] == "connected":
-            return await run_in_threadpool(forward_to_remote, _proxy_session, request, b"")
+            return await run_in_threadpool(_forward_live, request, b"")
         if (
             path_matches(path, _KITBASH_FRAME_PREFIX)
             and request.method in ("GET", "HEAD")
             and get_settings()["community_mode"] == "connected"
         ):
-            return await run_in_threadpool(forward_to_remote, _proxy_session, request, b"")
+            return await run_in_threadpool(_forward_live, request, b"")
         if path_matches(path, COMMUNITY_PREFIXES) or path_matches(path, _OFFLINE_ANNOUNCEMENTS_PREFIX):
             if get_settings()["community_mode"] == "connected":
                 body = await request.body()
-                return await run_in_threadpool(forward_to_remote, _proxy_session, request, body)
+                return await run_in_threadpool(_forward_live, request, body)
             if path_matches(path, _LOCAL_BLOCKED_PREFIXES):
                 return Response(
                     content=json.dumps({"detail": "community_disabled_local_mode"}),
@@ -431,6 +495,11 @@ def init_desktop(app: FastAPI, clear_caches=None) -> None:
                 settings[key] = payload[key]
         _save_settings(settings)
         return {"settings": settings}
+
+    @app.get("/desktop/compat")
+    def desktop_compat():
+        """Whether the live site says this app should update (desktop-settings.js shows it)."""
+        return compat_status()
 
     @app.post("/desktop/sync")
     def desktop_start_sync():

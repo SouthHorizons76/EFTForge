@@ -410,7 +410,57 @@
 
     /* ---------------- bootstrap ---------------- */
 
+    /* Too old for the live site? The local backend asks the live site for the oldest app
+       version it supports and notes any endpoint it answered as unknown (client_compat.py).
+       Once per session we offer the updater; "Later" waits for the next launch. */
+    const COMPAT_FIRST_MS = 6000;
+    const COMPAT_EVERY_MS = 15 * 60 * 1000;
+    let _compatNoticeShown = false;
+
+    async function _checkCompat() {
+        if (_compatNoticeShown) return;
+        let status;
+        try {
+            const res = await fetch(`${_base()}/desktop/compat`, { cache: "no-store" });
+            if (!res.ok) return;
+            status = await res.json();
+        } catch {
+            return;
+        }
+        if (!status || !status.outdated || _compatNoticeShown) return;
+        _compatNoticeShown = true;
+        showToast(
+            t("dt.outdatedTitle"),
+            t(status.reason === "min_version" ? "dt.outdatedMin" : "dt.outdatedMissing"),
+            0,
+            "#f5c542",
+            [
+                { label: t("dt.outdatedUpdate"), onClick: _runUpdater },
+                { label: t("dt.outdatedLater"), onClick: () => {} },
+            ],
+        );
+    }
+
+    // The same updater as the About dialog's button: when there's a newer version, Rust
+    // shows its own confirm dialog and installs it
+    async function _runUpdater() {
+        try {
+            const result = await window.__TAURI__.core.invoke("manual_check_for_updates");
+            if (result.status === "up_to_date") showToast(t("dt.outdatedTitle"), t("dt.noUpdateYet"), 4000, "#f5c542");
+            else if (result.status !== "available") showToast(t("dt.outdatedTitle"), result.message || t("about.updateServerError"), 5000);
+        } catch (e) {
+            showToast(t("dt.outdatedTitle"), String(e), 5000);
+        }
+    }
+
+    function _initCompatCheck() {
+        setTimeout(_checkCompat, COMPAT_FIRST_MS);
+        setInterval(_checkCompat, COMPAT_EVERY_MS);
+    }
+
     function _init() {
+        _initCompatCheck();
+
         // Local mode: leaderboards and the community profile are community
         // features - remove their header entry points entirely.
         if (EFTForge.config && EFTForge.config.COMMUNITY_DISABLED) {

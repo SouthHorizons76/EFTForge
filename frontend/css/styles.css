@@ -14166,3 +14166,109 @@ html[data-layout="narrow"] body .arena-left { margin: -12px -20px 0 0; padding: 
 }
 .arena-split-slider:hover .arena-split-handle { background: #3a3000; }
 .arena-split-input { width: 64px; flex: none; margin: 0; padding: 5px 6px; font-size: 14px; font-weight: 700; text-align: center; }
+
+/* ===========================
+   DEVICES & SYNC (account-sync.js)
+=========================== */
+
+.sync-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.sync-link-btn svg {
+  color: #f5c542;
+  flex-shrink: 0;
+}
+
+.sync-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sync-toggle-label {
+  font-size: 12px;
+  color: #ccc;
+}
+
+/* The site's pill switch, in gold like the other on/off settings */
+.sync-toggle.active .compare-toggle-track { background: #1e1800; border-color: #f5c542; }
+.sync-toggle.active .compare-toggle-knob  { background: #f5c542; }
+
+.sync-status {
+  margin-left: auto;
+  min-width: 0;
+  font-size: 11px;
+  color: #777;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.sync-status.sync-status-error { color: #c0392b; }
+
+.sync-steps {
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  background: #151515;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+}
+
+/* Link a device: the two ways in, side by side */
+.sync-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sync-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 190px;
+  padding: 20px 12px 16px;
+  background: #161616;
+  border: 1px solid #333;
+  border-radius: 6px;
+  color: #eee;
+  font-family: "Bender", Arial, sans-serif;
+  text-align: center;
+  white-space: normal;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.sync-choice-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  margin-bottom: 4px;
+  color: #f5c542;
+}
+
+.sync-choice-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #eee;
+}
+
+.sync-choice-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #888;
+}
+
+.sync-choice:focus-visible { outline: 1px solid #f5c542; outline-offset: 1px; }
+.sync-choice:active { background: #1e1800; border-color: #f5c542; }
+
+@media (hover: hover) {
+  .sync-choice:hover { background: #1c1a12; border-color: #f5c542; }
+}

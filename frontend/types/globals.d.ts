@@ -12,6 +12,8 @@
 
 interface EFTForgeNamespace {
     _dev?: any;
+    // modules/account-sync.js: devices linked to one account, and syncing their saved data
+    accountSync?: any;
     ammoTable?: any;
     // modules/arena.js, modules/arena-loadout.js and modules/arena-shop.js: Arena mode,
     // its class picker and preset builder, and BlastGang's shop
