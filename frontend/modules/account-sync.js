@@ -490,6 +490,7 @@ EFTForge.accountSync = (function () {
         };
         _running = (async () => {
             _emit({ type: "start" });
+            let outcome;
             try {
                 const result = await _withLock(async () => {
                     const clientId = EFTForge.api.getClientId();
@@ -507,8 +508,7 @@ EFTForge.accountSync = (function () {
                 _backoffUntil = 0;
                 report("done");
                 if (result) _announce(result.changed);
-                _emit({ type: "end", ok: true });
-                return { ok: true };
+                outcome = { ok: true };
             } catch (err) {
                 const error = _errorKey(err);
                 _failures++;
@@ -517,15 +517,16 @@ EFTForge.accountSync = (function () {
                 const st = _loadState();
                 st.lastError = error;
                 _saveState(st);
-                _emit({ type: "end", ok: false, error });
-                return { ok: false, error };
-            } finally {
-                _running = null;
-                if (_again) {
-                    _again = false;
-                    schedule();
-                }
+                outcome = { ok: false, error };
             }
+            // Done before the end event goes out, so whatever redraws on it reads "not running"
+            _running = null;
+            _emit({ type: "end", ...outcome });
+            if (_again) {
+                _again = false;
+                schedule();
+            }
+            return outcome;
         })();
         return _running;
     }
@@ -589,6 +590,8 @@ EFTForge.accountSync = (function () {
             if (Date.now() - (st.lastSync || 0) > FOCUS_MIN_GAP_MS) schedule(500);
         });
         window.addEventListener("online", () => { if (_autoOn()) schedule(1000); });
+        // A sync in another tab of this browser changed the saved state: redraw what shows it
+        window.addEventListener("storage", e => { if (e.key === STATE_KEY) _emit({ type: "state" }); });
     }
 
     // ---------------------------------------------------
@@ -913,6 +916,16 @@ EFTForge.accountSync = (function () {
             }
             showStatus();
         });
+
+        // "Synced 2 min ago" moves on by itself while the dialog stays open
+        const tick = setInterval(() => {
+            if (!container.isConnected) {
+                clearInterval(tick);
+                off();
+                return;
+            }
+            if (sync.isLinked() !== renderedLinked) build(); else showStatus();
+        }, 15000);
 
         build();
     }

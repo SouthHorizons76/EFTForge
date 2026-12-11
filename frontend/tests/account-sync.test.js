@@ -338,3 +338,20 @@ test("connected mode's read only answer gets its own message", () => {
     const a = makeDevice(makeServer());
     assert.equal(a.sync.errorKey(new Error("dev_connected_read_only")), "dev_read_only");
 });
+
+test("when a sync's end event goes out the status no longer says it's running", async () => {
+    const server = makeServer();
+    const a = makeDevice(server);
+    const seen = [];
+    a.sync.onProgress(event => { if (event.type === "end") seen.push(a.sync.status().running); });
+    await a.sync.enable();
+    await a.sync.syncNow();
+    assert.deepEqual(seen, [false, false]);
+
+    // A failed sync too
+    server.handle = () => ({ status: 500, detail: "boom" });
+    const failed = plain(await a.sync.syncNow());
+    assert.equal(failed.ok, false);
+    assert.deepEqual(seen, [false, false, false]);
+    assert.equal(a.sync.status().running, false);
+});
