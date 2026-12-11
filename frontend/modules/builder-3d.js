@@ -521,7 +521,7 @@ window.EFTForge = window.EFTForge || {};
     }
 
     async function _sync() {
-        if (!isActive() || !_ready) return;
+        if (!isActive() || !_ready || _awaitingGameFolder()) return;
         const gun = EFTForge.state.currentGun, tree = EFTForge.state.buildTree;
         if (!gun || !tree) return;
         const nodes = new Map();
@@ -1564,8 +1564,18 @@ window.EFTForge = window.EFTForge || {};
         return _frameIsGame && _ready && !_gameScreenDismissed && GAME_WAITING.has(_gameFilesInfo?.state);
     }
 
+    // While the game folder screen waits on the player (allow access, choose a folder), the
+    // build isn't sent: the viewer can't read the folder yet, so it would fetch every model
+    // whole from the CDN behind the screen. A tour mid-way needs the gun, so it isn't held.
+    function _awaitingGameFolder() {
+        if (!_frameIsGame || !_gameFiles || _gameScreenDismissed || !GAME_WAITING.has(_gameFilesInfo?.state)) return false;
+        if (!_gameFilesAvailable() || EFTForge.state.publishMode) return false;
+        return !_intro || _steps[_introStep] === "gamefiles";
+    }
+
     // The viewer's game files mode changed state: show, update or close the screen.
     function _onGameFilesState() {
+        _scheduleSync(); // a build held for the player's answer goes now, if that was it
         if (_intro) {
             if (_steps[_introStep] !== "gamefiles") return;
             if (_steps.length === 1 && !_gameScreenDue()) _finishIntro(); else _renderIntro();
@@ -1628,6 +1638,7 @@ window.EFTForge = window.EFTForge || {};
         const v = _gameVariant();
         if (v === "offer") _write(GAME_OFFER_KEY, "1"); else _gameScreenDismissed = true;
         if (_steps.length > 1) _goIntro(_introStep + 1); else _finishIntro();
+        _scheduleSync(); // the build held for this answer
         // Without a valid folder the mode stays off: back to the usual viewer. A folder only
         // waiting for this visit's leave stays chosen.
         if (v === "needFolder" || v === "wrongFolder" || v === "mismatch") setGameFiles(false);
