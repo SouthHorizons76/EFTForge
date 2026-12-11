@@ -122,6 +122,32 @@ def find(mode: str, nickname: str) -> list[dict]:
     return [{"accountId": a, "nickname": n} for a, n in rows]
 
 
+def nicknames(mode: str, account_ids) -> dict[str, str]:
+    """The current names of these accounts in this mode, for the ones the index knows."""
+    ids = [str(a) for a in account_ids]
+    if mode not in SOURCE_PATHS or not ids or not os.path.exists(_DB_PATH):
+        return {}
+    try:
+        con = _connect()
+        try:
+            out = {}
+            for i in range(0, len(ids), 500):
+                chunk = ids[slice(i, i + 500)]
+                out.update(
+                    con.execute(
+                        "SELECT account_id, nickname FROM players WHERE mode = ? AND account_id IN"
+                        f" ({', '.join('?' for _ in chunk)})",
+                        (mode, *chunk),
+                    ).fetchall()
+                )
+            return out
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        _logger.warning("player index: couldn't read names: %s", exc)
+        return {}
+
+
 def _valid(account_id, nickname) -> bool:
     return isinstance(account_id, str) and account_id.isdigit() and isinstance(nickname, str) and bool(nickname)
 

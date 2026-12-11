@@ -33,6 +33,7 @@ from routers import (
     armor,
     atlas,
     atlas_lookup,
+    atlas_stats,
     atlas_status,
     build_calc,
     catalog,
@@ -57,6 +58,7 @@ from services import loop_watchdog
 from services.build_check import start_build_check
 from services.community_proxy import add_dev_connected_middleware
 from services.player_index import start_player_index
+from services.player_stats import start_player_stats
 from services.snapshots import start_snapshot_sync
 from services.solver_cache import clear_solver_caches
 from services.sync import data_version, start_background_sync
@@ -116,6 +118,7 @@ async def _on_startup():
     start_card_migration()
     start_arena_drawings()
     start_player_index()
+    start_player_stats()
     start_snapshot_sync()
     start_build_check()
 
@@ -145,6 +148,7 @@ for _module in (
     arena,
     atlas,
     atlas_lookup,
+    atlas_stats,
     atlas_status,
     snapshots,
 ):

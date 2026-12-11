@@ -1,9 +1,9 @@
 window.EFTForge = window.EFTForge || {};
 
 /* ============================================================
-   ATLAS HEADER: GAME MODE SWITCH, SERVERS AND PLAYERS
+   ATLAS HEADER: GAME MODE SWITCH, SERVERS, PLAYERS AND STATS
    The middle of every Atlas page's header: the game mode toggle (PvE, PvP,
-   PvP Season, Arena), then the Changes, Servers and Players buttons. One toggle for
+   PvP Season, Arena), then the Changes, Servers, Players and Stats buttons. One toggle for
    the whole site, so the mode is remembered and the next Atlas page opens on it.
    Each page says which modes it has something for:
    - a mode with a link goes to that page (the change trackers: season at /atlas,
@@ -31,15 +31,15 @@ window.EFTForge.atlasMode = (function () {
 
     const STRINGS = {
         en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena',
-              label: 'Game mode', soon: 'Coming soon', closed: 'This season has ended',
-              changes: 'Changes', servers: 'Servers', players: 'Players', docs: 'Docs', docsNew: 'New',
+              label: 'Game mode', soon: 'Coming soon', closed: 'This season has ended', unsupported: 'Unsupported',
+              changes: 'Changes', servers: 'Servers', players: 'Players', stats: 'Stats', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
               allModes: 'The status page covers every game mode',
               docsModes: 'This guide covers every game mode',
               sizeAuto: 'Auto', sizeLabel: 'Interface size', menu: 'Menu', menuClose: 'Close menu' },
         zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
-              label: '游戏模式', soon: '即将推出', closed: '本赛季已结束',
-              changes: '变动', servers: '服务器', players: '玩家', docs: '文档', docsNew: '更新',
+              label: '游戏模式', soon: '即将推出', closed: '本赛季已结束', unsupported: '不支持',
+              changes: '变动', servers: '服务器', players: '玩家', stats: '统计', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
               allModes: '状态页面涵盖所有游戏模式',
               docsModes: '本说明涵盖所有游戏模式',
@@ -67,8 +67,8 @@ window.EFTForge.atlasMode = (function () {
     const LED_STATES = ['operational', 'degraded', 'down'];
     const LED_GIVE_UP = 3;   // polls in a row that failed before the light says it doesn't know
 
-    /** @type {{ page: string, current: string | null, links: Record<string, string>, available: string[], closed: string[], onSelect: ((mode: string) => void) | null, locked: string }} */
-    let _opts = { page: '', current: null, links: {}, available: [], closed: [], onSelect: null, locked: '' };
+    /** @type {{ page: string, current: string | null, links: Record<string, string>, available: string[], closed: string[], unsupported: string[], onSelect: ((mode: string) => void) | null, locked: string }} */
+    let _opts = { page: '', current: null, links: {}, available: [], closed: [], unsupported: [], onSelect: null, locked: '' };
 
     function readStorage(key) {
         try { return localStorage.getItem(key); } catch { return null; }
@@ -291,6 +291,24 @@ window.EFTForge.atlasMode = (function () {
         btn.dataset.badge = unread ? STRINGS[lang()].docsNew : '';
     }
 
+    /* --- Stats button ---
+       Hidden until the admin switches it on (/admin/atlas/stats-entry), while the stats build up.
+       Only the way in: /atlas/stats works for anyone with the link, and lights its own button. */
+
+    const STATS_ENTRY_API = '/atlas/api/stats/entry';
+    const STATS_STATE_STORAGE = 'eftforge_atlas_stats_entry';   // this tab's last answer
+    let _statsShown = false;
+
+    async function checkStats() {
+        try {
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${STATS_ENTRY_API}`, { cache: 'no-store' });
+            if (!res.ok) return;
+            _statsShown = Boolean((await res.json()).shown);
+            try { sessionStorage.setItem(STATS_STATE_STORAGE, _statsShown ? '1' : '0'); } catch { /* asked again next page */ }
+            render();
+        } catch { /* can't tell: keep what we knew */ }
+    }
+
     const samePath = href => href.replace(/\/+$/, '') === location.pathname.replace(/\/+$/, '');
 
     /* --- Interface size ---
@@ -395,7 +413,7 @@ window.EFTForge.atlasMode = (function () {
                 btn.tabIndex = usable ? 0 : -1;
                 if (usable) btn.removeAttribute('aria-disabled'); else btn.setAttribute('aria-disabled', 'true');
                 // why a mode can't be picked here, on hover
-                btn.title = _opts.locked ? s[_opts.locked] : !usable ? (_opts.closed.includes(mode) ? s.closed : s.soon) : '';
+                btn.title = _opts.locked ? s[_opts.locked] : !usable ? (_opts.closed.includes(mode) ? s.closed : _opts.unsupported.includes(mode) ? s.unsupported : s.soon) : '';
             });
         }
         document.querySelectorAll('[data-atlas-page]').forEach(node => {
@@ -403,6 +421,7 @@ window.EFTForge.atlasMode = (function () {
             const page = btn.dataset.atlasPage || '';
             const label = btn.querySelector('.profile-nav-label');
             if (label) label.textContent = s[page];
+            if (page === 'stats') btn.hidden = !_statsShown && _opts.page !== 'stats';
             // the change tracker of the mode on the switch, season's when that mode has none
             if (page === 'changes') btn.setAttribute('href', TRACKERS[_opts.current || stored()] || TRACKERS.season);
             btn.classList.toggle('active', page === _opts.page);
@@ -429,11 +448,12 @@ window.EFTForge.atlasMode = (function () {
     /**
      * Sets the header up for this page.
      * @param {{ page?: string, current?: string | null, links?: Record<string, string>,
-     *           available?: string[], closed?: string[], onSelect?: (mode: string) => void, locked?: string }} [options]
-     *   page: 'changes', 'servers' or 'players' lights that button up;
+     *           available?: string[], closed?: string[], unsupported?: string[], onSelect?: (mode: string) => void, locked?: string }} [options]
+     *   page: 'changes', 'servers', 'players' or 'stats' lights that button up;
      *   current: the mode this page shows (a change tracker knows it from its path);
      *   left out, the remembered one if the page has it, else none;
      *   closed: modes greyed out because their servers have closed (a season that ended), said on hover;
+     *   unsupported: modes greyed out because this page will never have them, said on hover;
      *   locked: a page with nothing per mode greys every mode out, with this string's text as the reason.
      * @returns {string | null} the mode the switch starts on
      */
@@ -445,7 +465,7 @@ window.EFTForge.atlasMode = (function () {
             const mode = stored();
             current = links[mode] || available.includes(mode) ? mode : null;
         }
-        _opts = { page: options.page || '', current, links, available, closed: options.closed || [], onSelect: options.onSelect || null, locked: options.locked || '' };
+        _opts = { page: options.page || '', current, links, available, closed: options.closed || [], unsupported: options.unsupported || [], onSelect: options.onSelect || null, locked: options.locked || '' };
         // a page that shows one mode makes it the remembered one, so the next page opens on it
         if (current) writeStorage(MODE_STORAGE, current);
 
@@ -488,10 +508,12 @@ window.EFTForge.atlasMode = (function () {
         floatHeaderSelect('ui-size-select');
         // the last answer shows the Docs button at once
         try { _docs = JSON.parse(sessionStorage.getItem(DOCS_STATE_STORAGE) || 'null'); } catch { /* none */ }
+        try { _statsShown = sessionStorage.getItem(STATS_STATE_STORAGE) === '1'; } catch { /* none */ }
         startStatus();
         render();
         // the change tracker asks once the server has answered for its key, the guide's page has it anyway
         if (_opts.page !== 'changes' && _opts.page !== 'docs') checkDocs();
+        checkStats();
         return current;
     }
 

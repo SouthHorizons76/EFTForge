@@ -13,7 +13,8 @@ it in the builder with ?build=. The provider answers with name, side, level, pre
 rank and edition, ending, overall stats, achievements, skills and weapon mastering, seasonal
 modifiers, season progress, the favorite items and the equipped gear, each piece with
 what's attached to it (`children`). We add `pastNames`, the names Atlas has seen the account
-use before (services/player_index.past_names). Favorite weapons get their drawing and builder payload
+use before (services/player_index.past_names). Every profile's numbers are kept for Atlas'
+leaderboards and trends (services/player_stats.record). Favorite weapons get their drawing and builder payload
 like equipped ones, and each weapon mastering the icon and names of the first of its weapons
 tarkov.db knows (`weapon`). Kitbash! also draws the player's character from the provider's
 `customization` (head, body and feet suits) and the worn gear, face shields and NVGs as the
@@ -66,7 +67,7 @@ from models_items import Item
 from models_slots import Slot
 from routers import atlas, atlas_status, images
 from routers.shared import get_client_ip, get_db
-from services import atlas_health, lookup_guard, player_index
+from services import atlas_health, lookup_guard, player_index, player_stats
 
 _logger = logging.getLogger(__name__)
 
@@ -680,6 +681,7 @@ def _profile(params: dict, db: Session, art: bool = True) -> dict:
     Without art, no Kitbash! drawing is made: every render and the character come back None."""
     body = _ask("/lookup", params)
     _learn(params["mode"], params["accountId"], body)
+    player_stats.record(params["mode"], params["accountId"], body)
     body["pastNames"] = player_index.past_names(params["mode"], params["accountId"])
     slots = body.get("slots") or []
     favorites = body.get("favorites") or []

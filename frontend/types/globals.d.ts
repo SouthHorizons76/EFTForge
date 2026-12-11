@@ -35,6 +35,7 @@ interface EFTForgeNamespace {
     atlasDocs?: any;
     atlasLookup?: any;
     atlasMatching?: any;
+    atlasStats?: any;
     atlasMode?: any;
     atlasStatusPage?: any;
     buildCodeCatalogs?: any;

@@ -13,7 +13,7 @@ def lookup(monkeypatch, tmp_path):
     os.environ.setdefault("IP_HASH_SECRET", "atlas-test-secret")
     os.environ.setdefault("ADMIN_API_KEY", "atlas-test-admin")
     from routers import atlas_lookup
-    from services import atlas_health, lookup_guard, player_index
+    from services import atlas_health, lookup_guard, player_index, player_stats
 
     monkeypatch.setattr(atlas_lookup, "ATLAS_LOOKUP_URL", "http://127.0.0.1:8765")
     monkeypatch.setattr(atlas_health, "_DB_PATH", str(tmp_path / "atlas_health.sqlite3"))
@@ -25,6 +25,8 @@ def lookup(monkeypatch, tmp_path):
     monkeypatch.setattr(player_index, "_DB_PATH", str(tmp_path / "player_index.sqlite3"))
     monkeypatch.setattr(player_index, "_schema_ready", False)
     monkeypatch.setattr(player_index, "EXPORT_DIR", str(tmp_path / "player_index_export"))
+    monkeypatch.setattr(player_stats, "_DB_PATH", str(tmp_path / "player_stats.sqlite3"))
+    monkeypatch.setattr(player_stats, "_schema_ready", False)
     lookup_guard.clear()
     yield atlas_lookup
     lookup_guard.clear()
