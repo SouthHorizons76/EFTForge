@@ -630,7 +630,13 @@ def hands_picture(hands_id: str, pose: str) -> str | None:
     manifest = hands_manifest() if KITBASH_DIR else None
     if not manifest or hands_id not in manifest["hands"] or pose not in manifest["poses"]:
         return None
-    path = os.path.join(KITBASH_DIR, "sprites", "fp-hands", f"{hands_id}_{pose}.webp")
+    if not re.fullmatch(r"[0-9a-f]{24}", hands_id) or not re.fullmatch(r"[a-z]+", pose):
+        return None
+    # the ids are the manifest's own, but keep the path inside the baked folder whatever it says
+    folder = os.path.realpath(os.path.join(KITBASH_DIR, "sprites", "fp-hands"))
+    path = os.path.realpath(os.path.join(folder, f"{hands_id}_{pose}.webp"))
+    if not path.startswith(folder + os.sep):
+        return None
     return path if os.path.isfile(path) else None
 
 

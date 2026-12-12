@@ -1809,7 +1809,18 @@ window.EFTForge.atlasImageGen = (function () {
     }
 
     // name: the file name it was drawn under, for a tab's kept picture put back up
-    function showPicture(url, name) {
+    // every picture is one of our own API's addresses: anything else the answer carried is dropped
+    function pictureAddress(url) {
+        try {
+            const at = new URL(url, location.href);
+            if ((at.protocol === 'https:' || at.protocol === 'http:') && at.pathname.startsWith('/atlas/api/')) return at.href;
+        } catch { /* not an address at all */ }
+        return null;
+    }
+
+    function showPicture(shown, name) {
+        const url = pictureAddress(shown);
+        if (!url) { clearPicture(); return; }
         const pic = /** @type {HTMLImageElement} */ ($('atlas-ig-picture'));
         $('atlas-ig-busy').hidden = false;
         const next = new Image();
