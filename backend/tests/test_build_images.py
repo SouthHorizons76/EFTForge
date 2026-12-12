@@ -2,6 +2,8 @@
 
 import os
 import subprocess
+import sys
+import types
 from copy import deepcopy
 
 import pytest
@@ -168,6 +170,13 @@ def test_the_headshot_size_is_part_of_its_name(monkeypatch):
 
     monkeypatch.setattr(build_images, "_get_character", lambda view: _Comp())
     monkeypatch.setattr(build_images, "available", lambda: True)
+    # the key reads Kitbash!'s composite version too, and CI has no Kitbash! checkout
+    character = types.ModuleType("kitbash.character")
+    character.COMPOSITE_VERSION = 1
+    package = types.ModuleType("kitbash")
+    package.character = character
+    monkeypatch.setitem(sys.modules, "kitbash", package)
+    monkeypatch.setitem(sys.modules, "kitbash.character", character)
     parts = {"head": "h", "body": "b", "feet": "f"}
     before = build_images.character_key("headshot", parts, [])
     monkeypatch.setitem(build_images.CHARACTER_SIZES, "headshot", 256)
