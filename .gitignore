@@ -58,6 +58,8 @@ backend/data/*
 !backend/data/muzzle_smoke.json
 # Pictures for the Arena items tarkov.dev has none of, read by sync_arena.py - keep tracked
 !backend/data/arena_item_images.json
+# The image generator API guide, served at /atlas/api/image-gen/docs - keep tracked
+!backend/data/image_gen_api_docs.json
 desktop/node_modules/
 frontend/node_modules/
 desktop/pyinstaller/build/

@@ -68,6 +68,12 @@ the rest (reward, event and AI clothing) are drawn by Kitbash! the way the game 
 7/255 per channel. An icon from the game's cache is never replaced by a drawn one. A piece
 missing here keeps the empty slot's cross until its icon is added.
 
+`heads/` holds an icon of each head for the image generator's character builder, named by the
+head's customization id. The game has no head icons, so Kitbash! draws them
+(`scripts/head_icons.py --write`): its 2D headshot of the head on an upper body it comes with in
+game, at 128 px, WebP at quality 80 (alpha 80), about 5 KB each. Empty heads (Shturman's and
+Tagilla's faces are part of their upper bodies) have none.
+
 Prestige, achievement, skill and seasonal modifier icons come from tarkov.dev
 (`assets.tarkov.dev/prestige-<n>-icon.webp`, `achievement-<id>-icon.webp`,
 `skill-<id>-icon.webp`, `<modifier id>.webp`). A skill or modifier whose icon doesn't load

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://127.0.0.1:8000 http://localhost:8000; font-src 'self'; connect-src 'self' http://127.0.0.1:8000 http://localhost:8000">
+<meta name="robots" content="noindex, nofollow">
+<title>Atlas - Image Generator</title>
+<link rel="icon" type="image/svg+xml" href="/assets/images/atlas-logo.svg">
+<!-- Cache-busting: the ?v= params are content hashes, scripts/release_prep.py rewrites them -->
+<link rel="stylesheet" href="/css/styles.css?v=8ce7c28367">
+<link rel="stylesheet" href="/css/atlas.css?v=a7bd6febc0">
+<!-- Before <body>: scales a touch screen the way EFTForge's pages are, so the size holds across the page swipe -->
+<script src="/modules/shell.js?v=50945c5b4e"></script>
+<script src="/modules/page-swipe.js?v=61fd66f22b"></script>
+</head>
+
+<body class="atlas-page atlas-lookup-page">
+
+<header class="header-expanded">
+  <div class="header-glow" aria-hidden="true"></div>
+  <div class="header-scroll">
+  <div class="header-content">
+    <nav class="atlas-header-nav" aria-label="Atlas">
+    <a id="atlas-home-btn" data-header-menu="nav" class="header-nav-btn atlas-home-btn" href="/" aria-label="EFTForge">
+      <span class="atlas-home-label" data-atlas-text="returnTo"></span>
+      <h2>EFTForge</h2>
+    </a>
+    </nav>
+    <div id="lang-switcher" data-header-menu="settings">
+      <select id="lang-select">
+        <option value="en">EN</option>
+        <option value="zh">简中</option>
+      </select>
+    </div>
+    <div class="atlas-header-center">
+    <nav id="atlas-mode-switch" data-header-menu="mode" class="atlas-mode-switch">
+      <a class="atlas-mode-btn" data-atlas-gamemode="pve">PvE</a>
+      <a class="atlas-mode-btn" data-atlas-gamemode="pvp">PvP</a>
+      <a class="atlas-mode-btn" data-atlas-gamemode="season">PvP S</a>
+      <a class="atlas-mode-btn" data-atlas-gamemode="arena">Arena</a>
+    </nav>
+    </div>
+    <nav class="atlas-header-nav atlas-header-pages" data-header-menu="nav" aria-label="Atlas">
+    <a class="header-nav-btn atlas-page-btn" href="/atlas" data-atlas-page="changes">
+      <span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6L3.5 8.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 4v4.5H8" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="profile-nav-label"></span>
+    </a>
+    <a class="header-nav-btn atlas-page-btn" href="/atlas/matching" data-atlas-page="servers">
+      <span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="2.5" width="13" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><rect x="2.5" y="10.5" width="13" height="5" rx="1" stroke="currentColor" stroke-width="1.6"/><circle cx="5.5" cy="5" r="0.95" fill="currentColor"/><circle cx="5.5" cy="13" r="0.95" fill="currentColor"/><path d="M9 5H12.5M9 13H12.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+      <span class="profile-nav-label"></span>
+    </a>
+    <a class="header-nav-btn atlas-page-btn" href="/atlas/players" data-atlas-page="players">
+      <span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="9" cy="6" r="3.2" stroke="currentColor" stroke-width="1.6"/><path d="M2.8 16c.5-3.2 3.1-5.2 6.2-5.2s5.7 2 6.2 5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+      <span class="profile-nav-label"></span>
+    </a>
+    <a class="header-nav-btn atlas-page-btn" href="/atlas/stats" data-atlas-page="stats" hidden>
+      <span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 15.5h13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="3.5" y="9" width="2.6" height="4.5" rx="0.6" stroke="currentColor" stroke-width="1.5"/><rect x="7.7" y="4" width="2.6" height="9.5" rx="0.6" stroke="currentColor" stroke-width="1.5"/><rect x="11.9" y="6.5" width="2.6" height="7" rx="0.6" stroke="currentColor" stroke-width="1.5"/></svg></span>
+      <span class="profile-nav-label"></span>
+    </a>
+    </nav>
+    <a class="atlas-brand" href="/atlas/status" data-atlas-page="status" aria-label="Atlas">
+      <span class="atlas-status-led" data-state="unknown" aria-hidden="true"></span>
+      <img class="atlas-brand-wordmark" src="/assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false">
+      <img class="atlas-brand-logo" src="/assets/images/atlas-logo.svg" alt="" draggable="false">
+    </a>
+    <!-- Shown when the bar is too narrow for everything above: opens #header-drawer -->
+    <button id="header-menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="header-drawer">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><line x1="3" y1="5.5" x2="17" y2="5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><line x1="3" y1="14.5" x2="17" y2="14.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+  </div>
+</header>
+<!-- The header's menu, for a bar too narrow for all of it (modules/header-menu.js): the bar's
+     brand stays, everything marked data-header-menu moves in here while it's in use -->
+<div id="header-drawer-backdrop"></div>
+<aside id="header-drawer" aria-hidden="true" aria-label="Menu" data-header-menu-close=".atlas-page-btn, .atlas-guide-btn, .atlas-mode-btn:not(.is-disabled)">
+  <div class="header-drawer-head">
+    <div class="header-drawer-brand atlas-drawer-brand">
+      <img class="atlas-brand-wordmark" src="/assets/images/atlas-wordmark.svg" alt="Atlas" draggable="false">
+      <img class="atlas-brand-logo" src="/assets/images/atlas-logo.svg" alt="" draggable="false">
+    </div>
+    <button id="header-drawer-close" type="button" aria-label="Close menu">&#x2715;</button>
+  </div>
+  <div class="header-drawer-body">
+    <div class="header-drawer-mode" data-header-menu-box="mode"></div>
+    <div class="header-drawer-settings" data-header-menu-box="settings"></div>
+    <div class="header-drawer-nav" data-header-menu-box="nav"></div>
+  </div>
+</aside>
+<!-- Fits the bar before the first paint, so the rest of the page loading never shows it overflowing -->
+<script src="/modules/header-menu.js?v=11c44a907d"></script>
+<div class="header-spacer"></div>
+
+<!-- background: the shared dots and vignette, with the blob in the bottom left -->
+<div class="atlas-bg" aria-hidden="true"><div class="atlas-bg-dots"></div><div class="page-bg-blob"></div><div class="page-bg-vignette"></div></div>
+
+<div id="atlas-image-gen-app" class="atlas-lookup atlas-ig">
+
+  <!-- Shown in place of the generator until the browser holds an active supporter key. Locked, the
+       supporter card stands alone here; unlocked, atlas-image-gen.js moves it under the controls -->
+  <div id="atlas-ig-gate" class="atlas-ig-gate" hidden>
+      <section class="atlas-lookup-search atlas-ig-card" id="atlas-ig-supporter">
+        <div class="atlas-lookup-band">
+          <svg class="atlas-lookup-band-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
+          <h2 class="atlas-lookup-title" data-atlas-text="supporterTitle"></h2>
+        </div>
+        <div class="atlas-lookup-search-body">
+          <h3 id="atlas-ig-gate-title" class="atlas-ig-gate-title" data-atlas-text="gateTitle" hidden></h3>
+          <p id="atlas-ig-sup-state" class="atlas-ig-sup-state" role="status"></p>
+          <div id="atlas-ig-sup-key-once" class="atlas-ig-key-once" hidden>
+            <p class="atlas-lookup-note" data-atlas-text="keyOnce"></p>
+            <div class="atlas-ig-row">
+              <code id="atlas-ig-sup-key-text" class="atlas-ig-key-text"></code>
+              <button id="atlas-ig-sup-key-copy" class="modal-btn" type="button" data-atlas-text="copy"></button>
+            </div>
+          </div>
+          <div id="atlas-ig-sup-buy" class="atlas-ig-row">
+            <span class="optimizer-segmented" id="atlas-ig-sup-months" role="group"></span>
+            <button id="atlas-ig-sup-buy-btn" class="modal-btn primary" type="button"></button>
+          </div>
+          <p id="atlas-ig-sup-wait" class="atlas-lookup-note atlas-ig-wait" hidden></p>
+          <button id="atlas-ig-more-btn" class="modal-btn atlas-ig-more-btn" type="button" aria-expanded="false" aria-controls="atlas-ig-more" data-atlas-text="haveKey"></button>
+          <div id="atlas-ig-more" class="atlas-ig-more" hidden>
+            <form id="atlas-ig-sup-key-form" class="atlas-lookup-form" autocomplete="off">
+              <input id="atlas-ig-sup-key" class="atlas-search atlas-ig-input" type="text" spellcheck="false" maxlength="40">
+              <button class="modal-btn" type="submit" data-atlas-text="useKey"></button>
+            </form>
+            <p class="atlas-lookup-note" data-atlas-text="redeemNote"></p>
+            <form id="atlas-ig-sup-redeem-form" class="atlas-lookup-form" autocomplete="off">
+              <input id="atlas-ig-sup-order" class="atlas-search atlas-ig-input" type="text" inputmode="numeric" spellcheck="false" maxlength="40">
+              <button class="modal-btn" type="submit" data-atlas-text="redeem"></button>
+            </form>
+            <button id="atlas-ig-sup-forget" class="modal-btn atlas-ig-forget" type="button" data-atlas-text="forgetKey" hidden></button>
+          </div>
+          <p class="atlas-lookup-note atlas-ig-api-note"><span data-atlas-text="apiNote"></span> <a href="/atlas/image-gen/api" data-atlas-text="apiLink"></a></p>
+          <p id="atlas-ig-sup-free" class="atlas-ig-sup-free" hidden></p>
+        </div>
+      </section>
+  </div>
+
+  <div id="atlas-ig-tool" class="atlas-ig-grid" hidden>
+    <div id="atlas-ig-controls" class="atlas-ig-controls">
+
+      <!-- Who to draw: a looked up player, a preset (bots, bosses, NPCs) or a custom character -->
+      <section class="atlas-lookup-search atlas-ig-card" id="atlas-ig-character">
+        <div class="atlas-lookup-band">
+          <svg class="atlas-lookup-band-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg>
+          <h2 class="atlas-lookup-title" data-atlas-text="characterTitle"></h2>
+        </div>
+        <div class="atlas-lookup-search-body">
+          <span class="optimizer-segmented atlas-ig-seg" role="tablist">
+            <button class="optimizer-segmented-btn" type="button" role="tab" data-ig-source="player" data-atlas-text="sourcePlayer"></button>
+            <button class="optimizer-segmented-btn" type="button" role="tab" data-ig-source="preset" data-atlas-text="sourcePreset"></button>
+            <button class="optimizer-segmented-btn" type="button" role="tab" data-ig-source="custom" data-atlas-text="sourceCustom"></button>
+          </span>
+
+          <!-- A player by name or account ID (told apart as the players page does), in the game mode
+               picked here, which the header's switch follows -->
+          <div class="atlas-ig-pane" data-ig-pane="player">
+            <span class="optimizer-segmented atlas-ig-seg" role="group">
+              <button class="optimizer-segmented-btn" type="button" data-ig-mode="pve"></button>
+              <button class="optimizer-segmented-btn" type="button" data-ig-mode="pvp"></button>
+              <button class="optimizer-segmented-btn" type="button" data-ig-mode="season"></button>
+              <button class="optimizer-segmented-btn" type="button" data-ig-mode="arena"></button>
+            </span>
+            <form id="atlas-ig-player-form" class="atlas-lookup-form" autocomplete="off">
+              <label class="atlas-lookup-field">
+                <svg class="atlas-lookup-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+                <input id="atlas-ig-player" class="atlas-search" type="text" maxlength="15" spellcheck="false" autocapitalize="off">
+              </label>
+              <button id="atlas-ig-player-go" class="modal-btn primary" type="submit" data-atlas-text="find"></button>
+            </form>
+            <p id="atlas-ig-player-status" class="atlas-ig-status" role="status" hidden></p>
+            <div id="atlas-ig-player-choices" class="atlas-ig-list atlas-ig-choices" hidden></div>
+          </div>
+
+          <!-- A bot, boss or NPC as the game dresses it -->
+          <div class="atlas-ig-pane" data-ig-pane="preset" hidden>
+            <label class="atlas-lookup-field atlas-ig-find">
+              <svg class="atlas-lookup-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+              <input id="atlas-ig-preset-find" class="atlas-search" type="search" spellcheck="false" maxlength="40">
+            </label>
+            <div id="atlas-ig-preset-list" class="atlas-ig-list atlas-ig-presets"></div>
+            <div id="atlas-ig-variant-row" class="atlas-ig-variant" hidden>
+              <span id="atlas-ig-variants" class="optimizer-segmented atlas-ig-seg" role="group"></span>
+              <!-- the preset's own look or one of its numbered variations, and Randomize -->
+              <div id="atlas-ig-variation-row" class="atlas-ig-variation">
+                <div id="atlas-ig-variation-field" class="atlas-ig-field atlas-ig-variation-field">
+                  <select id="atlas-ig-variation" class="atlas-ig-select"></select>
+                </div>
+                <button id="atlas-ig-randomize" class="modal-btn atlas-ig-randomize" type="button">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2"/><circle cx="15" cy="15" r="1.2"/><circle cx="15" cy="9" r="1.2"/><circle cx="9" cy="15" r="1.2"/></svg>
+                  <span data-atlas-text="randomize"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Piece by piece: each row opens its picker in place of the rows -->
+          <div class="atlas-ig-pane" data-ig-pane="custom" hidden>
+            <!-- draws the picture again after every change to the pieces -->
+            <button id="atlas-ig-auto" class="compare-toggle atlas-ig-face" type="button" aria-pressed="false">
+              <span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>
+              <span data-atlas-text="autoRegen"></span>
+            </button>
+            <div id="atlas-ig-parts" class="atlas-ig-parts"></div>
+            <div id="atlas-ig-picker" class="atlas-ig-picker" hidden>
+              <div class="atlas-ig-picker-head">
+                <button id="atlas-ig-picker-back" class="modal-btn atlas-ig-small" type="button" data-atlas-text="back"></button>
+                <span id="atlas-ig-picker-title" class="atlas-ig-picker-title"></span>
+              </div>
+              <label id="atlas-ig-picker-find-wrap" class="atlas-lookup-field atlas-ig-find">
+                <svg class="atlas-lookup-field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+                <input id="atlas-ig-picker-find" class="atlas-search" type="search" spellcheck="false" maxlength="40">
+              </label>
+              <div id="atlas-ig-picker-filters" class="atlas-ig-filters" role="group" hidden></div>
+              <div id="atlas-ig-picker-list" class="atlas-ig-list"></div>
+              <div id="atlas-ig-code" class="atlas-ig-code" hidden>
+                <p class="atlas-ig-hint" data-atlas-text="codeNote"></p>
+                <form id="atlas-ig-code-form" class="atlas-lookup-form" autocomplete="off">
+                  <input id="atlas-ig-code-input" class="atlas-search atlas-ig-plain" type="text" spellcheck="false" maxlength="4000">
+                  <button class="modal-btn primary" type="submit" data-atlas-text="useCode"></button>
+                </form>
+                <p id="atlas-ig-code-status" class="atlas-ig-status" role="status" hidden></p>
+                <button id="atlas-ig-code-remove" class="modal-btn atlas-ig-small" type="button" data-atlas-text="removeWeapon"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="atlas-ig-foot">
+            <span id="atlas-ig-current" class="atlas-ig-current"></span>
+            <button id="atlas-ig-customize" class="modal-btn atlas-ig-small" type="button" data-atlas-text="customize" hidden></button>
+          </div>
+          <p id="atlas-ig-character-status" class="atlas-ig-status" role="status" hidden></p>
+        </div>
+      </section>
+
+      <!-- How to draw it -->
+      <section class="atlas-lookup-search atlas-ig-card" id="atlas-ig-options">
+        <div class="atlas-lookup-band">
+          <svg class="atlas-lookup-band-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+          <h2 class="atlas-lookup-title" data-atlas-text="optionsTitle"></h2>
+        </div>
+        <div class="atlas-lookup-search-body atlas-ig-fields">
+          <div class="atlas-ig-field">
+            <span class="atlas-ig-label" data-atlas-text="viewLabel"></span>
+            <span class="optimizer-segmented atlas-ig-seg" role="group">
+              <button class="optimizer-segmented-btn" type="button" data-ig-view="full" data-atlas-text="viewFull"></button>
+              <button class="optimizer-segmented-btn" type="button" data-ig-view="avatar" data-atlas-text="viewAvatar"></button>
+              <button class="optimizer-segmented-btn" type="button" data-ig-view="hands" data-atlas-text="viewHands"></button>
+            </span>
+          </div>
+          <!-- the hands only: the game's two poses they were baked in -->
+          <div class="atlas-ig-field" id="atlas-ig-hands-field" hidden>
+            <span class="atlas-ig-label" data-atlas-text="handsPoseLabel"></span>
+            <span class="optimizer-segmented atlas-ig-seg" role="group">
+              <button class="optimizer-segmented-btn" type="button" data-ig-hands="back" data-atlas-text="handsBack"></button>
+              <button class="optimizer-segmented-btn" type="button" data-ig-hands="palms" data-atlas-text="handsPalms"></button>
+            </span>
+          </div>
+          <!-- the avatar only: leaves everything on the head off, so the face shows -->
+          <button id="atlas-ig-face" class="compare-toggle atlas-ig-face" type="button" aria-pressed="false" hidden>
+            <span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>
+            <span data-atlas-text="seeFace"></span>
+          </button>
+          <!-- a helmet with a face shield or NVG: everything on it down or up -->
+          <button id="atlas-ig-helmet" class="compare-toggle atlas-ig-face atlas-ig-helmet" type="button" aria-pressed="true" hidden>
+            <span class="compare-toggle-track"><span class="compare-toggle-knob"></span></span>
+            <span data-atlas-text="helmetToggle"></span>
+          </button>
+          <!-- the full body only: the weapon in hand and the pose -->
+          <div class="atlas-ig-field-pair" id="atlas-ig-full-fields">
+            <!-- not labels: a label would open the hidden native select under the site's dropdown -->
+            <div class="atlas-ig-field">
+              <span id="atlas-ig-hand-label" class="atlas-ig-label" data-atlas-text="weaponLabel"></span>
+              <select id="atlas-ig-hand" class="atlas-ig-select" aria-labelledby="atlas-ig-hand-label"></select>
+            </div>
+            <div class="atlas-ig-field">
+              <span id="atlas-ig-pose-label" class="atlas-ig-label" data-atlas-text="poseLabel"></span>
+              <select id="atlas-ig-pose" class="atlas-ig-select" aria-labelledby="atlas-ig-pose-label"></select>
+            </div>
+          </div>
+          <label class="atlas-ig-field" id="atlas-ig-yaw-field">
+            <span class="atlas-ig-field-head"><span class="atlas-ig-label" data-atlas-text="yawLabel"></span><span id="atlas-ig-yaw-value" class="atlas-ig-yaw-value"></span></span>
+            <!-- the site's own slider (as the optimizer's): a rail, the filled span, and the input's thumb on top -->
+            <span class="atlas-ig-slider">
+              <span class="atlas-ig-slider-rail"></span>
+              <span id="atlas-ig-yaw-fill" class="atlas-ig-slider-fill"></span>
+              <input id="atlas-ig-yaw" type="range" min="0" max="355" step="5" value="0">
+            </span>
+          </label>
+          <p id="atlas-ig-view-note" class="atlas-ig-hint" data-atlas-text="avatarNote" hidden></p>
+          <p id="atlas-ig-hands-note" class="atlas-ig-hint" data-atlas-text="handsNote" hidden></p>
+        </div>
+      </section>
+    </div>
+
+    <!-- The picture -->
+    <section class="atlas-lookup-search atlas-ig-card atlas-ig-preview-card">
+      <div class="atlas-lookup-band">
+        <svg class="atlas-lookup-band-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/></svg>
+        <h2 class="atlas-lookup-title" data-atlas-text="previewTitle"></h2>
+        <span id="atlas-ig-preview-name" class="atlas-ig-preview-name"></span>
+      </div>
+      <div class="atlas-lookup-search-body">
+        <div id="atlas-ig-stage" class="atlas-ig-stage">
+          <img id="atlas-ig-picture" class="atlas-ig-picture" alt="" draggable="false" hidden>
+          <p id="atlas-ig-empty" class="atlas-ig-empty" data-atlas-text="previewEmpty"></p>
+          <div id="atlas-ig-busy" class="atlas-ig-busy" hidden><span class="atlas-ig-spinner" aria-hidden="true"></span></div>
+        </div>
+        <div class="atlas-ig-downloads">
+          <button id="atlas-ig-download-png" class="modal-btn" type="button" data-atlas-text="downloadPng" disabled></button>
+          <button id="atlas-ig-download-webp" class="modal-btn" type="button" data-atlas-text="downloadWebp" disabled></button>
+        </div>
+        <!-- under the picture it draws -->
+        <div class="atlas-ig-generate-row">
+          <button id="atlas-ig-generate" class="modal-btn primary atlas-ig-generate" type="button"></button>
+          <p id="atlas-ig-generate-note" class="atlas-ig-status" role="status" hidden></p>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- EFTForge's hover tooltip (utils.js); without it the browser's own would show -->
+<div id="eft-tooltip"></div>
+
+<script src="/modules/config.js?v=71551360a0"></script>
+<script src="/modules/utils.js?v=aaf4a93cbc"></script>
+<script src="/modules/interact.js?v=f775d4b55c"></script>
+<script src="/modules/atlas-mode.js?v=92929aab9b"></script>
+<script src="/modules/atlas-image-gen.js?v=254db0e304"></script>
+</body>
+</html>

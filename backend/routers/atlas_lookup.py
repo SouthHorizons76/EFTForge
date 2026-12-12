@@ -328,41 +328,176 @@ def render_character3d(body: dict, items: dict[str, Item] | None = None) -> dict
         if slot.get("slot") in CHARACTER3D_WEAPON_SLOTS and isinstance(slot.get("tpl"), str):
             weapons[slot["slot"]] = _profile_items([slot])
     try:
-        spec = build_images.character3d_spec(parts, worn, weapons, None, None)
-        if not spec["outfit"]["pieces"]:
-            return None
-        # each weapon's category (tarkov.db), which some custom poses aren't offered for; kept
-        # with the spec, so the picture endpoint checks a pose the same way
-        categories = {}
-        for h, its in weapons.items():
-            item = (items or {}).get(its[0]["_tpl"])
-            if item is not None and item.weapon_category:
-                categories[h] = item.weapon_category
-        spec["categories"] = categories
-        # the id goes into the picture's address, which the CDN keeps for a year, so it covers
-        # the bake and CHARACTER3D_VERSION too: a new look has to be a new address
-        name = hashlib.sha256(build_images.character3d_key(spec).encode()).hexdigest()[:32]
-        path = os.path.join(SPEC_DIR, name + ".json")
-        if os.path.isfile(path):
-            os.utime(path)
-        else:
-            _store_spec(path, spec)
-        hand = build_images.character3d_default_hand(weapons)
-        hands = [h for h in CHARACTER3D_WEAPON_SLOTS if h in weapons] + [None]
-        poses = {h or "none": build_images.character3d_poses(h, categories.get(h)) for h in hands}
+        return keep_character3d(parts, worn, weapons, items)
     except (build_images.Unrenderable, KeyError, ValueError) as exc:
         _logger.info("atlas lookup: Kitbash! can't set up the 3D full body: %s", exc)
         return None
     except OSError as exc:
         _logger.warning("atlas lookup: couldn't keep a 3D full body spec: %s", exc)
         return None
+
+
+def keep_character3d(parts: dict, worn: list, weapons: dict, items: dict[str, Item] | None) -> dict | None:
+    """Make the render service's spec for a character and keep it under SPEC_DIR by its hash:
+    parts {head, body, feet}, worn the gear as SPT-format items under CHARACTER_ROOT, weapons
+    {slot: its items}. The spec's id, the weapon in hand by default and every weapon that can
+    go there, the poses for each, and the default picture's address; None when nothing of it
+    can be drawn. Raises Unrenderable, KeyError or ValueError for what Kitbash! can't set up,
+    OSError when the spec can't be kept. Shared with the image generator's character builder."""
+    spec = build_images.character3d_spec(parts, worn, weapons, None, None)
+    if not spec["outfit"]["pieces"]:
+        return None
+    # each weapon's category (tarkov.db), which some custom poses aren't offered for; kept
+    # with the spec, so the picture endpoint checks a pose the same way
+    categories = {}
+    for h, its in weapons.items():
+        item = (items or {}).get(its[0]["_tpl"])
+        if item is not None and item.weapon_category:
+            categories[h] = item.weapon_category
+    spec["categories"] = categories
+    # what the 2D headshot (the image generator's avatar) is drawn from, kept beside it
+    headshot = {"customization": parts, "equipment": worn}
+    # the id goes into the picture's address, which the CDN keeps for a year, so it covers
+    # the bake and CHARACTER3D_VERSION too: a new look has to be a new address. It covers the
+    # headshot as well: two characters the 3D bake draws the same can still differ in 2D (an
+    # item the bake leaves out), and each has to get its own avatar
+    name = hashlib.sha256(
+        (build_images.character3d_key(spec) + json.dumps(headshot, sort_keys=True, separators=(",", ":"))).encode()
+    ).hexdigest()[:32]
+    path = os.path.join(SPEC_DIR, name + ".json")
+    if os.path.isfile(path):
+        os.utime(path)
+    else:
+        _store_spec(path, {**spec, "headshot": headshot})
+    hand = build_images.character3d_default_hand(weapons)
+    hands = [h for h in CHARACTER3D_WEAPON_SLOTS if h in weapons] + [None]
+    poses = {h or "none": build_images.character3d_poses(h, categories.get(h)) for h in hands}
     return {
         "spec": name,
         "hand": hand,
+        # whether the image generator's helmet attachments switch changes anything
+        "toggles": build_images.helmet_hinged(worn),
         "weapons": [{"slot": h, "tpl": weapons[h][0]["_tpl"]} for h in hands if h],
         "poses": {h: [{**p, "id": p["id"] or "default"} for p in ps] for h, ps in poses.items()},
         "url": f"{RENDER_URL}/{name}/{hand or 'none'}/default",
     }
+
+
+def keep_trader3d(trader: str, piece: str) -> dict:
+    """keep_character3d for a trader: the one piece Kitbash!'s library draws them whole with, on
+    the player's skeleton, holding nothing. Kept with `trader` in place of what a headshot is
+    drawn from, since Kitbash!'s 2D sprites have no traders: their avatar is drawn in 3D."""
+    spec = {
+        "outfit": {"pieces": [piece], "holster": None},
+        "loadout": {"hand": None, "backpack": None, "weapons": {}},
+        "pose": None,
+    }
+    name = hashlib.sha256(build_images.character3d_key(spec).encode()).hexdigest()[:32]
+    path = os.path.join(SPEC_DIR, name + ".json")
+    if os.path.isfile(path):
+        os.utime(path)
+    else:
+        _store_spec(path, {**spec, "categories": {}, "trader": trader})
+    poses = build_images.character3d_poses(None, None)
+    return {
+        "spec": name,
+        "hand": None,
+        "weapons": [],
+        "poses": {"none": [{**p, "id": p["id"] or "default"} for p in poses]},
+        "url": f"{RENDER_URL}/{name}/none/default",
+    }
+
+
+def is_trader(spec: str) -> bool:
+    """Whether a kept spec is a trader's (keep_trader3d); False for one not kept, which whatever
+    draws it next answers 404 for."""
+    try:
+        return bool(_spec_file(spec).get("trader"))
+    except HTTPException:
+        return False
+
+
+def _spec_file(spec: str) -> dict:
+    """A kept spec's file, or 404."""
+    if not _ART_NAME_RE.fullmatch(spec):
+        raise HTTPException(status_code=404, detail="Not found")
+    root = os.path.realpath(SPEC_DIR)
+    path = os.path.realpath(os.path.join(root, spec + ".json"))
+    if not path.startswith(root + os.sep) or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+# What the image generator's "see face" avatar leaves off: everything on the head
+FACE_SLOTS = ("Headwear", "Earpiece", "Eyewear", "FaceCover")
+
+
+def bare_face(equipment: list) -> list:
+    """The worn items without FACE_SLOTS' pieces and everything on them."""
+    gone = {it.get("_id") for it in equipment if it.get("slotId") in FACE_SLOTS}
+    while True:
+        more = {it.get("_id") for it in equipment if it.get("parentId") in gone} - gone
+        if not more:
+            break
+        gone |= more
+    return [it for it in equipment if it.get("_id") not in gone]
+
+
+def with_helmet(equipment: list, on: bool) -> list:
+    """The worn items with everything on the helmet switched on (face shields and NVGs down) or
+    off (up), as TogglableComponent.On; the rest as it was."""
+    under = {it.get("_id") for it in equipment if it.get("slotId") == "Headwear"}
+    while True:
+        more = {it.get("_id") for it in equipment if it.get("parentId") in under} - under
+        if not more:
+            break
+        under |= more
+    out = []
+    for it in equipment:
+        if it.get("_id") in under and it.get("slotId") != "Headwear":
+            it = {**it, "upd": {**(it.get("upd") or {}), "Togglable": {"On": on}}}
+        out.append(it)
+    return out
+
+
+def spec_outfit(spec: str) -> tuple[dict, list]:
+    """A kept spec's (customization, worn items), as its headshot is drawn from; 404 for a spec
+    kept before it had them."""
+    shot = _spec_file(spec).get("headshot")
+    if not isinstance(shot, dict):
+        raise HTTPException(status_code=404, detail="Not found")
+    return shot.get("customization") or {}, shot.get("equipment") or []
+
+
+def draw_headshot(spec: str, take, face: bool = False, helmet: bool | None = None) -> str:
+    """The name (under ART_URL) of a kept spec's character as Kitbash!'s 2D headshot at its full
+    baked size, the image generator's avatar; drawn now if it never was, take() first only then.
+    face: without anything on the head (FACE_SLOTS), so the face shows. helmet: everything on the
+    helmet switched on or off (with_helmet), None as worn."""
+    customization, equipment = spec_outfit(spec)
+    if face:
+        equipment = bare_face(equipment)
+    elif helmet is not None:
+        equipment = with_helmet(equipment, helmet)
+    key = build_images.character_key("headshot", customization, equipment)
+    if key is None:
+        raise HTTPException(status_code=422, detail={"error": "character"})
+    name = hashlib.sha256(f"avatar:{key}".encode()).hexdigest()[:32]
+    art = os.path.join(ART_DIR, name + ".webp")
+    if os.path.isfile(art):
+        os.utime(art)
+        return name
+    take()
+    try:
+        _store_art(art, build_images.render_character_webp("headshot", customization, equipment, full_size=True))
+    except build_images.Unrenderable as exc:
+        _logger.warning("atlas image gen: Kitbash! couldn't draw a headshot: %s", exc)
+        raise HTTPException(status_code=422, detail={"error": "character"})
+    return name
 
 
 def _store_spec(path: str, spec: dict) -> None:
@@ -798,23 +933,18 @@ def atlas_lookup_render_account(
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
 
 
-@router.get("/atlas/api/lookup-render/{spec}/{hand}/{pose}")
-def atlas_lookup_render(spec: str, hand: str, pose: str, request: Request):
-    """The 3D full body of a spec render_character3d kept, holding the weapon in `hand` (a weapon
-    slot, or none) in `pose` (default: the game's own hold, or a custom pose the spec's poses
-    list for that hand). Drawn on first request, then kept with the drawings; the address names
-    one picture, so it's cached for a year."""
-    if not _ART_NAME_RE.fullmatch(spec) or not _POSE_RE.fullmatch(pose):
+def render_job(spec: str, hand: str, pose: str) -> dict:
+    """The render service's request for a spec render_character3d kept, holding the weapon in
+    `hand` (a weapon slot, or none) in `pose` (default: the game's own hold, or a custom pose the
+    spec's poses list for that hand). 404 for anything the spec doesn't offer."""
+    if not _POSE_RE.fullmatch(pose):
         raise HTTPException(status_code=404, detail="Not found")
     if hand != "none" and hand not in CHARACTER3D_WEAPON_SLOTS:
         raise HTTPException(status_code=404, detail="Not found")
-    root = os.path.realpath(SPEC_DIR)
-    path = os.path.realpath(os.path.join(root, spec + ".json"))
-    if not path.startswith(root + os.sep) or not os.path.isfile(path):
-        raise HTTPException(status_code=404, detail="Not found")
+    job = _spec_file(spec)
     try:
-        with open(path, encoding="utf-8") as f:
-            job = json.load(f)
+        job.pop("headshot", None)
+        job.pop("trader", None)
         categories = job.pop("categories", None) or {}
         held = None if hand == "none" else hand
         if held is not None and held not in job["loadout"]["weapons"]:
@@ -824,20 +954,56 @@ def atlas_lookup_render(spec: str, hand: str, pose: str, request: Request):
             raise HTTPException(status_code=404, detail="Not found")
         job["loadout"]["hand"] = held
         job["pose"] = None if pose == "default" else pose
-        name = hashlib.sha256(f"character3d:{build_images.character3d_key(job)}".encode()).hexdigest()[:32]
     except (OSError, ValueError, KeyError, TypeError):
         raise HTTPException(status_code=404, detail="Not found")
+    return job
+
+
+def draw_job(job: dict, take) -> str:
+    """The picture's name (under ART_URL) for a render service request, drawn now if it never
+    was; take() is called first only then, to count it against someone's allowance."""
+    try:
+        key = build_images.character3d_key(job)
+    except OSError as exc:
+        # the bake's files went missing or can't be read: nothing can be drawn until they're back
+        _logger.warning("atlas lookup: couldn't read the 3D bake: %s", exc)
+        raise HTTPException(status_code=503, detail={"error": "render"}, headers={"Retry-After": "60"})
+    name = hashlib.sha256(f"character3d:{key}".encode()).hexdigest()[:32]
     art = os.path.join(ART_DIR, name + ".webp")
     if os.path.isfile(art):
         os.utime(art)
-    else:
-        # only a picture not drawn yet counts against the IP's render allowance
-        lookup_guard.take_render(get_client_ip(request))
-        try:
-            _store_art(art, build_images.render_character3d_webp(job))
-        except build_images.Unrenderable as exc:
-            _logger.warning("atlas lookup: the render service couldn't draw a 3D full body: %s", exc)
-            raise HTTPException(status_code=503, detail={"error": "render"}, headers={"Retry-After": "10"})
+        return name
+    take()
+    try:
+        _store_art(art, build_images.render_character3d_webp(job))
+    except build_images.Unrenderable as exc:
+        _logger.warning("atlas lookup: the render service couldn't draw a 3D full body: %s", exc)
+        raise HTTPException(status_code=503, detail={"error": "render"}, headers={"Retry-After": "10"})
+    return name
+
+
+@router.get("/atlas/api/lookup-render/{spec}/{hand}/{pose}")
+def atlas_lookup_render(spec: str, hand: str, pose: str, request: Request):
+    """The 3D full body of a spec render_character3d kept, holding the weapon in `hand` in `pose`
+    (render_job). Drawn on first request, then kept with the drawings; the address names one
+    picture, so it's cached for a year."""
+    job = render_job(spec, hand, pose)
+    ip = get_client_ip(request)
+    held = []
+
+    def take():
+        # only a picture not drawn yet takes the IP's one drawing slot and counts against its
+        # render allowance
+        lookup_guard.start_drawing(ip)
+        held.append(True)
+        lookup_guard.take_render(ip)
+
+    try:
+        name = draw_job(job, take)
+    finally:
+        if held:
+            lookup_guard.end_drawing(ip)
+    art = os.path.join(ART_DIR, name + ".webp")
     return FileResponse(art, media_type="image/webp", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 

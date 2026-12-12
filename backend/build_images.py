@@ -434,19 +434,28 @@ def character_key(view: str, customization: dict, equipment: list) -> str | None
     if view == "full" and parts["feet"] not in m.get("feet", {}):
         return None
     drawn = [view, _character_bakes.get(view), CHARACTER_SIZES.get(view), parts, equipment]
+    # and how Kitbash! stacks the pieces, which a fix can change without a rebake (the empty head
+    # it drew as a balaclava, a lens drawn before the face): a new version is a new picture
+    from kitbash import character as _kc
+
+    drawn.append(getattr(_kc, "COMPOSITE_VERSION", 1))
     return hashlib.sha256(json.dumps(drawn, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def render_character_webp(view: str, customization: dict, equipment: list) -> bytes:
-    """WebP bytes of the character in `view` (check character_key first). Blocking. Drawn in
-    the render helper when isolated, like the builds."""
+def render_character_webp(view: str, customization: dict, equipment: list, full_size: bool = False) -> bytes:
+    """WebP bytes of the character in `view` (check character_key first), at CHARACTER_SIZES'
+    width or, with full_size, as baked (the image generator's avatar). Blocking. Drawn in the
+    render helper when isolated, like the builds."""
     if ISOLATED:
-        reply = _helper_call({"op": "character", "view": view, "customization": customization, "equipment": equipment})
+        job = {"op": "character", "view": view, "customization": customization, "equipment": equipment}
+        if full_size:
+            job["full_size"] = True
+        reply = _helper_call(job)
         return base64.b64decode(reply["data"])
-    return _render_character_here(view, customization, equipment)
+    return _render_character_here(view, customization, equipment, full_size)
 
 
-def _render_character_here(view: str, customization: dict, equipment: list) -> bytes:
+def _render_character_here(view: str, customization: dict, equipment: list, full_size: bool = False) -> bytes:
     comp = _get_character(view)
     if comp is None:
         raise Unrenderable("kitbash characters are not loaded")
@@ -454,7 +463,7 @@ def _render_character_here(view: str, customization: dict, equipment: list) -> b
         im = comp.render(customization, equipment)
     except _character_error() as exc:
         raise Unrenderable(str(exc)) from exc
-    size = CHARACTER_SIZES.get(view)
+    size = None if full_size else CHARACTER_SIZES.get(view)
     if size and im.width > size:
         # PIL is imported here, not at the top: the desktop sidecar ships without it
         from PIL import Image
@@ -471,8 +480,10 @@ def _render_character_here(view: str, customization: dict, equipment: list) -> b
 # service from its outfit library, with every carried weapon where the game puts it and the one
 # in hand held as the game holds it, in the game's own hold or one of Kitbash!'s custom poses.
 # Bump when what the service draws changes for the same request (lighting, say), so every
-# picture's address changes with it.
-CHARACTER3D_VERSION = 5
+# picture's address changes with it. 6: lenses and visors at the game's half coverage. 7: the
+# infected pieces, drawn missing before. 8 to 10: the traders' shading, hair and textures and
+# Lightkeeper's hat and eyes. 11: the library rebuilt, each recolor with its own textures.
+CHARACTER3D_VERSION = 11
 CHARACTER3D_TIMEOUT = 90  # seconds: the service takes one render at a time, a few may be waiting
 # The service frames the character with the game's own camera, which stands it higher in the
 # picture than the sprite full body the players page board was laid out for: moved down this
@@ -510,6 +521,147 @@ def _character3d_bake() -> str:
                 digest.update(f.read())
         _character3d_digest.append(digest.hexdigest())
     return _character3d_digest[0]
+
+
+_character3d_library: list = []
+# when the library last failed to load and why, so a broken or missing catalog isn't read again
+# (the manifest is megabytes) on every lookup that asks helmet_hinged
+_character3d_library_failed: list = []
+LIBRARY_RETRY_SECONDS = 600
+
+
+def character3d_library() -> dict:
+    """What the image generator's character builder offers, read once: the 3D bake's heads,
+    bodies and feet and each worn item's slot (its manifest), Kitbash!'s character catalog
+    (data/character-catalog.json: the outfit pieces' names, the bot presets, the traders and cutscene
+    characters, the empty heads and the bodies that carry the face themselves) and, where baked, the
+    bots' roll pools
+    (data/character-pools.json, for Randomize; None without). KeyError or OSError without the
+    first two, ValueError or TypeError when they're malformed. A failure is answered again for
+    LIBRARY_RETRY_SECONDS before the files are read anew."""
+    if not _character3d_library:
+        if _character3d_library_failed and time.monotonic() - _character3d_library_failed[0] < LIBRARY_RETRY_SECONDS:
+            # a fresh one, since raising the same object again would keep growing its traceback
+            raise _character3d_library_failed[1](_character3d_library_failed[2])
+        try:
+            _load_character3d_library()
+        except (KeyError, OSError, ValueError, TypeError, AttributeError) as exc:
+            # kept as its plain kind, which every caller catches (a JSONDecodeError is a ValueError)
+            kind = next((k for k in (KeyError, OSError, ValueError) if isinstance(exc, k)), TypeError)
+            _character3d_library_failed[:] = [time.monotonic(), kind, str(exc)]
+            raise
+        _character3d_library_failed.clear()
+    return _character3d_library[0]
+
+
+def _load_character3d_library() -> None:
+    data = os.path.join(KITBASH_DIR, "data")
+    with open(os.path.join(data, "character-3d.manifest.json"), encoding="utf-8") as f:
+        manifest = json.load(f)
+    with open(os.path.join(data, "character-catalog.json"), encoding="utf-8") as f:
+        catalog = json.load(f)
+    try:
+        with open(os.path.join(data, "character-pools.json"), encoding="utf-8") as f:
+            pools = json.load(f)
+    except (OSError, ValueError):
+        pools = None
+    if not isinstance(pools, dict):
+        pools = None
+    # every attachment the bake drew on each worn item or part, by holder and slot, whatever
+    # its hinge state: what the builder may offer, since Kitbash! draws nothing else there
+    attach: dict = {}
+
+    def walk(tpl: str, node: dict) -> None:
+        for slots in (node.get("parts") or {}).values():
+            for slot, subs in slots.items():
+                for sub_tpl, sub in subs.items():
+                    attach.setdefault(tpl, {}).setdefault(slot, set()).add(sub_tpl)
+                    walk(sub_tpl, sub)
+
+    for tpl, node in manifest["items"].items():
+        walk(tpl, node)
+    _character3d_library.append(
+        {
+            "attach": attach,
+            # each worn item's bake node, for helmet_hinged
+            "nodes": manifest["items"],
+            "heads": set(manifest["heads"]),
+            "bodies": set(manifest["bodies"]),
+            "feet": set(manifest["feet"]),
+            "items": {tpl: it["slot"] for tpl, it in manifest["items"].items()},
+            "outfits": catalog["outfits"],
+            "presets": catalog["presets"],
+            # the traders and cutscene characters the 3D library has, by id: {id, trader or
+            # group "cutscene", en, zh, piece}
+            "traders": {t["id"]: t for t in catalog.get("traders") or []},
+            # body -> the empty head it's worn with (its face is its own), and the empty heads
+            "fixed_heads": {r["id"]: r["head"] for r in catalog["outfits"]["bodies"] if r.get("head")},
+            "empty_heads": {r["id"] for r in catalog["outfits"]["heads"] if r.get("hidden")},
+            # every melee weapon a bot carries, named (tarkov.dev leaves out the bots' own)
+            "melee": catalog.get("melee") or {},
+            "pools": pools,
+        }
+    )
+
+
+_hands_manifest: list = []
+
+
+def hands_manifest() -> dict | None:
+    """The first-person hands Kitbash! has baked (data/hands.manifest.json: {size, poses,
+    hands: {id: {name}}}), read once; None without the bake."""
+    if not _hands_manifest:
+        try:
+            with open(os.path.join(KITBASH_DIR, "data", "hands.manifest.json"), encoding="utf-8") as f:
+                manifest = json.load(f)
+        except (OSError, ValueError):
+            manifest = None
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("hands"), dict):
+            manifest = None
+        elif not isinstance(manifest.get("poses"), list):
+            manifest = None
+        _hands_manifest.append(manifest)
+    return _hands_manifest[0]
+
+
+def hands_picture(hands_id: str, pose: str) -> str | None:
+    """The path of a hands model's picture in a pose (sprites/fp-hands/<id>_<pose>.webp, each a
+    finished picture), or None when the bake hasn't it."""
+    manifest = hands_manifest() if KITBASH_DIR else None
+    if not manifest or hands_id not in manifest["hands"] or pose not in manifest["poses"]:
+        return None
+    path = os.path.join(KITBASH_DIR, "sprites", "fp-hands", f"{hands_id}_{pose}.webp")
+    return path if os.path.isfile(path) else None
+
+
+def helmet_hinged(equipment: list) -> bool:
+    """Whether the worn helmet has something drawn on a hinge (a face shield, an NVG), as
+    Kitbash! walks it (CharacterCompositor._node): what turning its attachments on and off
+    changes. False without the 3D library."""
+    try:
+        nodes = character3d_library()["nodes"]
+    except (KeyError, OSError, ValueError, TypeError, AttributeError):
+        return False
+    helmet = next((it for it in equipment if it.get("slotId") == "Headwear"), None)
+    if helmet is None or helmet.get("_tpl") not in nodes:
+        return False
+    children: dict = {}
+    for it in equipment:
+        children.setdefault(it.get("parentId"), []).append(it)
+
+    def walk(node: dict, it: dict, depth: int = 0) -> bool:
+        if "hinge" in node:
+            return True
+        if depth > 8:
+            return False
+        for slots in (node.get("parts") or {}).values():
+            for c in children.get(it.get("_id"), []):
+                sub = (slots.get(c.get("slotId")) or {}).get(c.get("_tpl"))
+                if sub is not None and walk(sub, c, depth + 1):
+                    return True
+        return False
+
+    return walk(nodes[helmet["_tpl"]], helmet)
 
 
 def character3d_spec(customization: dict, equipment: list, weapons: dict, hand: str | None, pose: str | None) -> dict:
@@ -554,8 +706,15 @@ def render_character3d_webp(spec: dict) -> bytes:
     except OSError as exc:
         raise Unrenderable(f"render service sent no picture: {exc}") from exc
     im = im.convert("RGBA")
-    placed = Image.new("RGBA", im.size, (0, 0, 0, 0))
-    placed.paste(im.crop((0, 0, im.width, im.height - CHARACTER3D_DROP)), (0, CHARACTER3D_DROP))
+    if spec.get("view") == "avatar":
+        # the avatar is framed on the head by the service itself, square; a service from before
+        # views would send the full body, which mustn't be kept under the avatar's name
+        if im.width != im.height:
+            raise Unrenderable("render service drew no avatar (older than view support?)")
+        placed = im
+    else:
+        placed = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        placed.paste(im.crop((0, 0, im.width, im.height - CHARACTER3D_DROP)), (0, CHARACTER3D_DROP))
     buf = io.BytesIO()
     placed.save(buf, "WEBP", quality=WEBP_QUALITY, method=WEBP_METHOD)
     return buf.getvalue()

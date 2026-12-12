@@ -1,6 +1,7 @@
 """Local dev launcher behind launch.bat: starts the backend (backend/reset.py), the frontend's
-static server (scripts/serve_frontend.py) and, where there is one, the Kitbash! viewer, all
-without console windows, and shows their output in a browser tab instead, at
+static server (scripts/serve_frontend.py) and, where there are, the Kitbash! viewer and its 3D
+render service (the players page's and the image generator's 3D full body), all without console
+windows, and shows their output in a browser tab instead, at
 http://127.0.0.1:5599, with a tab, a state and Restart / Stop buttons for each.
 
 The processes run in one Windows job, so they all end with this launcher, however it ends.
@@ -15,6 +16,7 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import threading
@@ -51,6 +53,17 @@ def default_procs():
                 "viewer",
                 "Kitbash! viewer",
                 [VENV_PY, os.path.join(ROOT, "scripts", "serve_static.py"), "8765"],
+                os.path.normpath(kitbash),
+            )
+        )
+    # the backend's KITBASH_RENDER_URL in local dev (127.0.0.1:8770, the service's own default port)
+    node = shutil.which("node")
+    if node and os.path.isfile(os.path.join(kitbash, "scripts", "render_service.mjs")):
+        procs.append(
+            (
+                "render",
+                "Kitbash! render",
+                [node, os.path.join("scripts", "render_service.mjs")],
                 os.path.normpath(kitbash),
             )
         )
@@ -494,7 +507,7 @@ document.getElementById("restart").onclick = () => active && post("/restart/" + 
 document.getElementById("stop").onclick = () => active && post("/stop/" + active);
 document.getElementById("clear").onclick = () => { if (active) procs[active].pane.textContent = ""; };
 document.getElementById("quit").onclick = () => {
-  if (confirm("Stop the backend, the frontend server, the viewer and this console?")) post("/quit");
+  if (confirm("Stop the backend, the frontend server, the Kitbash! viewer and render service, and this console?")) post("/quit");
 };
 
 fetch("/procs").then(r => r.json()).then(list => {

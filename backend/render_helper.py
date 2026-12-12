@@ -66,7 +66,9 @@ def _handle(job: dict) -> dict:
         data, skipped = build_images._render_here(job["items"], job.get("ammo"), job.get("ubgl_ammo"))
         return {"ok": True, "data": base64.b64encode(data).decode("ascii"), "skipped": skipped}
     if op == "character":
-        data = build_images._render_character_here(job["view"], job["customization"], job["equipment"])
+        data = build_images._render_character_here(
+            job["view"], job["customization"], job["equipment"], bool(job.get("full_size"))
+        )
         return {"ok": True, "data": base64.b64encode(data).decode("ascii")}
     return {"ok": False, "error": "invalid", "message": f"unknown op {op!r}"}
 

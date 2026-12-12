@@ -54,6 +54,8 @@ MAX_IN_FLIGHT = int(os.environ.get("ATLAS_LOOKUP_MAX_IN_FLIGHT", "8"))
 # 3D full body renders per IP (only the ones not drawn yet count): a player trying every weapon
 # and pose of a few profiles stays inside; each costs the render service about two seconds.
 RENDER_WINDOWS = ((60, 20), (3600, 200))
+# how long an IP's one drawing slot is held at most, past any render the service would finish
+DRAWING_SECONDS = 120
 # How many of those slots keyed lookups may hold between them, so the page's own visitors
 # always keep the rest.
 KEY_MAX_IN_FLIGHT = int(os.environ.get("ATLAS_LOOKUP_KEY_MAX_IN_FLIGHT", "3"))
@@ -92,6 +94,7 @@ def _connect() -> sqlite3.Connection:
             con.execute("PRAGMA journal_mode=WAL")
             con.execute("CREATE TABLE IF NOT EXISTS hits (who TEXT NOT NULL, at REAL NOT NULL)")
             con.execute("CREATE INDEX IF NOT EXISTS hits_who_at ON hits (who, at)")
+            con.execute("CREATE TABLE IF NOT EXISTS drawing (who TEXT PRIMARY KEY, until REAL NOT NULL)")
             _schema_ready = True
     return con
 
@@ -126,6 +129,36 @@ def take_render(ip: str) -> None:
     """Count one 3D full body render for this IP, its own allowance (RENDER_WINDOWS), or refuse
     it with 429 as take() does."""
     _take("render:" + _who(ip), RENDER_WINDOWS)
+
+
+def start_drawing(ip: str) -> None:
+    """Take this IP's one 3D drawing slot, or refuse with 429 {"error": "busy"} while a picture
+    it asked for is being drawn, so one visitor can't fill the render service's queue. A slot
+    left behind (a worker killed mid drawing) frees itself after DRAWING_SECONDS. end_drawing
+    gives it back."""
+    who = "render:" + _who(ip)
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        row = con.execute("SELECT until FROM drawing WHERE who = ?", (who,)).fetchone()
+        if row is not None and row[0] > now:
+            con.execute("COMMIT")
+            raise HTTPException(
+                status_code=429, detail={"error": "busy", "retryAfter": 2}, headers={"Retry-After": "2"}
+            )
+        con.execute("INSERT OR REPLACE INTO drawing (who, until) VALUES (?, ?)", (who, now + DRAWING_SECONDS))
+        con.execute("COMMIT")
+    finally:
+        con.close()
+
+
+def end_drawing(ip: str) -> None:
+    con = _connect()
+    try:
+        con.execute("DELETE FROM drawing WHERE who = ?", ("render:" + _who(ip),))
+    finally:
+        con.close()
 
 
 def take_key_share(mode: str) -> None:
@@ -317,5 +350,6 @@ def clear() -> None:
     con = _connect()
     try:
         con.execute("DELETE FROM hits")
+        con.execute("DELETE FROM drawing")
     finally:
         con.close()

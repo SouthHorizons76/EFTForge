@@ -1892,8 +1892,15 @@ window.EFTForge.atlasLookup = (function () {
                     show();
                 });
             }, { once: true });
-            pic.src = full;
             kitbashWorking(board, pic);
+            if (full3d && full === full3d.url && EFTForge.atlasMode) {
+                // a 3D picture may wait its turn behind another of this visitor's being drawn;
+                // one that won't load goes to the error handler's sprite
+                EFTForge.atlasMode.loadPicture(full, () => document.contains(board))
+                    .then((ok) => { if (ok) pic.src = full; else pic.dispatchEvent(new Event('error')); });
+            } else {
+                pic.src = full;
+            }
         }
 
         // The account, in one row under the board, then the battle pass banner
@@ -1951,11 +1958,16 @@ window.EFTForge.atlasLookup = (function () {
         const address = () => `${EFTForge.config?.API_BASE || ''}/atlas/api/lookup-render/${full3d.spec}/${hand || 'none'}/${pose}`;
         const board = document.getElementById('atlas-lookup-board');
         const swap = () => {
+            // stands for the choice's picture while it loads (it may wait its turn behind
+            // another being drawn), so the working logo shows until it's in
             const next = new Image();
             const want = address();
-            next.addEventListener('load', () => { if (address() === want) pic.src = want; });
-            next.src = want;
             kitbashWorking(board, next);
+            const load = EFTForge.atlasMode ? EFTForge.atlasMode.loadPicture(want, () => address() === want) : Promise.resolve(true);
+            load.then((ok) => {
+                if (ok && address() === want) pic.src = want;
+                next.dispatchEvent(new Event(ok ? 'load' : 'error'));
+            });
         };
         const option = (value, text, selected) => {
             const opt = el('option', null, text);

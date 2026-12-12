@@ -7,19 +7,37 @@ window.EFTForge = window.EFTForge || {};
    Docs button (atlas-mode.js) only shows for key holders and the admin.
    Under "What's new" it compares the guide with the revision before it, drawn as the
    change tracker draws its changes.
+   The same page draws the image generator's API guide for supporters' sites at
+   /atlas/image-gen/api (data-docs="imagegen" on #atlas-docs-app), from
+   /atlas/api/image-gen/docs (routers/atlas_image_gen.py).
 ============================================================ */
 
 window.EFTForge.atlasDocs = (function () {
 
-    const API = '/atlas/api/docs';
     const LANG_STORAGE = 'eftforge_lang';             // shared with the rest of the site
-    const SEEN_STORAGE = 'eftforge_atlas_docs_seen';    // atlas.js shows its notice until this is the newest
+    // Each guide this page draws: where it comes from, the revision last read here (the key
+    // holders' guide's is the one atlas.js shows its notice until), and its own titles
+    const GUIDES = {
+        keys: {
+            api: '/atlas/api/docs',
+            seen: 'eftforge_atlas_docs_seen',
+            page: 'docs',
+            en: { pageTitle: 'Atlas - Access Key and API Guide', title: 'Access Key Guide' },
+            zh: { pageTitle: 'Atlas - 密钥与 API 使用说明', title: '白名单密钥使用说明' },
+        },
+        imagegen: {
+            api: '/atlas/api/image-gen/docs',
+            seen: 'eftforge_atlas_ig_docs_seen',
+            page: 'imagegen',
+            en: { pageTitle: 'Atlas - Image Generator API', title: 'Image Generator API' },
+            zh: { pageTitle: 'Atlas - 图像生成器 API', title: '图像生成器 API' },
+        },
+    };
+    let _guide = GUIDES.keys;
 
     const STRINGS = {
         en: {
-            pageTitle:   'Atlas - Access Key and API Guide',
             returnTo:    'Return to',
-            title:       'Access Key Guide',
             updated:     (date, rev) => `Updated ${date} (${rev})`,
             whatsNew:    'What\'s new',
             fullGuide:   'Full guide',
@@ -32,9 +50,7 @@ window.EFTForge.atlasDocs = (function () {
             unavailable: 'The guide is not available right now. Try again later.',
         },
         zh: {
-            pageTitle:   'Atlas - 密钥与 API 使用说明',
             returnTo:    '返回',
-            title:       '白名单密钥使用说明',
             updated:     (date, rev) => `更新于 ${date}（${rev}）`,
             whatsNew:    '更新内容',
             fullGuide:   '完整说明',
@@ -63,7 +79,7 @@ window.EFTForge.atlasDocs = (function () {
         } catch { /* private window: the page still works, it just forgets */ }
     }
 
-    function t(key) { return STRINGS[_lang][key]; }
+    function t(key) { return _guide[_lang][key] ?? STRINGS[_lang][key]; }
 
     function $(id) { return document.getElementById(id); }
 
@@ -283,12 +299,13 @@ window.EFTForge.atlasDocs = (function () {
         render();
         const sweep = EFTForge.utils.startPanelLoading($('atlas-docs-app'), 150);
         try {
-            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${API}`);
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${_guide.api}`);
             if (!res.ok) throw new Error(String(res.status));
             _docs = await res.json();
-            _unread = readStorage(SEEN_STORAGE) !== _docs.rev;
-            writeStorage(SEEN_STORAGE, _docs.rev);
-            EFTForge.atlasMode.setDocs(_docs);
+            _unread = readStorage(_guide.seen) !== _docs.rev;
+            writeStorage(_guide.seen, _docs.rev);
+            // the header's Docs badge is the key holders' guide's alone
+            if (_guide === GUIDES.keys) EFTForge.atlasMode.setDocs(_docs);
             _state = 'ready';
         } catch {
             _state = 'unavailable';
@@ -305,6 +322,7 @@ window.EFTForge.atlasDocs = (function () {
     }
 
     function init() {
+        _guide = GUIDES[$('atlas-docs-app').dataset.docs || 'keys'] || GUIDES.keys;
         EFTForge.utils.initDotParallax(document.querySelector('.atlas-bg-dots'), document.querySelector('.atlas-bg'));
         const stored = readStorage(LANG_STORAGE);
         _lang = stored === 'zh' || stored === 'en' ? stored
@@ -312,7 +330,7 @@ window.EFTForge.atlasDocs = (function () {
         const select = /** @type {HTMLSelectElement} */ ($('lang-select'));
         select.value = _lang;
         setupCustomSelect('lang-select');
-        EFTForge.atlasMode.init({ page: 'docs', current: null, locked: 'docsModes' });
+        EFTForge.atlasMode.init({ page: _guide.page, current: null, locked: 'docsModes' });
         select.addEventListener('change', () => {
             _lang = select.value === 'zh' ? 'zh' : 'en';
             writeStorage(LANG_STORAGE, _lang);

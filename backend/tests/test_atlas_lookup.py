@@ -736,6 +736,32 @@ def test_render_by_account_redirects_to_the_picture(lookup, monkeypatch):
         assert (e.value.status_code, e.value.detail) == (404, {"error": "no_render"})
 
 
+def test_a_visitor_draws_one_3d_picture_at_a_time(lookup, monkeypatch):
+    from services import lookup_guard
+
+    monkeypatch.setattr(lookup, "render_job", lambda spec, hand, pose: {})
+    monkeypatch.setattr(lookup, "draw_job", lambda job, take: take() or "d" * 32)
+    lookup_guard.start_drawing("203.0.113.5")
+    with pytest.raises(HTTPException) as e:
+        lookup.atlas_lookup_render("a" * 32, "none", "default", _req())
+    assert (e.value.status_code, e.value.detail["error"]) == (429, "busy")
+    # someone else isn't held up by it
+    lookup.atlas_lookup_render("a" * 32, "none", "default", _req("198.51.100.7"))
+    lookup_guard.end_drawing("203.0.113.5")
+    # the slot is given back after each picture, a refused one included
+    lookup.atlas_lookup_render("a" * 32, "none", "default", _req())
+    monkeypatch.setattr(lookup_guard, "RENDER_WINDOWS", ((60, 0),))
+    with pytest.raises(HTTPException) as e:
+        lookup.atlas_lookup_render("a" * 32, "none", "default", _req())
+    assert e.value.detail["error"] == "rate"
+    lookup_guard.start_drawing("203.0.113.5")
+    lookup_guard.end_drawing("203.0.113.5")
+    # a slot left behind frees itself
+    monkeypatch.setattr(lookup_guard, "DRAWING_SECONDS", -1)
+    lookup_guard.start_drawing("203.0.113.5")
+    lookup_guard.start_drawing("203.0.113.5")
+
+
 def test_render_by_account_refuses_bad_input_and_profiles_without_one(lookup, monkeypatch):
     monkeypatch.setattr(lookup, "_guarded", lambda request, key, work: {"character": None})
     with pytest.raises(HTTPException) as e:
@@ -1137,3 +1163,50 @@ def test_a_closed_mode_answers_closed_without_asking_the_provider(lookup, monkey
         with pytest.raises(HTTPException) as e:
             call()
         assert e.value.status_code == 410 and e.value.detail == {"error": "closed"}
+
+
+def test_with_helmet_switches_only_what_is_on_the_helmet():
+    from routers import atlas_lookup
+
+    root = atlas_lookup.CHARACTER_ROOT
+    equipment = [
+        {"_id": "h", "_tpl": "a" * 24, "slotId": "Headwear", "parentId": root},
+        {"_id": "m", "_tpl": "b" * 24, "slotId": "mod_nvg", "parentId": "h"},
+        {"_id": "n", "_tpl": "c" * 24, "slotId": "mod_nvg", "parentId": "m", "upd": {"Togglable": {"On": True}}},
+        {"_id": "f", "_tpl": "d" * 24, "slotId": "FaceCover", "parentId": root, "upd": {"Togglable": {"On": True}}},
+    ]
+    off = {it["_id"]: it for it in atlas_lookup.with_helmet(equipment, False)}
+    # everything under the helmet goes up, nested parts too, the helmet itself and other gear as they were
+    assert off["m"]["upd"] == {"Togglable": {"On": False}}
+    assert off["n"]["upd"] == {"Togglable": {"On": False}}
+    assert "upd" not in off["h"]
+    assert off["f"]["upd"] == {"Togglable": {"On": True}}
+    # the worn items it was given are left alone
+    assert equipment[2]["upd"] == {"Togglable": {"On": True}}
+
+
+def test_a_broken_character_library_never_costs_the_players_page_its_3d(monkeypatch, tmp_path):
+    import build_images
+
+    # a bake whose catalog is malformed: helmet_hinged answers False, and the files are read once
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "character-3d.manifest.json").write_text('{"items": {}, "heads": [], "bodies": [], "feet": []}')
+    (data / "character-catalog.json").write_text("{not json")
+    monkeypatch.setattr(build_images, "KITBASH_DIR", str(tmp_path))
+    monkeypatch.setattr(build_images, "_character3d_library", [])
+    monkeypatch.setattr(build_images, "_character3d_library_failed", [])
+    reads = []
+    real_load = build_images._load_character3d_library
+
+    def load():
+        reads.append(1)
+        real_load()
+
+    monkeypatch.setattr(build_images, "_load_character3d_library", load)
+    helmet = [{"_id": "h", "_tpl": "a" * 24, "slotId": "Headwear"}]
+    assert build_images.helmet_hinged(helmet) is False
+    assert build_images.helmet_hinged(helmet) is False
+    assert len(reads) == 1
+    with pytest.raises(ValueError):
+        build_images.character3d_library()

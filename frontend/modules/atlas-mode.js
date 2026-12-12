@@ -32,14 +32,14 @@ window.EFTForge.atlasMode = (function () {
     const STRINGS = {
         en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena',
               label: 'Game mode', soon: 'Coming soon', closed: 'This season has ended', unsupported: 'Unsupported',
-              changes: 'Changes', servers: 'Servers', players: 'Players', stats: 'Stats', docs: 'Docs', docsNew: 'New',
+              changes: 'Changes', servers: 'Servers', players: 'Players', stats: 'Stats', imagegen: 'Character Builder', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
               allModes: 'The status page covers every game mode',
               docsModes: 'This guide covers every game mode',
               sizeAuto: 'Auto', sizeLabel: 'Interface size', menu: 'Menu', menuClose: 'Close menu' },
         zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
               label: '游戏模式', soon: '即将推出', closed: '本赛季已结束', unsupported: '不支持',
-              changes: '变动', servers: '服务器', players: '玩家', stats: '统计', docs: '文档', docsNew: '更新',
+              changes: '变动', servers: '服务器', players: '玩家', stats: '统计', imagegen: '人物生成', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
               allModes: '状态页面涵盖所有游戏模式',
               docsModes: '本说明涵盖所有游戏模式',
@@ -309,6 +309,50 @@ window.EFTForge.atlasMode = (function () {
         } catch { /* can't tell: keep what we knew */ }
     }
 
+    /* --- Image Gen button ---
+       Hidden until the admin switches it on (/admin/atlas/image-gen-entry), as Stats is. Only the
+       way in: /atlas/image-gen works for anyone with the link, and shows its own button. Added
+       here rather than in every page's header, like Docs. */
+
+    const IMAGE_GEN_ENTRY_API = '/atlas/api/image-gen/entry';
+    const IMAGE_GEN_STATE_STORAGE = 'eftforge_atlas_image_gen_entry';   // this tab's last answer
+    let _imageGenShown = false;
+
+    async function checkImageGen() {
+        try {
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${IMAGE_GEN_ENTRY_API}`, { cache: 'no-store' });
+            if (!res.ok) return;
+            _imageGenShown = Boolean((await res.json()).shown);
+            try { sessionStorage.setItem(IMAGE_GEN_STATE_STORAGE, _imageGenShown ? '1' : '0'); } catch { /* asked again next page */ }
+            render();
+        } catch { /* can't tell: keep what we knew */ }
+    }
+
+    function renderImageGenButton() {
+        const nav = document.querySelector('.atlas-header-pages');
+        if (!nav) return;
+        let btn = /** @type {HTMLAnchorElement | null} */ (nav.querySelector('[data-atlas-page="imagegen"]'));
+        if (!_imageGenShown && _opts.page !== 'imagegen') {
+            if (btn) btn.remove();
+            return;
+        }
+        if (btn) return;
+        btn = document.createElement('a');
+        btn.className = 'header-nav-btn atlas-page-btn';
+        btn.href = '/atlas/image-gen';
+        btn.dataset.atlasPage = 'imagegen';
+        btn.innerHTML = '<span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"'
+            + ' xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="3" width="13" height="12" rx="1.5" stroke="currentColor"'
+            + ' stroke-width="1.6"/><circle cx="7" cy="7.5" r="1.4" stroke="currentColor" stroke-width="1.4"/><path'
+            + ' d="M3 13.5l4-3.5 3 2.5 2.5-2 2.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"'
+            + ' stroke-linejoin="round"/></svg></span><span class="profile-nav-label"></span>';
+        btn.addEventListener('click', e => {
+            if (isPlain(e) && samePath('/atlas/image-gen')) e.preventDefault();
+        });
+        // before Docs, which stays last
+        nav.insertBefore(btn, nav.querySelector('[data-atlas-page="docs"]'));
+    }
+
     const samePath = href => href.replace(/\/+$/, '') === location.pathname.replace(/\/+$/, '');
 
     /* --- Interface size ---
@@ -394,6 +438,7 @@ window.EFTForge.atlasMode = (function () {
     function render() {
         const s = /** @type {Record<string, string>} */ (STRINGS[lang()]);
         fillSizeOptions();
+        renderImageGenButton();
         renderDocsButton();
         const root = document.getElementById('atlas-mode-switch');
         if (root) {
@@ -449,7 +494,7 @@ window.EFTForge.atlasMode = (function () {
      * Sets the header up for this page.
      * @param {{ page?: string, current?: string | null, links?: Record<string, string>,
      *           available?: string[], closed?: string[], unsupported?: string[], onSelect?: (mode: string) => void, locked?: string }} [options]
-     *   page: 'changes', 'servers', 'players' or 'stats' lights that button up;
+     *   page: 'changes', 'servers', 'players', 'stats' or 'imagegen' lights that button up;
      *   current: the mode this page shows (a change tracker knows it from its path);
      *   left out, the remembered one if the page has it, else none;
      *   closed: modes greyed out because their servers have closed (a season that ended), said on hover;
@@ -509,11 +554,13 @@ window.EFTForge.atlasMode = (function () {
         // the last answer shows the Docs button at once
         try { _docs = JSON.parse(sessionStorage.getItem(DOCS_STATE_STORAGE) || 'null'); } catch { /* none */ }
         try { _statsShown = sessionStorage.getItem(STATS_STATE_STORAGE) === '1'; } catch { /* none */ }
+        try { _imageGenShown = sessionStorage.getItem(IMAGE_GEN_STATE_STORAGE) === '1'; } catch { /* none */ }
         startStatus();
         render();
         // the change tracker asks once the server has answered for its key, the guide's page has it anyway
         if (_opts.page !== 'changes' && _opts.page !== 'docs') checkDocs();
         checkStats();
+        checkImageGen();
         return current;
     }
 
@@ -524,5 +571,46 @@ window.EFTForge.atlasMode = (function () {
         pick(mode);
     }
 
-    return { init, render, select, stored, notice, checkDocs, setDocs, TRACKERS, MODES };
+    // The server draws one new 3D picture at a time for each visitor and answers another asked
+    // for meanwhile with 429 busy, which an <img> only sees as an error. Load a 3D picture's
+    // address, and when it won't load ask the server why: while it's busy drawing and wanted()
+    // still holds, try again after its wait. Resolves true once the picture is in the browser's
+    // cache (an <img> given the address then shows it at once), false when it won't load.
+    function loadPicture(url, wanted) {
+        return new Promise((resolve) => {
+            let tries = 0;
+            const attempt = () => {
+                const probe = new Image();
+                probe.addEventListener('load', () => resolve(true), { once: true });
+                probe.addEventListener('error', async () => {
+                    const wait = tries++ < 60 && wanted() ? await busyFor(url) : 0;
+                    if (wait && wanted()) setTimeout(attempt, wait * 1000);
+                    else resolve(false);
+                }, { once: true });
+                probe.src = url;
+            };
+            attempt();
+        });
+    }
+
+    // How many seconds to wait before asking for a picture that wouldn't load again: its wait
+    // while the server is busy, a moment when it has the picture by now, 0 to give up
+    async function busyFor(url) {
+        try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (res.ok) {
+                // drawn meanwhile: no need for the bytes here, the <img> asks for them again
+                res.body?.cancel().catch(() => {});
+                return 0.05;
+            }
+            if (res.status !== 429) return 0;
+            const body = await res.json().catch(() => null);
+            if (!body || !body.detail || body.detail.error !== 'busy') return 0;
+            return Math.min(10, Math.max(1, Number(res.headers.get('Retry-After')) || body.detail.retryAfter || 2));
+        } catch {
+            return 0;
+        }
+    }
+
+    return { init, render, select, stored, notice, checkDocs, setDocs, loadPicture, TRACKERS, MODES };
 })();

@@ -32,6 +32,7 @@ from routers import (
     arena_presets,
     armor,
     atlas,
+    atlas_image_gen,
     atlas_lookup,
     atlas_stats,
     atlas_status,
@@ -59,6 +60,7 @@ from services.build_check import start_build_check
 from services.community_proxy import add_dev_connected_middleware
 from services.player_index import start_player_index
 from services.player_stats import start_player_stats
+from services.supporters import start_supporter_sync
 from services.snapshots import start_snapshot_sync
 from services.solver_cache import clear_solver_caches
 from services.sync import data_version, start_background_sync
@@ -92,7 +94,7 @@ app.add_middleware(
     allow_origin_regex=_LAN_DEV_ORIGIN if LOCAL_DEV else None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE"],
-    allow_headers=["Content-Type", "X-Admin-Key", "X-Client-ID", "X-Atlas-Key"],
+    allow_headers=["Content-Type", "X-Admin-Key", "X-Client-ID", "X-Atlas-Key", "X-Supporter-Key"],
     expose_headers=[DATA_VERSION_HEADER],
 )
 # Catalog GETs tagged with ?dv= become cacheable by EdgeOne and browsers (see
@@ -119,6 +121,7 @@ async def _on_startup():
     start_arena_drawings()
     start_player_index()
     start_player_stats()
+    start_supporter_sync()
     start_snapshot_sync()
     start_build_check()
 
@@ -148,6 +151,7 @@ for _module in (
     arena,
     atlas,
     atlas_lookup,
+    atlas_image_gen,
     atlas_stats,
     atlas_status,
     snapshots,

@@ -332,6 +332,19 @@ html[data-layout="narrow"] .atlas-status-close { right: 6px; }
   color: var(--atlas-accent);
 }
 .atlas-page-btn:active { background: rgba(90, 176, 240, 0.15); }
+/* "Character Builder" is too long for one line under its icon: hold the button to the others'
+   72 px and wrap the label to two lines, centered (the drawer keeps it on one line, where
+   there's room) */
+header .atlas-header-nav .header-nav-btn[data-atlas-page="imagegen"] {
+  width: 72px;
+  padding: 0 4px;
+}
+header .atlas-header-nav [data-atlas-page="imagegen"] .profile-nav-label {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.1;
+}
 .atlas-page-btn.active { cursor: default; }
 /* the Docs button's badge (atlas-mode.js), as the site's buttons have it (styles.css, buttons
    only); its place and its dot in a collapsed header come from there */
@@ -2629,6 +2642,7 @@ html[data-layout="narrow"] .atlas-status-body { padding: 14px 12px 32px; }
 .atlas-docs-body td { padding: 7px 10px 7px 0; vertical-align: top; border-bottom: 1px solid #23272d; }
 .atlas-docs-body td.m { white-space: nowrap; }
 .atlas-docs-body .get { color: var(--atlas-added); font-weight: 700; }
+.atlas-docs-body .post { color: var(--atlas-accent); font-weight: 700; }
 .atlas-docs-body .c-red { color: var(--atlas-removed); font-weight: 700; }
 .atlas-docs-body .c-yel { color: var(--atlas-changed); font-weight: 700; }
 .atlas-docs-body .c-gry { color: #9aa0a6; font-weight: 700; }
@@ -2776,3 +2790,363 @@ html[data-layout="narrow"] #atlas-stats-app .atlas-layout { display: block; }
 html[data-layout="narrow"] #atlas-stats-app .atlas-sidebar { border-right: none; border-bottom: 1px solid #1e1e1e; }
 html[data-layout="narrow"] #atlas-stats-app .atlas-set-list { max-height: 35vh; }
 html[data-layout="narrow"] #atlas-stats-app .atlas-groups { overflow: visible; }
+
+/* ---------- image generator (frontend/atlas/image-gen) ----------
+   The players page's cards (.atlas-lookup-search with its blue band) in two columns: what to
+   draw on the left (the character, the picture's options, the supporter card), the picture on the
+   right; one column when the page is narrow, by the grid's own width. Every part is made of the
+   same few pieces, so sizes match across the page: full width segmented switches (.atlas-ig-seg),
+   38 px fields, uppercase labels (.atlas-ig-label), the change tracker's list rows
+   (.atlas-set-item) in a bordered scrolling list (.atlas-ig-list), and small buttons
+   (.atlas-ig-small). Every picture is transparent, shown on the stage's checkerboard. */
+.atlas-ig { max-width: 1180px; }
+.atlas-ig-grid { container: atlas-ig / inline-size; display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@container atlas-ig (max-width: 819px) {
+  .atlas-ig-grid > * { grid-column: 1 / -1; }
+}
+.atlas-ig-controls { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.atlas-ig .atlas-ig-card { max-width: none; margin: 0; overflow: visible; }
+/* the cards let their dropdowns hang out past the border, so the band rounds its own corners */
+.atlas-ig .atlas-ig-card > .atlas-lookup-band { border-radius: 3px 3px 0 0; }
+
+/* shared pieces */
+.atlas-ig-seg { display: flex; width: 100%; }
+.atlas-ig-seg .optimizer-segmented-btn { flex: 1; min-width: 0; }
+/* a mode players can't be looked up in (a season that ended), greyed out as on the players page */
+.atlas-ig-seg .optimizer-segmented-btn:disabled,
+.atlas-ig-seg .optimizer-segmented-btn:disabled:hover { color: #555; cursor: default; }
+.atlas-ig-label { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #888; }
+.atlas-ig-status { margin: 0; font-size: 13px; line-height: 1.5; color: #9aa6b1; }
+.atlas-ig-hint { margin: 0; font-size: 12px; line-height: 1.5; color: #888; }
+.atlas-ig-small { padding: 4px 14px; font-size: 12px; }
+.atlas-ig-find .atlas-search,
+.atlas-ig-plain {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  box-sizing: border-box;
+  padding: 0 12px 0 36px;
+  font-size: 14px;
+}
+.atlas-ig-plain { padding-left: 12px; }
+.atlas-ig-list {
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid #222;
+  border-radius: 4px;
+  background: #111;
+}
+.atlas-ig-group { position: sticky; top: 0; z-index: 1; background: #141414; }
+.atlas-ig-item { display: flex; align-items: center; gap: 10px; min-height: var(--hit); box-sizing: border-box; }
+.atlas-ig-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #ddd; }
+.atlas-ig-item.active .atlas-ig-item-name { color: var(--atlas-accent); }
+.atlas-ig-item-meta { flex-shrink: 0; font-size: 11px; color: var(--atlas-muted); }
+.atlas-ig-item-icon,
+.atlas-ig-part-icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #222;
+  border-radius: 3px;
+  background: #0b0b0b;
+}
+.atlas-ig-item-icon img,
+.atlas-ig-part-icon img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.atlas-ig-empty-line { margin: 0; padding: 16px; text-align: center; font-size: 13px; color: #777; }
+/* the builder's picker: Arena's square item cards (styles.css .arena-icard), short name top
+   right and the big picture under it, a few across */
+#atlas-ig-picker-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  align-content: start;
+  gap: 6px;
+  max-height: 460px;
+  padding: 6px;
+}
+#atlas-ig-picker-list[hidden] { display: none; }
+#atlas-ig-picker-list .atlas-ig-empty-line { grid-column: 1 / -1; }
+/* the picker's filters: an outfit's preset groups, a gear slot's armored and plain pieces */
+.atlas-ig-filters { display: flex; flex-wrap: wrap; gap: 4px; }
+.atlas-ig-filter {
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid #2e2e2e;
+  border-radius: 3px;
+  background: #1a1a1a;
+  color: #888;
+  font-family: "Bender", Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+html[data-input="touch"] .atlas-ig-filter { min-height: var(--hit); }
+@media (hover: hover) {
+  .atlas-ig-filter:not(.active):hover { border-color: #555; color: #bbb; }
+}
+.atlas-ig-filter.active { border-color: #24435a; background: #101b24; color: var(--atlas-accent); cursor: default; }
+.atlas-ig-tile .arena-wcard-head { top: 2px; right: 4px; gap: 0; max-width: calc(100% - 8px); }
+.atlas-ig-tile.is-current { border-color: var(--atlas-accent); }
+/* an outfit piece fills its whole card edge to edge, the name over its top as the game's cards
+   have it (the heads' own art leaves the top empty for it) */
+.atlas-ig-tile.is-outfit .arena-icard-img { inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; }
+/* the sides line in Bender Outline too, drawn as .slot-shortname is (styles.css), so it has
+   the font's own ring rather than a shadow */
+.atlas-ig-tile .arena-wcard-cal {
+  font-family: "Bender Outline", sans-serif;
+  font-size: 10px;
+  line-height: 12px;
+  letter-spacing: -0.04em;
+  color: #9aa0a4;
+  font-kerning: none;
+  font-synthesis: style;
+  text-rendering: geometricPrecision;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+/* None has no picture: its word sits in the middle */
+.atlas-ig-tile.is-none .arena-wcard-head { inset: 0; max-width: none; align-items: center; justify-content: center; }
+.atlas-ig-tile.is-none .slot-shortname { font-size: 13px; text-align: center; }
+
+/* the character card: the source switch, its pane, and what's on show under them */
+#atlas-ig-character .atlas-lookup-search-body > .atlas-ig-seg { margin-bottom: 14px; }
+.atlas-ig-pane { display: flex; flex-direction: column; gap: 12px; }
+.atlas-ig-presets { max-height: 420px; }
+.atlas-ig-variant { display: flex; flex-direction: column; gap: 8px; }
+.atlas-ig-variation { display: flex; align-items: stretch; gap: 8px; }
+.atlas-ig-variation[hidden] { display: none; }
+.atlas-ig-variation-field { flex: 1; }
+.atlas-ig-variation-field[hidden] { display: none; }
+.atlas-ig-randomize { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; padding: 8px 14px; font-size: 12px; }
+.atlas-ig-variation-field[hidden] + .atlas-ig-randomize { flex: 1; }
+/* the variation box and Randomize stand the same height side by side */
+.atlas-ig-randomize[hidden] { display: none; }
+.atlas-ig-variation .atlas-ig-randomize { height: 34px; padding-block: 0; box-sizing: border-box; }
+.atlas-ig-variation-field .custom-select-trigger { height: 34px; box-sizing: border-box; }
+.atlas-ig-randomize svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.atlas-ig-randomize svg circle { fill: currentColor; stroke: none; }
+.atlas-ig-parts { display: flex; flex-direction: column; gap: 8px; }
+.atlas-ig-parts .atlas-ig-group { position: static; margin-top: 6px; padding: 0; border: none; background: none; }
+.atlas-ig-part-list { border: 1px solid #222; border-radius: 4px; overflow: hidden; background: #111; }
+.atlas-ig-part {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--hit);
+  padding: 7px 12px;
+  border: none;
+  border-bottom: 1px solid #181818;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.atlas-ig-part:last-child { border-bottom: none; }
+/* a helmet's attachment slots, stepped in under it */
+.atlas-ig-part.is-attach { padding-left: calc(12px + var(--depth, 1) * 22px); }
+.atlas-ig-part.is-attach .atlas-ig-part-icon { width: 26px; height: 26px; }
+/* EFTForge's slot flashes (styles.css .slot-flash-*, its sweepLeft and sweepRight) on a row */
+.atlas-ig-part { position: relative; overflow: hidden; }
+.atlas-ig-part::after {
+  content: "";
+  position: absolute;
+  top: -150%;
+  left: 0;
+  width: 100%;
+  height: 400%;
+  pointer-events: none;
+  opacity: 0;
+}
+.atlas-ig-part.slot-flash-install::after {
+  background: linear-gradient(90deg, rgba(80, 200, 80, 0) 0%, rgba(80, 200, 80, 0.5) 50%, rgba(80, 200, 80, 0) 100%);
+  opacity: 1;
+  animation: sweepLeft 0.6s ease-out var(--flash-delay, 0s) forwards;
+}
+.atlas-ig-part.slot-flash-remove::after {
+  background: linear-gradient(90deg, rgba(200, 60, 60, 0) 0%, rgba(200, 60, 60, 0.5) 50%, rgba(200, 60, 60, 0) 100%);
+  opacity: 1;
+  animation: sweepRight 0.6s ease-out var(--flash-delay, 0s) forwards;
+}
+/* where the character started from on the left, how to remove a piece on the right */
+.atlas-ig-notes { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.atlas-ig-remove-hint { margin-left: auto; }
+.atlas-ig-part.is-locked { cursor: default; }
+@media (hover: hover) {
+  .atlas-ig-part:not(.is-locked):hover { background: #181818; }
+}
+.atlas-ig-part-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.atlas-ig-part-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #ddd; }
+.atlas-ig-part-value.is-none { color: #666; }
+.atlas-ig-part-go { flex-shrink: 0; font-size: 18px; line-height: 1; color: #555; }
+.atlas-ig-picker { display: flex; flex-direction: column; gap: 10px; }
+.atlas-ig-picker-head { display: flex; align-items: center; gap: 12px; }
+.atlas-ig-picker-title { min-width: 0; font-size: 14px; font-weight: 700; color: #ddd; }
+.atlas-ig-code { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.atlas-ig-code .atlas-lookup-form { width: 100%; }
+.atlas-ig-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #222; }
+.atlas-ig-foot:has(.atlas-ig-current:empty):has(.atlas-ig-small[hidden]) { display: none; }
+.atlas-ig-current { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #999; }
+#atlas-ig-character-status:not([hidden]) { margin-top: 10px; }
+
+/* the picture card */
+.atlas-ig-fields { display: flex; flex-direction: column; gap: 14px; }
+.atlas-ig-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.atlas-ig-field-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.atlas-ig-field-head { display: flex; justify-content: space-between; align-items: baseline; }
+.atlas-ig-select { display: none; }
+.atlas-ig-field .custom-select-wrapper { width: 100%; }
+.atlas-ig-field .custom-select-wrapper.ammo-disabled { opacity: 0.5; pointer-events: none; }
+.atlas-ig-yaw-value { font-size: 13px; color: var(--atlas-accent); font-variant-numeric: tabular-nums; }
+/* the avatar's See face switch: the site's toggle, in Atlas' accent once on */
+.atlas-ig-face { align-self: flex-start; }
+.atlas-ig-face[hidden] { display: none; }
+#atlas-ig-auto { margin-bottom: 4px; }
+.atlas-ig-face.active { color: var(--atlas-accent); }
+.atlas-ig-face.active .compare-toggle-track { background: #0e1a24; border-color: var(--atlas-accent); }
+.atlas-ig-face.active .compare-toggle-knob { background: var(--atlas-accent); }
+/* The rotation slider, built as the site's own (the optimizer's dual slider): a rail, the span up
+   to the value filled, and the input on top with only its thumb painted */
+.atlas-ig-slider { position: relative; display: block; height: max(20px, var(--hit)); }
+.atlas-ig-slider-rail,
+.atlas-ig-slider-fill {
+  position: absolute;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  pointer-events: none;
+}
+.atlas-ig-slider-rail { left: 0; right: 0; background: #444; }
+.atlas-ig-slider-fill { left: 0; width: 0; background: var(--atlas-accent); }
+.atlas-ig-slider input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.atlas-ig-slider input[type="range"]:disabled { cursor: default; }
+.atlas-ig-slider input[type="range"]::-webkit-slider-runnable-track { background: transparent; -webkit-appearance: none; }
+.atlas-ig-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--atlas-accent);
+}
+.atlas-ig-slider input[type="range"]::-moz-range-track { background: transparent; }
+.atlas-ig-slider input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: none;
+  border-radius: 50%;
+  background: var(--atlas-accent);
+}
+/* thumbs a fingertip can take hold of */
+html[data-input="touch"] .atlas-ig-slider input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; }
+html[data-input="touch"] .atlas-ig-slider input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
+.atlas-ig-generate-row { display: flex; flex-direction: column; gap: 8px; max-width: 420px; margin: 14px auto 0; }
+.atlas-ig-generate-row .atlas-ig-status { text-align: center; }
+.atlas-ig-generate { height: 40px; font-size: 14px; font-weight: 700; letter-spacing: 1px; }
+
+/* the supporter card: alone and centered in the gate, under the controls once unlocked */
+.atlas-ig-gate { max-width: 560px; margin: 0 auto; }
+.atlas-ig-gate-title { margin: 0 0 10px; font-size: 16px; font-weight: 600; color: #fff; }
+.atlas-ig-gate .atlas-ig-sup-state { margin-bottom: 16px; }
+.atlas-ig-gate .atlas-ig-wait { text-align: center; }
+.atlas-ig-gate #atlas-ig-sup-buy { justify-content: center; }
+.atlas-ig-gate .atlas-ig-more-btn,
+.atlas-ig-gate .atlas-ig-forget { display: block; margin-left: auto; margin-right: auto; }
+.atlas-ig-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.atlas-ig-row + .atlas-ig-row,
+.atlas-ig-key-once + .atlas-ig-row { margin-top: 10px; }
+.atlas-ig-sup-state { margin: 0 0 12px; font-size: 13px; line-height: 1.7; color: #a9b4bf; }
+/* the free way in: a quieter note under a rule at the foot of the card */
+.atlas-ig-sup-free {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #1c2733;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #8592a0;
+}
+.atlas-ig-sup-free strong { font-weight: 600; color: #cfd6dd; }
+.atlas-ig-sup-free a { color: var(--atlas-accent); }
+.atlas-ig-api-note a { color: var(--atlas-accent); }
+.atlas-ig-wait { margin: 10px 0 0; }
+.atlas-ig-wait a { color: var(--atlas-accent); }
+.atlas-ig-link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--atlas-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.atlas-ig-key-once { margin-bottom: 12px; padding: 10px 12px; border: 1px solid #16304a; border-radius: 4px; background: #0e1822; }
+.atlas-ig-key-once .atlas-lookup-note { margin-bottom: 8px; }
+.atlas-ig-key-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 13px;
+  color: #eee;
+  user-select: all;
+}
+.atlas-ig-more-btn { margin-top: 12px; }
+.atlas-ig-more-btn[aria-expanded="true"] { border-color: var(--atlas-accent); color: var(--atlas-accent); }
+.atlas-ig-more { margin-top: 12px; padding-top: 12px; border-top: 1px solid #222; }
+.atlas-ig-more .atlas-lookup-form + .atlas-lookup-note { margin-top: 12px; }
+.atlas-ig-more .atlas-lookup-form .atlas-search { padding-left: 12px; }
+.atlas-ig-input { height: 38px; }
+.atlas-ig-forget { margin-top: 12px; padding: 4px 14px; font-size: 12px; }
+
+/* the picture */
+.atlas-ig-preview-card .atlas-lookup-band { justify-content: flex-start; }
+.atlas-ig-preview-name { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #999; }
+.atlas-ig-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 788 / 1238;
+  max-height: 72vh;
+  margin: 0 auto;
+  border: 1px solid #222;
+  border-radius: 4px;
+  /* a checkerboard, so the picture's transparency shows */
+  background-color: #141414;
+  background-image:
+    linear-gradient(45deg, #1b1b1b 25%, transparent 25%, transparent 75%, #1b1b1b 75%),
+    linear-gradient(45deg, #1b1b1b 25%, transparent 25%, transparent 75%, #1b1b1b 75%);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+.atlas-ig-picture { width: 100%; height: 100%; object-fit: contain; }
+.atlas-ig-empty { margin: 0; padding: 24px; text-align: center; font-size: 13px; color: #777; }
+.atlas-ig-busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(10, 10, 10, 0.45); }
+.atlas-ig-spinner {
+  width: 28px;
+  height: 28px;
+  border: 2px solid rgba(90, 176, 240, 0.25);
+  border-top-color: var(--atlas-accent);
+  border-radius: 50%;
+  animation: atlas-ig-spin 0.8s linear infinite;
+}
+@keyframes atlas-ig-spin { to { transform: rotate(360deg); } }
+.atlas-ig-downloads { display: flex; justify-content: center; gap: 8px; margin-top: 14px; }
+.atlas-ig-downloads .modal-btn { padding: 6px 16px; font-size: 13px; }

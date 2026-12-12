@@ -1,6 +1,15 @@
 {
   "posts": [
     {
+      "id": "2026-12-12-v246-release",
+      "title": "v2.4.6 - Profile Syncing",
+      "title_zh": "v2.4.6 - 资料同步",
+      "date": "2026-12-12",
+      "tags": ["patch-notes", "minor-update"],
+      "file": "2026-12-12-v246-release.md",
+      "file_zh": "2026-12-12-v246-release.zh.md"
+    },
+    {
       "id": "2026-12-09-v240-release",
       "title": "v2.4.0 - Closing the Gap between Mouse and Touch",
       "title_zh": "v2.4.0 - 消灭桌面与移动之间的距离",

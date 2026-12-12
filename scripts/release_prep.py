@@ -33,6 +33,8 @@ PAGES = [
     FRONTEND_DIR / "atlas" / "status" / "index.html",
     FRONTEND_DIR / "atlas" / "docs" / "index.html",
     FRONTEND_DIR / "atlas" / "stats" / "index.html",
+    FRONTEND_DIR / "atlas" / "image-gen" / "index.html",
+    FRONTEND_DIR / "atlas" / "image-gen" / "api" / "index.html",
 ]
 CONFIG_JS = FRONTEND_DIR / "modules" / "config.js"
 
