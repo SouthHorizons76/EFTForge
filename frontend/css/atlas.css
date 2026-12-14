@@ -2457,6 +2457,10 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-st-mode.atlas-st-disabled .atlas-st-mode-name { color: #8a8f98; }
 .atlas-st-mode-sub { margin-top: -6px; font-size: 12px; color: #7d828a; }
 .atlas-st-down-text { color: var(--st-down); }
+/* whose side an outage is on: the game's in a quiet gray, Atlas' own in red */
+.atlas-st-side { margin-left: 10px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 3px; font-size: 10px; }
+.atlas-st-side-game    { color: #8a8f98; }
+.atlas-st-side-session { color: var(--st-down); }
 
 /* 30 daily bars */
 .atlas-st-days { display: flex; flex-direction: column; gap: 5px; }
@@ -2546,7 +2550,8 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-st-kind-refused,
 .atlas-st-kind-failed      { color: var(--st-degraded); }
 .atlas-st-kind-unreachable,
-.atlas-st-kind-lost        { color: var(--st-down); }
+.atlas-st-kind-lost,
+.atlas-st-kind-offline     { color: var(--st-down); }
 
 /* other services and incidents: one row each */
 .atlas-st-list { display: flex; flex-direction: column; }
@@ -2770,6 +2775,17 @@ a.atlas-stats-row:focus-visible { outline: 1px solid var(--atlas-accent); outlin
 .atlas-stats-tip-line { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
 .atlas-stats-tip-line .atlas-matching-tip-value { margin-left: auto; padding-left: 12px; font-size: 14px; }
 .atlas-stats-tip-note { margin-left: 22px; font-size: 11px; color: #777; }
+
+/* the status page's hover cards in #eft-tooltip, built from the matching and stats tips' parts */
+.atlas-st-tip { min-width: 180px; }
+.atlas-st-tip .atlas-matching-tip-time + .atlas-matching-tip-value { margin-top: 2px; }
+.atlas-st-tip-ok        { color: var(--st-ok); }
+.atlas-st-tip-degraded  { color: var(--st-degraded); }
+.atlas-st-tip-down      { color: var(--st-down); }
+.atlas-st-tip-none      { color: #888; }
+.atlas-st-tip-quiet .atlas-matching-tip-name,
+.atlas-st-tip-quiet .atlas-matching-tip-value { color: #777; }
+.atlas-st-tip-note { max-width: 300px; margin-top: 6px; color: #999; font-size: 11px; }
 
 .atlas-stats-trend-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .atlas-stats-trend-table th,

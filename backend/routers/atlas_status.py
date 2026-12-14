@@ -5,9 +5,12 @@ and the /atlas/status page.
   (success) or red (error), optionally expiring, optionally dismissible. They are Atlas' own,
   apart from EFTForge's /announcements, and kept in ATLAS_ANNOUNCEMENTS_FILE.
 - Outages: a mode whose lookups the upstream provider answers with "session" (it has lost its
-  way into that mode's game server). The lookup router reports every provider answer to
-  services/atlas_health, which opens an incident on that and closes it on the next answer the
-  game itself gave; /admin/atlas/outages/{mode} closes one by hand. Always red, never dismissible.
+  way into that mode's game server: Atlas' side), or only with "network" for a while (the game
+  server itself isn't answering: the game's side). The lookup router reports every provider answer
+  to services/atlas_health, which opens an incident with that cause and closes it on the next
+  answer the game itself gave; POST /admin/atlas/outages records one by hand and
+  DELETE /admin/atlas/outages/{mode} closes one. Always red, never dismissible, and each says
+  whose side it's on.
 - The overall state the light shows: down (red) while any mode is out, degraded (orange) while
   a mode's recent lookups are being refused or failing (services/atlas_health DEGRADED_*; rate
   limiting never counts), the matching times have stopped updating, or a red announcement is up,
@@ -198,6 +201,7 @@ def details_payload(now: datetime | None = None) -> dict:
             "minutes": atlas_health.RECENT_SECONDS // 60,
             "least": atlas_health.DEGRADED_MIN,
             "rate": atlas_health.DEGRADED_RATE,
+            "game_down": {"minutes": atlas_health.GAME_DOWN_SECONDS // 60, "least": atlas_health.GAME_DOWN_MIN},
         },
         **report,
         "matching": matching,
@@ -287,3 +291,29 @@ def admin_clear_atlas_outage(mode: str):
     if not atlas_health.mark_up(mode):
         raise HTTPException(status_code=404, detail="That mode has no outage.")
     return {"cleared": True, "mode": mode}
+
+
+@router.post("/admin/atlas/outages", dependencies=[Depends(require_admin)])
+def admin_add_atlas_outage(
+    mode: str = Body(...),
+    cause: Literal["session", "game"] = Body(
+        default="game",
+        description="game: the game's servers were down (their side); session: Atlas lost its way in (ours).",
+    ),
+    started: datetime = Body(..., description="ISO 8601 with a time zone."),
+    ended: datetime | None = Body(default=None, description="Leave out for an outage still going on."),
+):
+    """Record an outage the lookups didn't catch, such as one from before game outages were told
+    apart. One still going on shows the red strip until a lookup gets through or it's cleared."""
+    if mode not in atlas_health.MODES:
+        raise HTTPException(status_code=422, detail=f"mode must be one of {', '.join(atlas_health.MODES)}")
+    if started.tzinfo is None or (ended is not None and ended.tzinfo is None):
+        raise HTTPException(status_code=422, detail="started and ended need a time zone")
+    if started > _now() or (ended is not None and (ended <= started or ended > _now())):
+        raise HTTPException(status_code=422, detail="started and ended must be in the past, started first")
+    if not atlas_health.add_incident(mode, cause, started.timestamp(), ended.timestamp() if ended else None):
+        if ended is None:
+            raise HTTPException(status_code=409, detail="That mode already has an outage going on.")
+        raise HTTPException(status_code=503, detail="The outage couldn't be recorded.")
+    _details_cache.clear()
+    return {"added": True, "mode": mode, "cause": cause}

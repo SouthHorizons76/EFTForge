@@ -125,6 +125,105 @@ def test_session_errors_mark_a_mode_down_until_the_game_answers(status):
     assert _get(status)[1]["outages"] == []
 
 
+def test_a_game_server_not_answering_for_a_while_is_the_games_outage(status):
+    from services import atlas_health
+
+    # a blip is only degraded
+    for _ in range(atlas_health.GAME_DOWN_MIN - 1):
+        status.mode_answered("pve", 502, "network")
+    body = _get(status)[1]
+    assert body["outages"] == [] and body["modes"]["pve"] == "degraded"
+    first = atlas_health.report()["modes"][0]["errors_24h"]
+    assert first == [{**first[0], "code": "network", "kind": "offline"}]
+    # one more and it's down, from the first one, on the game's side
+    status.mode_answered("pve", 502, "network")
+    body = _get(status)[1]
+    assert body["overall"] == "down" and body["modes"]["pve"] == "down"
+    assert [(o["mode"], o["cause"]) for o in body["outages"]] == [("pve", "game")]
+    con = atlas_health._connect()
+    first_at = con.execute("SELECT MIN(at) FROM provider WHERE mode = 'pve'").fetchone()[0]
+    con.close()
+    assert body["outages"][0]["since"] == atlas_health._iso(first_at)
+    details = status.details_payload()
+    pve = next(m for m in details["modes"] if m["mode"] == "pve")
+    assert pve["down_cause"] == "game" and details["incidents"][0]["cause"] == "game"
+    assert details["degraded_rule"]["game_down"] == {
+        "minutes": atlas_health.GAME_DOWN_SECONDS // 60,
+        "least": atlas_health.GAME_DOWN_MIN,
+    }
+    # refusals mean the game answers something, but only a real answer ends it
+    status.mode_answered("pve", 502, "backend")
+    assert _modes(_get(status)[1]) == ["pve"]
+    status.mode_answered("pve", 200, None)
+    assert _get(status)[1]["outages"] == []
+
+
+def test_a_game_answer_in_the_window_keeps_network_errors_degraded(status):
+    from services import atlas_health
+
+    status.mode_answered("pvp", 200, None)
+    for _ in range(atlas_health.GAME_DOWN_MIN + 2):
+        status.mode_answered("pvp", 502, "network")
+    body = _get(status)[1]
+    assert body["outages"] == [] and body["modes"]["pvp"] == "degraded"
+
+
+def test_a_session_outage_keeps_its_cause_through_network_errors(status):
+    from services import atlas_health
+
+    status.mode_answered("arena", 503, "session")
+    for _ in range(atlas_health.GAME_DOWN_MIN):
+        status.mode_answered("arena", 502, "network")
+    assert [(o["mode"], o["cause"]) for o in _get(status)[1]["outages"]] == [("arena", "session")]
+
+
+def test_incidents_from_before_causes_are_the_sessions(status, tmp_path, monkeypatch):
+    import sqlite3
+
+    from services import atlas_health
+
+    path = tmp_path / "old_health.sqlite3"
+    con = sqlite3.connect(path)
+    con.execute(
+        "CREATE TABLE incidents (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, started REAL NOT NULL, ended REAL)"
+    )
+    con.execute("INSERT INTO incidents (mode, started) VALUES ('pve', ?)", (time.time() - 60,))
+    con.commit()
+    con.close()
+    monkeypatch.setattr(atlas_health, "_DB_PATH", str(path))
+    monkeypatch.setattr(atlas_health, "_schema_ready", False)
+    assert [(o["mode"], o["cause"]) for o in atlas_health.outages()] == [("pve", "session")]
+
+
+def test_admin_records_an_outage_by_hand(status):
+    from datetime import datetime, timezone
+
+    now = datetime.now(timezone.utc)
+    added = status.admin_add_atlas_outage(
+        mode="pvp", cause="game", started=now - timedelta(hours=26), ended=now - timedelta(minutes=5)
+    )
+    assert added == {"added": True, "mode": "pvp", "cause": "game"}
+    details = status.details_payload()
+    assert [(i["mode"], i["cause"], bool(i["ended"])) for i in details["incidents"]] == [("pvp", "game", True)]
+    pvp = next(m for m in details["modes"] if m["mode"] == "pvp")
+    assert pvp["state"] == "operational"
+    # an ongoing one is the red strip, and only one at a time
+    status.admin_add_atlas_outage(mode="pve", cause="game", started=now - timedelta(hours=1), ended=None)
+    assert [(o["mode"], o["cause"]) for o in _get(status)[1]["outages"]] == [("pve", "game")]
+    with pytest.raises(HTTPException) as e:
+        status.admin_add_atlas_outage(mode="pve", cause="game", started=now - timedelta(hours=1), ended=None)
+    assert e.value.status_code == 409
+    for kw in (
+        {"mode": "../x", "started": now - timedelta(hours=1), "ended": None},
+        {"mode": "pve", "started": now + timedelta(hours=1), "ended": None},
+        {"mode": "pve", "started": now - timedelta(hours=1), "ended": now - timedelta(hours=2)},
+        {"mode": "pve", "started": now.replace(tzinfo=None) - timedelta(hours=1), "ended": None},
+    ):
+        with pytest.raises(HTTPException) as e:
+            status.admin_add_atlas_outage(cause="game", **kw)
+        assert e.value.status_code == 422
+
+
 def test_refusals_degrade_a_mode_past_the_rule(status):
     for _ in range(10):
         status.mode_answered("pvp", 200, None, 800)

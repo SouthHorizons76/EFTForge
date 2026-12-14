@@ -49,12 +49,14 @@ window.EFTForge.atlasMode = (function () {
     const STATUS_STRINGS = {
         en: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP Season', arena: 'Arena' },
               outage: mode => `Atlas has lost its connection to the ${mode} game server. Player lookups for ${mode} are unavailable until it's back.`,
+              gameOutage: mode => `The ${mode} game servers are down. This is on the game's side, not Atlas'. Player lookups for ${mode} are unavailable until they're back.`,
               dismiss: 'Dismiss',
               led: { operational: 'All systems operational', degraded: 'Some services are having problems',
                      down: 'A game mode is down', unknown: 'Status unavailable' },
               ledMore: 'Click for the Atlas status page' },
         zh: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP 赛季', arena: '竞技场' },
               outage: mode => `Atlas 与 ${mode} 游戏服务器的连接已中断，恢复前无法查询 ${mode} 玩家。`,
+              gameOutage: mode => `${mode} 游戏服务器宕机，这是官方服务器的问题，并非 Atlas 故障。恢复前无法查询 ${mode} 玩家。`,
               dismiss: '关闭',
               led: { operational: '所有服务运行正常', degraded: '部分服务出现问题',
                      down: '有游戏模式中断', unknown: '状态未知' },
@@ -161,7 +163,7 @@ window.EFTForge.atlasMode = (function () {
         const rows = [];
         for (const outage of _status.outages) {
             const name = s.modes[outage.mode];
-            if (name) rows.push(strip('error', s.outage(name), null));
+            if (name) rows.push(strip('error', outage.cause === 'game' ? s.gameOutage(name) : s.outage(name), null));
         }
         for (const a of _status.announcements) {
             if (a.dismissible && hidden.includes(a.id)) continue;

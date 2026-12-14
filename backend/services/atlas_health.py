@@ -7,9 +7,11 @@ Everything lives in one SQLite file under RUNTIME_DIR that every worker shares:
   latency percentiles, the last 15 minutes' error rate and the last day's error list.
 - hourly: per mode and hour, how many provider answers and served lookups ended each way, with
   their summed latency. Kept HOURLY_KEEP_SECONDS, for the hourly charts and the daily bars.
-- incidents: each stretch a mode was down (the provider answering "session" for it), from the
-  first such answer to the next one the game itself gave, or the admin clearing it. An open one
-  is the mode's red strip; their lengths are its uptime.
+- incidents: each stretch a mode was down, from the moment it went down to the next answer the
+  game itself gave, or the admin clearing it, with its cause: "session" when the provider lost its
+  way into that mode's game server (it answered "session": ours to fix), "game" when the game
+  server itself stopped answering (only "network" answers for GAME_DOWN_SECONDS: the game's own
+  outage). An open one is the mode's red strip; their lengths are its uptime.
 - meta: when tracking began, so uptime and bars never count time from before it.
 
 A failed write is logged and dropped: a lookup never fails because its metrics couldn't be kept.
@@ -50,10 +52,12 @@ PRUNE_EVERY = 500  # writes between prunes, per process
 # - refused: the game turned the lookup away ("backend")
 # - unreachable: the provider itself didn't answer
 # - lost: the provider can't reach that mode's game server any more ("session"); the mode is down
+# - offline: the game server didn't answer the provider at all ("network"); a stretch of only these
+#   is the game's own outage (GAME_DOWN_*), a few of them make the mode degraded
 # - failed: anything else
 FINE = {"ok", "not_found", "no_profile", "unsearchable_name", "bad_account", "bad_nickname"}
 LIMITED = {"busy", "rate"}
-KINDS = ("fine", "limited", "refused", "unreachable", "lost", "failed")
+KINDS = ("fine", "limited", "refused", "unreachable", "lost", "offline", "failed")
 
 
 def kind_of(outcome: str) -> str:
@@ -61,7 +65,9 @@ def kind_of(outcome: str) -> str:
         return "fine"
     if outcome in LIMITED:
         return "limited"
-    return {"backend": "refused", "unreachable": "unreachable", "session": "lost"}.get(outcome, "failed")
+    return {"backend": "refused", "unreachable": "unreachable", "session": "lost", "network": "offline"}.get(
+        outcome, "failed"
+    )
 
 
 # A mode is degraded while, in the last RECENT_SECONDS, its provider answers hold at least
@@ -72,10 +78,17 @@ def kind_of(outcome: str) -> str:
 # past 2 in 30 minutes. 30 minutes at 3 and 20% caught every episode and nothing outside one, and
 # holds through the quiet stretches inside one (15 minutes let the light drop back mid episode).
 RECENT_SECONDS = 30 * 60
-DEGRADED_MIN = {"refused": 3, "unreachable": 3, "failed": 3}
-DEGRADED_RATE = {"refused": 0.2, "failed": 0.2}
+DEGRADED_MIN = {"refused": 3, "unreachable": 3, "offline": 3, "failed": 3}
+DEGRADED_RATE = {"refused": 0.2, "offline": 0.2, "failed": 0.2}
 # The answers that prove the game itself is reachable for the mode, so an outage is over
 GAME_ANSWERED = {"ok", "not_found", "no_profile", "unsearchable_name"}
+# The game's own outage: at least GAME_DOWN_MIN "network" answers in the last GAME_DOWN_SECONDS and
+# not one the game answered. It starts at the first "network" answer since the game last answered.
+# A blip of a few is only degraded; the 2026-12-13 outage (every mode, 26 hours) ran about 8 a
+# mode every 10 minutes.
+GAME_DOWN_SECONDS = 10 * 60
+GAME_DOWN_MIN = 5
+CAUSES = ("session", "game")
 
 _schema_lock = threading.Lock()
 _schema_ready = False
@@ -103,8 +116,10 @@ def _connect() -> sqlite3.Connection:
             )
             con.execute(
                 "CREATE TABLE IF NOT EXISTS incidents (id INTEGER PRIMARY KEY, mode TEXT NOT NULL, "
-                "started REAL NOT NULL, ended REAL)"
+                "started REAL NOT NULL, ended REAL, cause TEXT NOT NULL DEFAULT 'session')"
             )
+            if "cause" not in {row[1] for row in con.execute("PRAGMA table_info(incidents)")}:
+                con.execute("ALTER TABLE incidents ADD COLUMN cause TEXT NOT NULL DEFAULT 'session'")
             con.execute("CREATE INDEX IF NOT EXISTS incidents_mode ON incidents (mode, ended)")
             con.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('started', ?)", (str(time.time()),))
             # a closed mode's outage is over: its servers are gone on purpose, not down
@@ -162,6 +177,8 @@ def record_provider(mode: str, outcome: str, ms: int) -> None:
     ]
     if outcome == "session":
         statements.append(_open_incident(mode, now))
+    elif outcome == "network":
+        statements.append(_open_game_incident(mode, now))
     elif outcome in GAME_ANSWERED:
         statements.append(_close_incident(mode, now))
     _write(statements)
@@ -173,12 +190,28 @@ def record_served(mode: str, outcome: str) -> None:
         _write([_hourly(mode, "served", outcome, 0, time.time())])
 
 
-def _open_incident(mode: str, now: float) -> tuple[str, tuple]:
-    # a mode already down keeps the time it went down
+def _open_incident(mode: str, now: float, cause: str = "session") -> tuple[str, tuple]:
+    # a mode already down keeps the time it went down, and why
     return (
-        "INSERT INTO incidents (mode, started) SELECT ?, ? "
+        "INSERT INTO incidents (mode, started, cause) SELECT ?, ?, ? "
         "WHERE NOT EXISTS (SELECT 1 FROM incidents WHERE mode = ? AND ended IS NULL)",
-        (mode, now, mode),
+        (mode, now, cause, mode),
+    )
+
+
+_ANSWERED_SQL = ", ".join(f"'{o}'" for o in sorted(GAME_ANSWERED))
+
+
+def _open_game_incident(mode: str, now: float) -> tuple[str, tuple]:
+    # runs after this answer's own provider row went in, in the same transaction
+    return (
+        "INSERT INTO incidents (mode, started, cause) "
+        "SELECT ?, (SELECT MIN(at) FROM provider WHERE mode = ? AND outcome = 'network' AND at > "
+        f"COALESCE((SELECT MAX(at) FROM provider WHERE mode = ? AND outcome IN ({_ANSWERED_SQL})), 0)), 'game' "
+        "WHERE NOT EXISTS (SELECT 1 FROM incidents WHERE mode = ? AND ended IS NULL) "
+        "AND (SELECT COUNT(*) FROM provider WHERE mode = ? AND outcome = 'network' AND at >= ?) >= ? "
+        f"AND NOT EXISTS (SELECT 1 FROM provider WHERE mode = ? AND at >= ? AND outcome IN ({_ANSWERED_SQL}))",
+        (mode, mode, mode, mode, mode, now - GAME_DOWN_SECONDS, GAME_DOWN_MIN, mode, now - GAME_DOWN_SECONDS),
     )
 
 
@@ -186,9 +219,32 @@ def _close_incident(mode: str, now: float) -> tuple[str, tuple]:
     return ("UPDATE incidents SET ended = ? WHERE mode = ? AND ended IS NULL", (now, mode))
 
 
-def mark_down(mode: str) -> None:
-    if mode in MODES:
-        _write([_open_incident(mode, time.time())])
+def mark_down(mode: str, cause: str = "session") -> None:
+    if mode in MODES and cause in CAUSES:
+        _write([_open_incident(mode, time.time(), cause)])
+
+
+def add_incident(mode: str, cause: str, started: float, ended: float | None) -> bool:
+    """Record an outage by hand (one the lookups didn't see, or saw as something else); whether it
+    went in. An open one only goes in while the mode has no open one."""
+    if mode not in MODES or cause not in CAUSES or (ended is not None and ended <= started):
+        return False
+    try:
+        con = _connect()
+        try:
+            if ended is None:
+                cur = con.execute(*_open_incident(mode, started, cause))
+            else:
+                cur = con.execute(
+                    "INSERT INTO incidents (mode, started, ended, cause) VALUES (?, ?, ?, ?)",
+                    (mode, started, ended, cause),
+                )
+            return cur.rowcount > 0
+        finally:
+            con.close()
+    except sqlite3.Error:
+        _logger.warning("atlas health: couldn't add an incident", exc_info=True)
+        return False
 
 
 def mark_up(mode: str) -> bool:
@@ -217,17 +273,22 @@ def _iso(ts: float | None) -> str | None:
 
 
 def outages() -> list[dict]:
-    """The modes down right now, in MODES order, with when each went down."""
+    """The modes down right now, in MODES order, with when each went down and why."""
     try:
         con = _connect()
         try:
-            rows = dict(con.execute("SELECT mode, MIN(started) FROM incidents WHERE ended IS NULL GROUP BY mode"))
+            rows = {
+                mode: (started, cause)
+                for mode, started, cause in con.execute(
+                    "SELECT mode, started, cause FROM incidents WHERE ended IS NULL ORDER BY started DESC"
+                )
+            }
         finally:
             con.close()
     except sqlite3.Error:
         _logger.warning("atlas health: couldn't read outages", exc_info=True)
         return []
-    return [{"mode": m, "since": _iso(rows[m])} for m in MODES if m in rows]
+    return [{"mode": m, "since": _iso(rows[m][0]), "cause": rows[m][1]} for m in MODES if m in rows]
 
 
 def _recent(con: sqlite3.Connection, now: float) -> dict[str, dict[str, int]]:
@@ -300,13 +361,16 @@ def report(now: float | None = None) -> dict:
         recent = _recent(con, now)
         incidents: dict[str, list[tuple[float, float | None]]] = {m: [] for m in MODES}
         incident_rows = []
-        for mode, start, end in con.execute(
-            "SELECT mode, started, ended FROM incidents WHERE ended IS NULL OR ended >= ? ORDER BY started DESC",
+        causes: dict[str, str] = {}
+        for mode, start, end, cause in con.execute(
+            "SELECT mode, started, ended, cause FROM incidents WHERE ended IS NULL OR ended >= ? ORDER BY started DESC",
             (now - 30 * 86400,),
         ):
             if mode in incidents:
                 incidents[mode].append((start, end))
-                incident_rows.append({"mode": mode, "started": _iso(start), "ended": _iso(end)})
+                incident_rows.append({"mode": mode, "started": _iso(start), "ended": _iso(end), "cause": cause})
+                if end is None:
+                    causes[mode] = cause
         hourly: dict[str, list[tuple[int, str, str, int, int]]] = {m: [] for m in MODES}
         for mode, hour, kind, outcome, n, ms in con.execute(
             "SELECT mode, hour, kind, outcome, n, ms FROM hourly WHERE hour > ?", (hour_now - 30 * 24,)
@@ -404,6 +468,7 @@ def report(now: float | None = None) -> dict:
                 "mode": mode,
                 "state": state,
                 "down_since": _iso(down[0][0]) if down else None,
+                "down_cause": causes.get(mode) if down else None,
                 "last_ok": _iso(last_ok.get(mode)),
                 "last_answer": _iso(last_answer.get(mode)),
                 "recent": recent[mode],

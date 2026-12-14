@@ -119,6 +119,9 @@ PUBLIC_ERRORS = {
     "busy",
     "closed",
 }
+# Provider codes Atlas' status keeps as they are, though the browser only ever gets "lookup" for
+# them: "network" is the game server not answering at all, which is how the game's own outages show
+STATUS_ONLY_ERRORS = {"unreachable", "network", "not_ready", "internal"}
 
 
 def _tpls(nodes: list) -> set[str]:
@@ -583,7 +586,7 @@ def _ask(path: str, params: dict) -> dict:
     atlas_status.mode_answered(
         params["mode"],
         status,
-        code if code is None or code in PUBLIC_ERRORS or code == "unreachable" else "lookup",
+        code if code is None or code in PUBLIC_ERRORS or code in STATUS_ONLY_ERRORS else "lookup",
         round((time.monotonic() - started) * 1000),
     )
     if status != 200 or not isinstance(body, dict):

@@ -35,11 +35,16 @@ window.EFTForge.atlasStatusPage = (function () {
             trackedSince:time => `Tracking since ${time}`,
             autoRefresh: 'Refreshes every 30 seconds',
             reasonMode:  (mode, state) => `${mode} player lookups: ${state}`,
+            reasonGame:  mode => `${mode} game servers are down, on the game's side: ${mode} player lookups are unavailable until they're back`,
             reasonMatching: 'Server matching times have stopped updating',
             reasonNotice: 'A red notice is posted',
             lookupsTitle:'Player lookups',
             lookupsOff:  'Player lookups are not available on this server.',
             downSince:   time => `Down since ${time}`,
+            causes:      { session: 'Atlas lost its connection to the game server', game: 'Game servers down' },
+            sides:       { session: 'Atlas\' side', game: 'Game\'s side' },
+            sideTip:     { session: 'Atlas lost its way into the game server and has to reconnect.',
+                           game: 'The game\'s own servers stopped answering. Nothing on Atlas\' side is wrong; lookups come back when the game does.' },
             lastOk:      time => `Last successful lookup ${time}`,
             noLookupsYet:'No lookups recorded yet',
             days30:      '30 days ago',
@@ -48,8 +53,14 @@ window.EFTForge.atlasStatusPage = (function () {
             dayNone:     'Before tracking began',
             dayDown:     d => `Down for ${d}`,
             dayOk:       'No downtime',
-            dayCounts:   (a, e) => `${a} game lookups, ${e} error${e === 1 ? '' : 's'}`,
-            dayLimited:  n => `${n} rate limited`,
+            tipLookups:  'Game lookups',
+            tipServed:   'Lookups',
+            tipLive:     'From the game',
+            tipCached:   'Without the game',
+            tipErrors:   'Errors',
+            tipLimited:  'Rate limited',
+            tipShare:    'Share',
+            tipCount:    n => `${n} lookup${n === 1 ? '' : 's'}`,
             uptime:      'Uptime',
             h24:         '24 h',
             d7:          '7 days',
@@ -67,7 +78,6 @@ window.EFTForge.atlasStatusPage = (function () {
             outcome:     { live: 'From the game', cached: 'From cache', index: 'From player index',
                            notFound: 'Not found', rate: 'Rate limited', busy: 'Busy', failed: 'Failed' },
             hourly:      'Lookups per hour (24 h)',
-            hourTip:     (time, n, c, e, l) => `${time} · ${n} lookup${n === 1 ? '' : 's'} (${c} without the game) · ${e} error${e === 1 ? '' : 's'} · ${l} rate limited`,
             rateLimited: 'Rate limited',
             errorsTitle: 'Errors (24 h)',
             noErrors:    'No errors in the last 24 hours',
@@ -75,11 +85,12 @@ window.EFTForge.atlasStatusPage = (function () {
             colCount:    'Count',
             colLast:     'Last seen',
             colKind:     'Type',
-            kinds:       { limited: 'Rate limit', refused: 'Refused', unreachable: 'Unreachable', lost: 'Connection lost', failed: 'Failed' },
+            kinds:       { limited: 'Rate limit', refused: 'Refused', unreachable: 'Unreachable', lost: 'Connection lost', offline: 'Game down', failed: 'Failed' },
             kindNote:    'Rate limits are normal under load and never change the status.',
             errors:      { session: 'Lost connection to the game server', backend: 'Refused by the game server',
                            busy: 'Paced by the game\'s rate limits', rate: 'Visitor over their allowance',
                            unreachable: 'Lookup service unreachable', lookup: 'Other lookup error',
+                           network: 'Game server not answering', not_ready: 'Lookup service not ready', internal: 'Lookup service error',
                            mode: 'Mode not available', unavailable: 'Lookups turned off' },
             httpError:   code => `HTTP ${code}`,
             otherTitle:  'Other services',
@@ -92,7 +103,7 @@ window.EFTForge.atlasStatusPage = (function () {
             noIncidents: 'No incidents in the last 30 days',
             ongoing:     'Ongoing',
             lasted:      d => `lasted ${d}`,
-            rules:       r => `A mode is degraded while, in the last ${r.minutes} minutes, at least ${r.least.refused} of its game lookups were refused and they were at least ${pct(r.rate.refused)} of the ones that weren't rate limited, the lookup service was unreachable at least ${r.least.unreachable} times, or at least ${r.least.failed} lookups failed otherwise (and at least ${pct(r.rate.failed)}). It is down from the moment the game server connection is lost until a lookup gets through again. Rate limits are expected, since lookups are kept to what the game allows: they are shown here but never change the status. Not found is not an error.`,
+            rules:       r => `A mode is degraded while, in the last ${r.minutes} minutes, at least ${r.least.refused} of its game lookups were refused and they were at least ${pct(r.rate.refused)} of the ones that weren't rate limited, the lookup service was unreachable at least ${r.least.unreachable} times, the game server didn't answer at least ${r.least.offline} times (and at least ${pct(r.rate.offline)}), or at least ${r.least.failed} lookups failed otherwise (and at least ${pct(r.rate.failed)}). It is down from the moment Atlas loses its connection to the game server, or once the game server hasn't answered ${r.game_down.least} times in ${r.game_down.minutes} minutes without one lookup getting through (an outage on the game's side, not Atlas'), until a lookup gets through again. Rate limits are expected, since lookups are kept to what the game allows: they are shown here but never change the status. Not found is not an error.`,
             loading:     'Loading...',
             errorTitle:  'Status unavailable',
             errorText:   'The status couldn\'t be loaded. Trying again shortly.',
@@ -119,11 +130,16 @@ window.EFTForge.atlasStatusPage = (function () {
             trackedSince:time => `自 ${time} 开始记录`,
             autoRefresh: '每 30 秒自动刷新',
             reasonMode:  (mode, state) => `${mode}玩家查询：${state}`,
+            reasonGame:  mode => `${mode} 游戏服务器宕机（官方服务器问题），恢复前无法查询 ${mode} 玩家`,
             reasonMatching: '服务器匹配时间已停止更新',
             reasonNotice: '有红色服务公告',
             lookupsTitle:'玩家查询',
             lookupsOff:  '此服务器暂不提供玩家查询。',
             downSince:   time => `自 ${time} 起中断`,
+            causes:      { session: 'Atlas 与游戏服务器的连接中断', game: '游戏服务器宕机' },
+            sides:       { session: 'Atlas 问题', game: '官方问题' },
+            sideTip:     { session: 'Atlas 与游戏服务器的连接中断，需要重新连接。',
+                           game: '游戏官方服务器停止响应，Atlas 本身没有问题，游戏恢复后即可正常查询。' },
             lastOk:      time => `最近一次成功查询：${time}`,
             noLookupsYet:'尚无查询记录',
             days30:      '30 天前',
@@ -132,8 +148,14 @@ window.EFTForge.atlasStatusPage = (function () {
             dayNone:     '开始记录之前',
             dayDown:     d => `中断 ${d}`,
             dayOk:       '无中断',
-            dayCounts:   (a, e) => `游戏查询 ${a} 次，错误 ${e} 次`,
-            dayLimited:  n => `频率限制 ${n} 次`,
+            tipLookups:  '游戏查询',
+            tipServed:   '查询',
+            tipLive:     '来自游戏',
+            tipCached:   '无需请求游戏',
+            tipErrors:   '错误',
+            tipLimited:  '频率限制',
+            tipShare:    '占比',
+            tipCount:    n => `${n} 次查询`,
             uptime:      '可用率',
             h24:         '24 小时',
             d7:          '7 天',
@@ -151,7 +173,6 @@ window.EFTForge.atlasStatusPage = (function () {
             outcome:     { live: '来自游戏', cached: '来自缓存', index: '来自玩家索引',
                            notFound: '未找到', rate: '超出频率限制', busy: '繁忙', failed: '失败' },
             hourly:      '每小时查询次数（24 小时）',
-            hourTip:     (time, n, c, e, l) => `${time} · 查询 ${n} 次（${c} 次无需请求游戏）· 错误 ${e} 次 · 频率限制 ${l} 次`,
             rateLimited: '频率限制',
             errorsTitle: '错误（24 小时）',
             noErrors:    '最近 24 小时没有错误',
@@ -159,11 +180,12 @@ window.EFTForge.atlasStatusPage = (function () {
             colCount:    '次数',
             colLast:     '最近一次',
             colKind:     '类型',
-            kinds:       { limited: '频率限制', refused: '被拒绝', unreachable: '无法连接', lost: '连接中断', failed: '失败' },
+            kinds:       { limited: '频率限制', refused: '被拒绝', unreachable: '无法连接', lost: '连接中断', offline: '游戏宕机', failed: '失败' },
             kindNote:    '负载较高时出现频率限制属于正常现象，不会影响服务状态。',
             errors:      { session: '与游戏服务器的连接中断', backend: '被游戏服务器拒绝',
                            busy: '受游戏频率限制', rate: '访客超出查询额度',
                            unreachable: '查询服务无法连接', lookup: '其他查询错误',
+                           network: '游戏服务器无响应', not_ready: '查询服务未就绪', internal: '查询服务内部错误',
                            mode: '模式不可用', unavailable: '查询已关闭' },
             httpError:   code => `HTTP ${code}`,
             otherTitle:  '其他服务',
@@ -176,7 +198,7 @@ window.EFTForge.atlasStatusPage = (function () {
             noIncidents: '最近 30 天没有事件',
             ongoing:     '进行中',
             lasted:      d => `持续 ${d}`,
-            rules:       r => `某个模式最近 ${r.minutes} 分钟内出现以下任一情况时，状态为异常：游戏查询被拒绝至少 ${r.least.refused} 次，且占非频率限制查询的 ${pct(r.rate.refused)} 以上；查询服务无法连接至少 ${r.least.unreachable} 次；其他查询失败至少 ${r.least.failed} 次（且占 ${pct(r.rate.failed)} 以上）。从与游戏服务器的连接中断起，到再次有查询成功为止，状态为中断。查询受游戏限制，频率限制属于正常现象，会在此显示但不会影响服务状态。未找到不计为错误。`,
+            rules:       r => `某个模式最近 ${r.minutes} 分钟内出现以下任一情况时，状态为异常：游戏查询被拒绝至少 ${r.least.refused} 次，且占非频率限制查询的 ${pct(r.rate.refused)} 以上；查询服务无法连接至少 ${r.least.unreachable} 次；游戏服务器无响应至少 ${r.least.offline} 次（且占 ${pct(r.rate.offline)} 以上）；其他查询失败至少 ${r.least.failed} 次（且占 ${pct(r.rate.failed)} 以上）。从 Atlas 与游戏服务器的连接中断起，或游戏服务器在 ${r.game_down.minutes} 分钟内 ${r.game_down.least} 次无响应且没有任何查询成功起（官方服务器问题，非 Atlas 故障），到再次有查询成功为止，状态为中断。查询受游戏限制，频率限制属于正常现象，会在此显示但不会影响服务状态。未找到不计为错误。`,
             loading:     '加载中...',
             errorTitle:  '状态暂不可用',
             errorText:   '无法加载服务状态，稍后会自动重试。',
@@ -254,7 +276,7 @@ window.EFTForge.atlasStatusPage = (function () {
     function kindOf(outcome) {
         if (FINE.includes(outcome)) return 'fine';
         if (outcome === 'busy' || outcome === 'rate') return 'limited';
-        return { backend: 'refused', unreachable: 'unreachable', session: 'lost' }[outcome] || 'failed';
+        return { backend: 'refused', unreachable: 'unreachable', session: 'lost', network: 'offline' }[outcome] || 'failed';
     }
 
     // provider_24h into game lookups that weren't rate limited, their errors, and the rate limited
@@ -311,6 +333,24 @@ window.EFTForge.atlasStatusPage = (function () {
         if (cls) node.className = cls;
         if (text != null) node.textContent = text;
         return node;
+    }
+
+    // A hover card for #eft-tooltip, laid out like the matching times' and the stats' tips:
+    // a gray title, the headline value (in tone's color), a line per [label, value, tone,
+    // quiet] with the value on the right, then a note. Built as nodes so every text is escaped.
+    function tipCard(title, value, tone, lines, note = null) {
+        const card = el('div', 'atlas-st-tip');
+        if (title) card.appendChild(el('div', 'atlas-matching-tip-time', title));
+        card.appendChild(el('div', `atlas-matching-tip-value${tone ? ` atlas-st-tip-${tone}` : ''}`, String(value)));
+        for (const [label, v, lineTone, quiet] of lines) {
+            const line = el('div', `atlas-stats-tip-line${quiet ? ' atlas-st-tip-quiet' : ''}`);
+            line.append(el('span', 'atlas-matching-tip-name', label),
+                        el('span', `atlas-matching-tip-value${lineTone ? ` atlas-st-tip-${lineTone}` : ''}`,
+                           typeof v === 'number' ? v.toLocaleString() : String(v)));
+            card.appendChild(line);
+        }
+        if (note) card.appendChild(el('div', 'atlas-st-tip-note', note));
+        return card.outerHTML;
     }
 
     // UTC+8, or the viewer's own zone if they switched to it, always labelled, like the other Atlas pages
@@ -383,7 +423,9 @@ window.EFTForge.atlasStatusPage = (function () {
         const s = S();
         const out = [];
         for (const m of _data.modes || []) {
-            if (m.state === 'down' || m.state === 'degraded') out.push([m.state, s.reasonMode(s.modes[m.mode] || m.mode, s.states[m.state])]);
+            const name = s.modes[m.mode] || m.mode;
+            if (m.state === 'down' && m.down_cause === 'game') out.push(['down', s.reasonGame(name)]);
+            else if (m.state === 'down' || m.state === 'degraded') out.push([m.state, s.reasonMode(name, s.states[m.state])]);
         }
         out.sort((a, b) => (a[0] === 'down' ? 0 : 1) - (b[0] === 'down' ? 0 : 1));
         if (_data.matching && _data.matching.state === 'degraded') out.push(['degraded', s.reasonMatching]);
@@ -422,13 +464,18 @@ window.EFTForge.atlasStatusPage = (function () {
         const bars = el('div', 'atlas-st-day-bars');
         const s = S();
         for (const day of m.days || []) {
-            const bar = el('span', `atlas-st-day atlas-st-day-${dayTone(day, _data.degraded_rule)}`);
-            bar.dataset.tooltip = !day ? s.dayNone : [
+            const tone = dayTone(day, _data.degraded_rule);
+            const bar = el('span', `atlas-st-day atlas-st-day-${tone}`);
+            bar.dataset.tooltipHtml = !day ? tipCard(null, s.dayNone, 'none', []) : tipCard(
                 `${formatTime(day.start)} - ${formatTime(day.end)}`,
                 day.downtime > 0 ? s.dayDown(duration(day.downtime)) : s.dayOk,
-                s.dayCounts(day.answers - (day.limited || 0), day.errors),
-                s.dayLimited(day.limited || 0),
-            ].join(' · ');
+                tone,
+                [
+                    [s.tipLookups, day.answers - (day.limited || 0)],
+                    [s.tipErrors, day.errors, day.errors > 0 ? (tone === 'down' ? 'down' : 'degraded') : null],
+                    [s.tipLimited, day.limited || 0, null, true],
+                ],
+            );
             bars.appendChild(bar);
         }
         const axis = el('div', 'atlas-st-day-axis');
@@ -465,7 +512,13 @@ window.EFTForge.atlasStatusPage = (function () {
             if (h.errors[i] > 0) col.appendChild(el('span', 'atlas-st-hour-error'));
             else if (limited > 0) col.appendChild(el('span', 'atlas-st-hour-limited'));
             const from = new Date(start + i * 3600000).toISOString();
-            col.dataset.tooltip = t('hourTip', formatTime(from), n, cachedN, h.errors[i], limited);
+            const to = new Date(start + (i + 1) * 3600000).toISOString();
+            col.dataset.tooltipHtml = tipCard(`${formatTime(from)} - ${formatTime(to)}`, S().tipCount(n), null, [
+                [S().tipLive, n - cachedN],
+                [S().tipCached, cachedN],
+                [S().tipErrors, h.errors[i], h.errors[i] > 0 ? 'down' : null],
+                [S().tipLimited, limited, null, true],
+            ]);
             chart.appendChild(col);
         });
         const legend = el('div', 'atlas-st-legend');
@@ -489,7 +542,7 @@ window.EFTForge.atlasStatusPage = (function () {
             if (served.total > 0 && n > 0) {
                 const part = el('span', `atlas-st-part atlas-st-part-${group}`);
                 part.style.flexGrow = String(n);
-                part.dataset.tooltip = `${S().outcome[group]}: ${n.toLocaleString()} (${share(n, served.total)})`;
+                part.dataset.tooltipHtml = tipCard(S().outcome[group], n.toLocaleString(), null, [[S().tipShare, share(n, served.total)]]);
                 bar.appendChild(part);
             }
             const row = el('div', 'atlas-st-breakdown-row');
@@ -547,7 +600,10 @@ window.EFTForge.atlasStatusPage = (function () {
         head.append(name, pill(m.state));
         card.appendChild(head);
         const sub = el('div', 'atlas-st-mode-sub');
-        if (m.down_since) sub.appendChild(el('span', 'atlas-st-down-text', t('downSince', `${formatTime(m.down_since)} · ${ago(m.down_since)}`)));
+        if (m.down_since) {
+            sub.appendChild(el('span', 'atlas-st-down-text', t('downSince', `${formatTime(m.down_since)} · ${ago(m.down_since)}`)));
+            sub.appendChild(sidePill(m.down_cause));
+        }
         else if (m.last_ok) sub.appendChild(el('span', '', t('lastOk', ago(m.last_ok))));
         else sub.appendChild(el('span', '', t('noLookupsYet')));
         card.appendChild(sub);
@@ -604,6 +660,15 @@ window.EFTForge.atlasStatusPage = (function () {
         return list.childElementCount ? list : null;
     }
 
+    // whose side an outage is on: Atlas' (lost its way in) or the game's (its servers down)
+    function sidePill(cause) {
+        const s = S();
+        const key = cause === 'game' ? 'game' : 'session';
+        const pillEl = el('span', `atlas-st-pill atlas-st-side atlas-st-side-${key}`, s.sides[key]);
+        pillEl.dataset.tooltipHtml = tipCard(null, s.sides[key], key === 'game' ? null : 'down', [], s.sideTip[key]);
+        return pillEl;
+    }
+
     function renderIncidents() {
         const card = el('div', 'atlas-st-card atlas-st-list');
         const incidents = _data.incidents || [];
@@ -618,7 +683,8 @@ window.EFTForge.atlasStatusPage = (function () {
             const length = (end - Date.parse(i.started)) / 1000;
             row.append(
                 el('span', 'atlas-st-list-name', S().modes[i.mode] || i.mode),
-                el('span', 'atlas-st-list-text', `${errorLabel('session')} · ${formatTime(i.started)}${i.ended ? ` - ${formatTime(i.ended)}` : ''} · ${t('lasted', duration(length))}`),
+                el('span', 'atlas-st-list-text', `${S().causes[i.cause === 'game' ? 'game' : 'session']} · ${formatTime(i.started)}${i.ended ? ` - ${formatTime(i.ended)}` : ''} · ${t('lasted', duration(length))}`),
+                sidePill(i.cause),
             );
             if (!i.ended) row.appendChild(el('span', 'atlas-st-pill atlas-st-down', t('ongoing')));
             card.appendChild(row);
