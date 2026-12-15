@@ -335,6 +335,15 @@ window.EFTForge = window.EFTForge || {};
                 ...["off", "on"].map(m => el("button.b3d-chip", { dataset: { infiniteAmmo: m }, onclick: () => _send("setInfiniteAmmo", m === "on") })),
                 el("span.b3d-ammo-count"),
             ]),
+            // A build with an underbarrel launcher switches to it and back here (the viewer
+            // refuses while the hands are busy), and shows the sighting range picked.
+            el("div.b3d-ads-row.b3d-launcher-row", { hidden: "" }, [
+                el("span.b3d-ads-name", { dataset: { label: "b3d.launcher" } }),
+                ...["off", "on"].map(m => el("button.b3d-chip", { dataset: { launcher: m }, onclick: () => {
+                    if ((m === "on") !== !!_s.ads?.launcher?.on) _send("toggleLauncher");
+                } })),
+                el("span.b3d-launcher-range"),
+            ]),
             el("div.b3d-ads-row.b3d-anims", {}, [
                 el("span.b3d-ads-name", { dataset: { label: "b3d.animations" } }),
                 // The site's own dropdown (setupCustomSelect) over this hidden select, set up
@@ -415,7 +424,7 @@ window.EFTForge = window.EFTForge || {};
     // KeyboardEvent.code with left and right modifiers as one. We keep our own copy, so it
     // survives a viewer on another origin, and send it with every new frame.
     const BIND_ACTIONS = ["fire", "aim", "holdBreath", "reload", "crouch", "prone", "range", "scopeMode", "adsSim",
-        "tactical", "tacticalMode"];
+        "tactical", "tacticalMode", "launcherRangeUp", "launcherRangeDown"];
     const BIND_MODIFIERS = { ControlLeft: "Control", ControlRight: "Control", AltLeft: "Alt", AltRight: "Alt",
         ShiftLeft: "Shift", ShiftRight: "Shift" };
     const keyCode = (code) => BIND_MODIFIERS[code] ?? code;
@@ -809,6 +818,16 @@ window.EFTForge = window.EFTForge || {};
             b.classList.toggle("active", (b.dataset.infiniteAmmo === "on") === !!st.ammo?.infinite);
             _tip(b, _t("b3d.infiniteAmmoTip"));
         }
+        const ln = st.launcher;
+        /** @type {HTMLElement} */ (_adsPanel.querySelector(".b3d-launcher-row")).hidden = !ln?.available;
+        for (const b of /** @type {NodeListOf<HTMLElement>} */ (_adsPanel.querySelectorAll("[data-launcher]"))) {
+            _txt(b, _t(b.dataset.launcher === "on" ? "b3d.on" : "b3d.off"));
+            b.classList.toggle("active", (b.dataset.launcher === "on") === !!ln?.on);
+            _tip(b, _t("b3d.launcherTip"));
+        }
+        const range = /** @type {HTMLElement} */ (_adsPanel.querySelector(".b3d-launcher-range"));
+        range.hidden = !ln?.on || ln.range == null;
+        if (!range.hidden) { _txt(range, `${ln.range} m`); _tip(range, _t("b3d.launcherRangeTip")); }
         // The rounds left: in the magazine, plus those chambered. A weapon without a
         // magazine (a double barrel) shows its loaded barrels out of its barrels.
         const count = /** @type {HTMLElement} */ (_adsPanel.querySelector(".b3d-ammo-count"));
