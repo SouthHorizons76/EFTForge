@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1100" height="210" viewBox="0 0 1100 210">
+  <defs>
+    <g id="pine">
+      <path d="M0 0L-6 23L-4 22L-12 36L-6 34L-17 51L-10 49L-22 69L-15 66L-28 87L-3 83V100H3V83L26 88L16 68L21 70L10 48L16 51L7 33L12 36L4 20L6 22Z"/>
+      <path fill="#9ac9ce" opacity=".24" d="M0 0L-6 23L-3 20L-12 36L-4 32L-17 51L-7 46L-22 69L-11 62L-28 87L-8 71L-14 74L-3 54L-11 57L-1 39L-6 41L0 25Z"/>
+    </g>
+    <g id="grove">
+      <use xlink:href="#pine" transform="translate(18 41) scale(.62)"/>
+      <use xlink:href="#pine" transform="translate(44 12) scale(.84 1)"/>
+      <use xlink:href="#pine" transform="translate(65 29) scale(.78)"/>
+      <use xlink:href="#pine" transform="translate(90 0) scale(.9 1.12)"/>
+      <use xlink:href="#pine" transform="translate(117 38) scale(.72)"/>
+    </g>
+    <radialGradient id="gold">
+      <stop stop-color="#fff9c4"/>
+      <stop offset=".16" stop-color="#ffcd77"/>
+      <stop offset=".23" stop-color="#ffb243" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#ff9b30" stop-opacity="0"/>
+    </radialGradient>
+    <circle id="light" r="9" fill="url(#gold)"/>
+  </defs>
+  <path fill="#41646b" opacity=".36" d="M0 159Q88 143 193 170T400 185T650 173T878 146Q1009 175 1100 159V210H0Z"/>
+  <g fill="#25464e">
+    <use xlink:href="#grove" transform="translate(0 86)"/>
+    <use xlink:href="#grove" transform="translate(121 125) scale(.78)"/>
+    <use xlink:href="#grove" transform="translate(217 151) scale(.55)"/>
+    <use xlink:href="#grove" transform="translate(595 162) scale(.43)"/>
+    <use xlink:href="#grove" transform="translate(640 137) scale(.66)"/>
+    <use xlink:href="#grove" transform="translate(724 108) scale(.84)"/>
+    <use xlink:href="#grove" transform="translate(815 80) scale(1.15)"/>
+    <use xlink:href="#grove" transform="translate(966 90)"/>
+  </g>
+  <g fill="#081b20">
+    <path d="M0 177Q110 164 247 192T590 198Q851 149 984 173Q1050 183 1100 177V210H0Z"/>
+    <use xlink:href="#grove" transform="translate(1 55) scale(1.36)"/>
+    <use xlink:href="#grove" transform="translate(153 117) scale(.9)"/>
+    <use xlink:href="#grove" transform="translate(746 102)"/>
+    <use xlink:href="#grove" transform="translate(865 108) scale(.84)"/>
+    <use xlink:href="#pine" transform="translate(1061 54) scale(1.5)"/>
+  </g>
+  <g transform="translate(978 21)">
+    <use xlink:href="#pine" fill="#10302e" transform="scale(1.94 1.8)"/>
+    <use xlink:href="#light" transform="scale(2.4)"/>
+    <path fill="#ffe497" d="M0-10L2-3L10-3L4 2L6 9L0 5L-6 9L-4 2L-10-3L-2-3Z"/>
+    <path fill="none" stroke="#e4b872" opacity=".45" d="M-10 39Q0 47 11 38M-21 64Q0 77 20 58M-29 90Q1 105 26 83M-39 122Q1 139 36 113M-47 149Q0 164 44 141"/>
+    <use xlink:href="#light" x="-8" y="40"/>
+    <use xlink:href="#light" x="6" y="41"/>
+    <use xlink:href="#light" x="-17" y="66"/>
+    <use xlink:href="#light" x="0" y="69"/>
+    <use xlink:href="#light" x="16" y="61"/>
+    <use xlink:href="#light" x="-25" y="92"/>
+    <use xlink:href="#light" x="-9" y="96"/>
+    <use xlink:href="#light" x="10" y="93"/>
+    <use xlink:href="#light" x="24" y="85"/>
+    <use xlink:href="#light" x="-34" y="124"/>
+    <use xlink:href="#light" x="-18" y="128"/>
+    <use xlink:href="#light" x="2" y="129"/>
+    <use xlink:href="#light" x="19" y="123"/>
+    <use xlink:href="#light" x="33" y="115"/>
+    <use xlink:href="#light" x="-44" y="150"/>
+    <use xlink:href="#light" x="-25" y="154"/>
+    <use xlink:href="#light" x="-5" y="155"/>
+    <use xlink:href="#light" x="14" y="153"/>
+    <use xlink:href="#light" x="37" y="145"/>
+  </g>
+</svg>

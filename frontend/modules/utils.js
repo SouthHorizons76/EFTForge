@@ -1632,6 +1632,9 @@ EFTForge.utils.initDotParallax = function (dots, container) {
         pointer,
         // Expose the current shift in CSS pixels and notify subscribers of changes.
         get offset() { return _offset; },
-        onChange(fn) { listeners.add(fn); },
+        onChange(fn) {
+            listeners.add(fn);
+            return () => listeners.delete(fn);
+        },
     };
 };

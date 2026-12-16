@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="18" viewBox="0 0 240 18">
+  <defs>
+    <radialGradient id="halo">
+      <stop stop-color="#ffbe56" stop-opacity=".66"/>
+      <stop offset="1" stop-color="#ffad39" stop-opacity="0"/>
+    </radialGradient>
+    <g id="lamp">
+      <circle r="11" fill="url(#halo)"/>
+      <path stroke="#44362a" stroke-width="3" d="M0-4V-1"/>
+      <ellipse rx="1.8" ry="2.5"/>
+      <circle cy="-.6" r=".85" fill="#fffdeb"/>
+    </g>
+  </defs>
+  <path fill="none" stroke="#76806a" stroke-width=".8" d="M0 0Q60 6 120 0Q180 -3 240 0"/>
+  <g fill="#ffe29b">
+    <use xlink:href="#lamp" transform="translate(15 4) rotate(12)"/>
+    <use xlink:href="#lamp" transform="translate(45 6) rotate(-8)" fill="#ff5e52"/>
+    <use xlink:href="#lamp" x="75" y="6"/>
+    <use xlink:href="#lamp" transform="translate(105 4) rotate(-14)" fill="#fffae4"/>
+    <use xlink:href="#lamp" x="135" y="2"/>
+    <use xlink:href="#lamp" x="165" y="1" fill="#ff6658"/>
+    <use xlink:href="#lamp" x="195" y="1"/>
+    <use xlink:href="#lamp" x="225" y="2" fill="#fff8db"/>
+  </g>
+</svg>

@@ -69,6 +69,7 @@ async function initBetaHeader() {
 }
 
 async function init() {
+  EFTForge.season?.showHint(showAboutDialog);
   const loadingOverlay = startPanelLoading(document.querySelector(".left-panel"));
 
   fetchTraders()

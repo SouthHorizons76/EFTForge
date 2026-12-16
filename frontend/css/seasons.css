@@ -132,3 +132,202 @@ html[data-season="halloween"] header h2 {
 html[data-season="halloween"] .header-logo-link:hover h2 {
   color: #ff5a4a;
 }
+
+/* Christmas 2026 */
+html[data-season="christmas"] {
+  --page-bg-top: #131b1a;
+  --page-bg-mid: #101314;
+  --page-bg-bottom: #0e1417;
+  --header-glow-color: rgba(255, 197, 109, 0.08);
+  --blob-color: rgba(100, 184, 196, 0.07);
+}
+
+html[data-season="christmas"] ::selection {
+  background: rgba(183, 54, 69, 0.55);
+}
+
+html[data-season="christmas"] header {
+  background: linear-gradient(100deg, #193932, #112422 45%, #142320);
+  border-bottom-color: #496054;
+}
+
+/* Draw the lights over the full-height nav dividers and hover backgrounds. */
+html[data-season="christmas"] header::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 18px;
+  z-index: 1;
+  pointer-events: none;
+  background: url("../assets/images/christmas/lights.svg") repeat-x center top;
+}
+
+html[data-season="christmas"] header h2 { color: #ffe2a3; }
+html[data-season="christmas"] .header-logo-link:hover h2 { color: #fff6da; }
+html[data-season="christmas"] .header-tagline { color: #c2dacf; }
+html[data-season="christmas"] .header-logo-link { position: relative; }
+
+/* Follow the logo as the header expands from 36px to 48px icons. */
+html[data-season="christmas"] .header-logo-link::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: -8%;
+  left: -4px;
+  height: 53%;
+  aspect-ratio: 32 / 22;
+  background: url("../assets/images/christmas/hat.svg") center / contain no-repeat;
+}
+
+.season-decor-snowfall,
+.season-decor-fireworks {
+  /* Keep the edges outside the viewport during the 7px cursor shift. */
+  inset: -8px;
+}
+
+.season-decor-snowfall { container-type: size; }
+
+.season-decor-snowfall span {
+  position: absolute;
+  top: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #e0f6ff;
+  opacity: 0;
+  animation: christmas-snowfall linear infinite;
+}
+
+@keyframes christmas-snowfall {
+  0%   { transform: translate(0, -4px); }
+  12%, 84% { opacity: var(--brightness); }
+  35%  { transform: translate(var(--drift), 35cqh); }
+  65%  { transform: translate(calc(var(--drift) * 0.4), 65cqh); }
+  100% { transform: translate(calc(var(--drift) * 1.5), 100cqh); }
+}
+
+html[data-layout="narrow"] .season-decor-snowfall span:nth-child(n+10) {
+  display: none;
+}
+
+/* Reuse the grid's cursor parallax and keep the center clear. */
+html[data-season="christmas"] #page-bg-dots {
+  background: url("../assets/images/christmas/snow.svg");
+  opacity: 0.48;
+  mask-image: radial-gradient(ellipse closest-side, transparent 55%, black 115%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:is([data-season="christmas"], [data-season="newyear"]) #page-bg-dots,
+  .season-decor-snowfall,
+  .season-decor-fireworks {
+    transform: none !important;
+  }
+}
+
+html[data-season="christmas"] .page-bg-vignette::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 auto;
+  height: min(15vh, 128px);
+  aspect-ratio: 2.4;
+  background: url("../assets/images/christmas/forest.svg") no-repeat right bottom / auto 100%;
+  mask-image: linear-gradient(to right, transparent, black 65%);
+  opacity: 0.32;
+}
+
+html[data-season="christmas"][data-layout="narrow"] .page-bg-vignette::before {
+  display: none;
+}
+
+/* New Year 2027 */
+html[data-season="newyear"] {
+  --page-bg-top: #171a2a;
+  --page-bg-mid: #10121a;
+  --page-bg-bottom: #151323;
+  --header-glow-color: rgba(167, 153, 255, 0.12);
+  --blob-color: rgba(143, 122, 237, 0.12);
+}
+
+html[data-season="newyear"] ::selection { background: rgba(142, 124, 226, 0.42); }
+
+html[data-season="newyear"] header {
+  background: linear-gradient(105deg, #501c29, #291a29 26%, #171a2b 52%, #1e1c31);
+  border-bottom-color: #653b49;
+}
+
+html[data-season="newyear"] header::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 12px;
+  z-index: 1;
+  pointer-events: none;
+  background: url("../assets/images/newyear/confetti.svg") repeat-x center top;
+}
+
+html[data-season="newyear"] header h2 { color: #ffdc94; }
+html[data-season="newyear"] .header-logo-link:hover h2 { color: #fff3cc; }
+html[data-season="newyear"] .header-tagline { color: #ffc2b8; }
+
+html[data-season="newyear"] #page-bg-dots {
+  background: url("../assets/images/newyear/stars.svg");
+  mask-image: radial-gradient(ellipse closest-side, transparent 30%, black 115%);
+}
+
+.season-decor-fireworks .firework {
+  position: absolute;
+  width: clamp(110px, 18vw, 290px);
+  aspect-ratio: 1;
+}
+
+.firework[data-spot="0"] {
+  right: 4%;
+  top: 9%;
+}
+
+.firework[data-spot="1"] {
+  left: 3%;
+  bottom: 16%;
+  width: clamp(90px, 14vw, 220px);
+}
+
+.firework[data-spot="2"] {
+  right: 12%;
+  bottom: 12%;
+  width: clamp(80px, 10vw, 155px);
+}
+
+.firework-glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background: radial-gradient(circle, #fff7cf, #ffb45666 8%, transparent 42%),
+    radial-gradient(circle, var(--accent), transparent 58%);
+}
+
+.firework span {
+  position: absolute;
+  right: 50%;
+  top: calc(50% - 1px);
+  width: 12px;
+  height: 2px;
+  transform-origin: right center;
+  opacity: 0;
+  color: #ffbd59;
+  background: linear-gradient(to right, transparent, currentColor 80%, #fff9dc);
+  border-radius: 50%;
+}
+
+.firework span:nth-of-type(3n + 1) { color: var(--accent); }
+
+.firework span::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  top: -0.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #fff4cb;
+  box-shadow: 0 0 5px 1px currentColor;
+}

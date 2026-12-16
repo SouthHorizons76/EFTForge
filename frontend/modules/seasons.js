@@ -9,7 +9,8 @@ window.EFTForge = window.EFTForge || {};
 
    Adding a season:
      1. Add an entry to SEASONS below (id, start/end as "MM-DD", both days included;
-        a window may wrap the new year, e.g. "12-20" to "01-02").
+        a window may wrap the new year, e.g. "12-20" to "01-02"). Set year to
+        limit it to one run, using the year the window opens.
      2. Add its html[data-season="<id>"] block to css/seasons.css.
      3. Give it a name ({ en, zh }, shown next to the toggle as "<name> <year>"), and
         optionally a tagline and decor ({ page, top }: builder names from DECOR below).
@@ -35,16 +36,37 @@ window.EFTForge = window.EFTForge || {};
             end: "11-02",
             decor: { top: "bunting", page: "blobSpider" },
         },
+        {
+            id: "christmas",
+            name: { en: "Christmas", zh: "圣诞节" },
+            tagline: { en: "Merry Christmas！", zh: "圣诞快乐！" },
+            year: 2026,
+            start: "12-18",
+            end: "12-28",
+            decor: { page: "snowfall" },
+        },
+        {
+            id: "newyear",
+            name: { en: "New Year", zh: "元旦" },
+            tagline: { en: "Happy New Year 2027！", zh: "2027新年快乐！" },
+            year: 2026,
+            displayYear: 2027,
+            start: "12-31",
+            end: "01-04",
+            decor: { page: "fireworks" },
+        },
     ];
 
     const STORAGE_KEY = "eftforge_season";
     // The run of a season the player turned off, e.g. "halloween-2026" (runKey)
     const DISMISS_KEY = "eftforge_season_dismissed";
+    const HINT_KEY = "eftforge_season_hint";
 
     // "MM-DD" -> MMDD as a number, so windows compare with plain < and >
     const dayKey = mmdd => Number(mmdd.replace("-", ""));
 
     function inWindow(season, date) {
+        if (season.year && season.year !== runYear(season, date)) return false;
         const today = (date.getMonth() + 1) * 100 + date.getDate();
         const start = dayKey(season.start);
         const end = dayKey(season.end);
@@ -61,7 +83,7 @@ window.EFTForge = window.EFTForge || {};
         return date.getFullYear() - (wraps && today <= dayKey(season.end) ? 1 : 0);
     }
 
-    const runKey = (season, date = new Date()) => `${season.id}-${runYear(season, date)}`;
+    const runKey = (season, date = new Date()) => `${season.id}-${season.year ?? runYear(season, date)}`;
 
     function read(key) {
         try { return localStorage.getItem(key); } catch { return null; }
@@ -205,7 +227,121 @@ window.EFTForge = window.EFTForge || {};
         }
     }
 
+    // Shift foreground effects farther than the distant backdrop. Leave each
+    // child's transform free for its own animation.
+    function foregroundParallax(layer, signal) {
+        const parallax = EFTForge.dotParallax;
+        if (!parallax) return;
+        const move = (x, y) => {
+            layer.style.transform = `translate3d(${x * 2}px, ${y * 2}px, 0)`;
+        };
+        const [x, y] = parallax.offset;
+        move(x, y);
+        const unsubscribe = parallax.onChange(move);
+        signal.addEventListener("abort", unsubscribe, { once: true });
+    }
+
+    // Sample each spark's path once. Slow the outward motion with drag, let
+    // gravity bend the trail, and keep its bright tip pointing along the path.
+    function sparkFrames(angle, speed, lifetime) {
+        const vx = Math.cos(angle) * speed;
+        const vy = Math.sin(angle) * speed;
+        const frames = [];
+        for (let i = 0; i <= 16; i++) {
+            const t = lifetime * i / 16;
+            const drag = Math.exp(-1.8 * t);
+            const distance = (1 - drag) / 1.8;
+            const x = vx * distance;
+            const y = vy * distance + 14 * t * t;
+            const dx = vx * drag;
+            const dy = vy * drag + 28 * t;
+            let direction = Math.atan2(dy, dx);
+            // Keep leftward trails from spinning when they pass the horizontal.
+            if (dx < 0 && direction < 0) direction += 2 * Math.PI;
+            const length = Math.min(1.9, 0.23 + Math.hypot(dx, dy) / 135);
+            frames.push({
+                transform: `translate(${x}px, ${y}px) rotate(${direction}rad) scaleX(${length})`,
+                opacity: i === 0 ? 0 : 0.8 * (1 - (i / 16) ** 2),
+            });
+        }
+        return frames;
+    }
+
+    function burstFirework(shell, accent) {
+        const radius = shell.clientWidth / 2;
+        const count = radius < 90 ? 32 : 54;
+        shell.style.setProperty("--accent", accent);
+        const glow = document.createElement("div");
+        glow.className = "firework-glow";
+        shell.replaceChildren(glow);
+        glow.animate([
+            { transform: "scale(0.1)", opacity: 0 },
+            { transform: "scale(0.4)", opacity: 0.7, offset: 0.12 },
+            { transform: "scale(1)", opacity: 0 },
+        ], 800);
+
+        const phase = Math.random() * Math.PI * 2;
+        for (let i = 0; i < count; i++) {
+            const spark = document.createElement("span");
+            shell.appendChild(spark);
+            const inner = i % 3 === 0;
+            const angle = phase + (i + Math.random() * 0.8) * 2 * Math.PI / count;
+            const speed = radius * (inner ? 0.85 : 1.5) * (1 + Math.random() * 0.4);
+            const lifetime = (inner ? 0.85 : 1.45) + Math.random() * 0.85;
+            spark.animate(sparkFrames(angle, speed, lifetime), {
+                duration: lifetime * 1000,
+                delay: 40 + Math.random() * 90,
+            });
+        }
+    }
+
     const DECOR = {
+        fireworks(layer, signal) {
+            foregroundParallax(layer, signal);
+            const shell = document.createElement("div");
+            shell.className = "firework";
+            layer.appendChild(shell);
+            const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+            const accents = ["#ff5264", "#c9b7ff", "#ff8460"];
+            let index = 0;
+            let timer;
+            function schedule() {
+                clearTimeout(timer);
+                shell.replaceChildren();
+                if (signal.aborted || document.hidden || motion.matches) return;
+                shell.dataset.spot = String(index);
+                burstFirework(shell, accents[index]);
+                index = (index + 1) % accents.length;
+                timer = setTimeout(schedule, 5200 + Math.random() * 1800);
+            }
+            document.addEventListener("visibilitychange", schedule, { signal });
+            motion.addEventListener("change", schedule, { signal });
+            signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+            // Wait until the seasonal layer is mounted before measuring the burst.
+            timer = setTimeout(schedule, 400);
+        },
+
+        // Scatter two passes across the page so narrow layouts can hide the second.
+        // Start mid-flight and let CSS loop each flake at its own pace.
+        snowfall(layer, signal) {
+            foregroundParallax(layer, signal);
+
+            for (let i = 0; i < 18; i++) {
+                const flake = document.createElement("span");
+                const x = ((i % 9) + Math.random()) / 9;
+                const depth = Math.random();
+                const duration = 24 - depth * 12;
+                flake.style.left = `${x * 100}%`;
+                flake.style.width = `${1.5 + depth * 2}px`;
+                flake.style.setProperty("--drift", `${Math.random() * 96 - 48}px`);
+                flake.style.setProperty("--brightness", String((0.3 + depth * 0.4) *
+                    (Math.abs(x - 0.5) < 0.22 ? 0.45 : 1)));
+                flake.style.animationDuration = `${duration}s`;
+                flake.style.animationDelay = `${-Math.random() * duration}s`;
+                layer.appendChild(flake);
+            }
+        },
+
         // Now and then (1% a second, so about once every couple of minutes) a spider crawls over the
         // corner blob. Between crawls nothing runs but this one cheap roll.
         blobSpider(layer, signal) {
@@ -437,6 +573,20 @@ window.EFTForge = window.EFTForge || {};
         return !!season && !dismissed(season);
     };
 
+    // Remember the first display even when the player leaves the theme on.
+    function showHint(openAbout) {
+        if (!active || read(HINT_KEY)) return;
+        const { t } = EFTForge.lang;
+        const desktop = EFTForge.config.IS_DESKTOP;
+        showToast(t("season.hintTitle"), t(desktop ? "season.hintDesktop" : "season.hintWeb"),
+            0, "#f5c542", [
+                { label: t("season.turnOff"), onClick: () => setEnabled(false) },
+                { label: t(desktop ? "stg.title" : "btn.about"),
+                    onClick: desktop ? () => EFTForge.desktopSettings.showPanel() : openAbout },
+            ], true, "season-hint");
+        try { localStorage.setItem(HINT_KEY, "1"); } catch {}
+    }
+
     // Turn the running season on or off, and switch the page over right away. Off only
     // covers this run of it, so the next one shows again.
     function setEnabled(on) {
@@ -447,6 +597,7 @@ window.EFTForge = window.EFTForge || {};
             else localStorage.setItem(DISMISS_KEY, runKey(season));
         } catch {}
         active = resolve();
+        if (!active) dismissToast(document.querySelector('.toast.show[data-toast-category="season-hint"]'));
         applyAttribute();
         unmountDecor();
         mountDecor();
@@ -462,7 +613,7 @@ window.EFTForge = window.EFTForge || {};
         if (!el || !season) return;
         const { t } = EFTForge.lang;
         const lang = EFTForge.state?.lang === "zh" ? "zh" : "en";
-        const name = `${season.name?.[lang] || season.id} ${runYear(season)}`;
+        const name = `${season.name?.[lang] || season.id} ${season.displayYear ?? season.year ?? runYear(season)}`;
         el.classList.add("season-setting");
         el.innerHTML = `
             <button type="button" class="compare-toggle season-setting-toggle">
@@ -493,6 +644,7 @@ window.EFTForge = window.EFTForge || {};
         applyText,
         enabled,
         setEnabled,
+        showHint,
         mountSetting,
     };
 })();
