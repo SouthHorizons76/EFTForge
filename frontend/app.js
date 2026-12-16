@@ -789,12 +789,12 @@ async function checkForUpdate() {
 
 function initTarkovClock() {
     if (_clockInterval !== null) return;
-    // Tarkov runs at 7x real time, anchored to UTC with a +3h (Moscow) offset.
+    // Tarkov runs at 7x real time, anchored to plain UTC. Until December 2026 it had a
+    // +3h (Moscow) offset on top, which BSG dropped, so the game now reads 3 hours earlier.
     // Left and right server clocks are always 12 hours apart.
-    // Derived empirically: at 12:26:30 UTC, left showed 18:05:34 => offset = +10800s.
     // Day = 05:45-21:30 per wiki (dawn/sunset), using round boundaries for the indicator.
-    const LEFT_OFFSET_MS  = 10_800_000; // +3 h
-    const RIGHT_OFFSET_MS = 54_000_000; // +3 h + 12 h
+    const LEFT_OFFSET_MS  = 0;
+    const RIGHT_OFFSET_MS = 43_200_000; // +12 h
 
     function msToTime(ms) {
         const totalSec = Math.floor(ms / 1000);
