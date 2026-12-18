@@ -316,6 +316,43 @@ window.EFTForge.atlasMode = (function () {
        way in: /atlas/image-gen works for anyone with the link, and shows its own button. Added
        here rather than in every page's header, like Docs. */
 
+    // the Database button: on the Database pages always, elsewhere once the admin switches it on
+    const DATA_ENTRY_API = '/atlas/api/data/entry';
+    const DATA_STATE_STORAGE = 'eftforge_atlas_data_entry';   // this tab's last answer
+    let _dataShown = false;
+
+    async function checkData() {
+        try {
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${DATA_ENTRY_API}`, { cache: 'no-store' });
+            if (!res.ok) return;
+            _dataShown = Boolean((await res.json()).shown);
+            try { sessionStorage.setItem(DATA_STATE_STORAGE, _dataShown ? '1' : '0'); } catch { /* asked again next page */ }
+            render();
+        } catch { /* can't tell: keep what we knew */ }
+    }
+
+    function renderDataButton() {
+        const nav = document.querySelector('.atlas-header-pages');
+        if (!nav || _opts.page === 'data') return;   // its own pages carry it in their markup
+        let btn = /** @type {HTMLAnchorElement | null} */ (nav.querySelector('[data-atlas-page="data"]'));
+        if (!_dataShown) {
+            if (btn) btn.remove();
+            return;
+        }
+        if (btn) return;
+        btn = document.createElement('a');
+        btn.className = 'header-nav-btn atlas-page-btn';
+        btn.href = '/atlas/data';
+        btn.dataset.atlasPage = 'data';
+        btn.innerHTML = '<span class="header-nav-btn-icon"><svg width="18" height="18" viewBox="0 0 18 18" fill="none"'
+            + ' xmlns="http://www.w3.org/2000/svg"><ellipse cx="9" cy="4.5" rx="5.5" ry="2" stroke="currentColor"'
+            + ' stroke-width="1.6"/><path d="M3.5 4.5v9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2v-9" stroke="currentColor"'
+            + ' stroke-width="1.6"/><path d="M3.5 9c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" stroke="currentColor"'
+            + ' stroke-width="1.6"/></svg></span><span class="profile-nav-label"></span>';
+        // after Stats, before Image Gen and Docs
+        nav.insertBefore(btn, nav.querySelector('[data-atlas-page="imagegen"]') || nav.querySelector('[data-atlas-page="docs"]'));
+    }
+
     const IMAGE_GEN_ENTRY_API = '/atlas/api/image-gen/entry';
     const IMAGE_GEN_STATE_STORAGE = 'eftforge_atlas_image_gen_entry';   // this tab's last answer
     let _imageGenShown = false;
@@ -440,6 +477,7 @@ window.EFTForge.atlasMode = (function () {
     function render() {
         const s = /** @type {Record<string, string>} */ (STRINGS[lang()]);
         fillSizeOptions();
+        renderDataButton();
         renderImageGenButton();
         renderDocsButton();
         const root = document.getElementById('atlas-mode-switch');
@@ -557,12 +595,14 @@ window.EFTForge.atlasMode = (function () {
         // the last answer shows the Docs button at once
         try { _docs = JSON.parse(sessionStorage.getItem(DOCS_STATE_STORAGE) || 'null'); } catch { /* none */ }
         try { _statsShown = sessionStorage.getItem(STATS_STATE_STORAGE) === '1'; } catch { /* none */ }
+        try { _dataShown = sessionStorage.getItem(DATA_STATE_STORAGE) === '1'; } catch { /* none */ }
         try { _imageGenShown = sessionStorage.getItem(IMAGE_GEN_STATE_STORAGE) === '1'; } catch { /* none */ }
         startStatus();
         render();
         // the change tracker asks once the server has answered for its key, the guide's page has it anyway
         if (_opts.page !== 'changes' && _opts.page !== 'docs') checkDocs();
         checkStats();
+        checkData();
         checkImageGen();
         return current;
     }

@@ -312,3 +312,12 @@ def test_the_api_guide_is_served(data):
     assert docs["rev"] and docs["html"]["en"] and docs["html"]["zh"]
     assert "/atlas/api/data/{game}/record" in docs["html"]["en"]
     assert response.headers["Cache-Control"].startswith("public")
+
+
+def test_the_header_button_follows_the_admin_switch(data, tmp_path, monkeypatch):
+    monkeypatch.setattr(data.mod, "ENTRY_FILE", str(tmp_path / "atlas_data_shown"))
+    assert data.mod.data_entry(Response()) == {"shown": False}
+    assert data.mod.admin_set_data_entry(True) == {"shown": True}
+    assert data.mod.data_entry(Response()) == {"shown": True}
+    assert data.mod.admin_set_data_entry(False) == {"shown": False}
+    assert data.mod.admin_get_data_entry() == {"shown": False}

@@ -32,6 +32,10 @@ own site's server's alike (the API, as the guide at /atlas/data/api says: backen
 data_api_docs.json, served by GET /atlas/api/data/docs; keep it true of the routes, and bump
 its `rev` when it changes). No Atlas key opens it; the admin key does, for the maintainer, with
 no allowance. Nothing is cached: the routes answer `private, no-store`.
+
+The header's Database button is hidden on the other Atlas pages until the admin switches it on
+with POST /admin/atlas/data-entry (a flag file, RUNTIME_DIR/atlas_data_shown, read by
+GET /atlas/api/data/entry).
 """
 
 import json
@@ -42,7 +46,7 @@ import threading
 import time
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
 
 from config import RUNTIME_DIR
 from routers.shared import require_admin
@@ -883,3 +887,41 @@ def data_docs(response: Response):
         raise HTTPException(status_code=503, detail="The guide is not available")
     response.headers["Cache-Control"] = "public, max-age=300"
     return docs
+
+
+# ---------------------------------------------------
+# Header button
+# ---------------------------------------------------
+
+
+# the header's Database button shows on every Atlas page once the admin switches it on; the
+# page itself stays open to anyone with the link (its card tells non supporters how to join)
+ENTRY_FILE = os.path.join(RUNTIME_DIR, "atlas_data_shown")
+
+
+def entry_shown() -> bool:
+    return os.path.isfile(ENTRY_FILE)
+
+
+@router.get("/atlas/api/data/entry")
+def data_entry(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"shown": entry_shown()}
+
+
+@router.get("/admin/atlas/data-entry", dependencies=[Depends(require_admin)])
+def admin_get_data_entry():
+    return {"shown": entry_shown()}
+
+
+@router.post("/admin/atlas/data-entry", dependencies=[Depends(require_admin)])
+def admin_set_data_entry(shown: bool = Body(..., embed=True)):
+    if shown:
+        os.makedirs(os.path.dirname(ENTRY_FILE) or ".", exist_ok=True)
+        open(ENTRY_FILE, "w").close()
+    else:
+        try:
+            os.remove(ENTRY_FILE)
+        except FileNotFoundError:
+            pass
+    return {"shown": shown}
