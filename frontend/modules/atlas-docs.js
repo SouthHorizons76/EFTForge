@@ -9,7 +9,8 @@ window.EFTForge = window.EFTForge || {};
    change tracker draws its changes.
    The same page draws the image generator's API guide for supporters' sites at
    /atlas/image-gen/api (data-docs="imagegen" on #atlas-docs-app), from
-   /atlas/api/image-gen/docs (routers/atlas_image_gen.py).
+   /atlas/api/image-gen/docs (routers/atlas_image_gen.py), and the database's at /atlas/data/api
+   (data-docs="data"), from /atlas/api/data/docs (routers/atlas_data.py).
 ============================================================ */
 
 window.EFTForge.atlasDocs = (function () {
@@ -31,6 +32,13 @@ window.EFTForge.atlasDocs = (function () {
             page: 'imagegen',
             en: { pageTitle: 'Atlas - Image Generator API', title: 'Image Generator API' },
             zh: { pageTitle: 'Atlas - 图像生成器 API', title: '图像生成器 API' },
+        },
+        data: {
+            api: '/atlas/api/data/docs',
+            seen: 'eftforge_atlas_data_docs_seen',
+            page: 'data',
+            en: { pageTitle: 'Atlas - Database API', title: 'Database API' },
+            zh: { pageTitle: 'Atlas - 数据库 API', title: '数据库 API' },
         },
     };
     let _guide = GUIDES.keys;

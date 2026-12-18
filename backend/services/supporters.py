@@ -1,5 +1,6 @@
-"""Atlas supporters: who has paid for the supporter features (the image generator's PMC tab first),
-until when, and the keys they unlock them with.
+"""Atlas supporters: who has paid for the supporter features (the image generator's Character tab
+and the database, routers/atlas_data.py, both on one subscription, each with its API for a
+supporter's own site), until when, and the keys they unlock them with.
 
 A supporter pays for Atlas' plan on Afdian (services/afdian.py). We never trust what a webhook says
 about an order: every order we count was read back from Afdian's query-order. Each paid order
@@ -73,6 +74,10 @@ AVATAR_WINDOWS = ((60, 120), (3600, 2000), (86400, 10000))
 # Characters set up (a spec made, nothing drawn yet: every preset picked and every change in
 # the custom builder): cheap, but each is a small file kept on disk
 CHARACTER_WINDOWS = ((60, 120), (3600, 2000), (86400, 10000))
+# Database requests (routers/atlas_data.py): every one counts, the page's and a site's server's
+# alike, since each reads the index and a record can be half a megabyte on a 4 Mbps line. Loose
+# enough for someone browsing by hand, arrow key previews included
+DATA_WINDOWS = ((60, 120), (3600, 3000), (86400, 15000))
 # A key draws one new picture at a time (a site's server calling the API included), so no one key
 # fills the 3D render service's queue, which draws one picture at a time for everyone. A slot
 # whose drawing never ended (a worker killed mid render) frees itself after this long.
@@ -261,6 +266,11 @@ def take_avatar(supporter: int) -> None:
 def take_character(supporter: int) -> None:
     """Count one character set up against the supporter's allowance, or refuse with 429."""
     _limit(f"character:{supporter}", CHARACTER_WINDOWS)
+
+
+def take_data(supporter: int) -> None:
+    """Count one database request against the supporter's allowance, or refuse with 429."""
+    _limit(f"data:{supporter}", DATA_WINDOWS)
 
 
 # ---------- orders ----------

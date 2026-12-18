@@ -60,6 +60,8 @@ backend/data/*
 !backend/data/arena_item_images.json
 # The image generator API guide, served at /atlas/api/image-gen/docs - keep tracked
 !backend/data/image_gen_api_docs.json
+# The database API guide, served at /atlas/api/data/docs - keep tracked
+!backend/data/data_api_docs.json
 desktop/node_modules/
 frontend/node_modules/
 desktop/pyinstaller/build/

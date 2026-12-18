@@ -20,29 +20,22 @@ window.EFTForge = window.EFTForge || {};
    picture but the player's free one is drawn by /atlas/api/image-gen/body. The key goes in
    X-Supporter-Key.
 
-   Supporters pay on Afdian (routers/atlas_image_gen.py, services/supporters.py): the page asks
-   for a claim, opens Afdian's order page carrying the claim's id, and asks after the claim with
-   its secret until the order is in, when the key comes back once and is kept here. A key can also
-   be typed in, or a new one taken with an Afdian order number (paid without our link, or a lost key).
-   Where the server can't read Afdian's orders (payments off) but knows its Afdian page, the button
-   only opens that page. Every picture is transparent, downloaded as PNG or as the WebP it is.
+   Supporters pay on Afdian (routers/atlas_image_gen.py, services/supporters.py) through the
+   shared supporter card (atlas-supporter.js), the same one and the same key the database uses:
+   alone in the gate while locked, under the controls once unlocked, with this page's own
+   words and its free way in (the players page) at its foot. Every picture is transparent,
+   downloaded as PNG or as the WebP it is.
    Everything from the server goes in through textContent, never innerHTML.
 ============================================================ */
 
 window.EFTForge.atlasImageGen = (function () {
 
     const LANG_STORAGE = 'eftforge_lang';   // shared with the rest of the site
-    const KEY_STORAGE = 'eftforge_atlas_supporter_key';
-    const CLAIM_STORAGE = 'eftforge_atlas_supporter_claim';
     const SOURCE_STORAGE = 'eftforge_atlas_ig_source';
     const CUSTOM_STORAGE = 'eftforge_atlas_ig_custom';   // the builder's character, kept across visits
     const AUTO_STORAGE = 'eftforge_atlas_ig_auto';   // the builder's regenerate after each change switch
-    const KEY_RE = /^sup_[A-Za-z0-9_-]{32}$/;
     const ACCOUNT_RE = /^[0-9]{1,12}$/;
     const NICKNAME_RE = /^[A-Za-z0-9_.-]{3,15}$/;
-    const POLL_MS = 5000;
-    const CLAIM_POLL_FOR_MS = 30 * 60 * 1000;   // how long a claim is asked after on its own
-    const CLAIM_KEEP_MS = 7 * 24 * 3600 * 1000;   // the server forgets an unpaid claim after a week
     const MODES = ['pve', 'pvp', 'arena'];
     const CLOSED = ['season'];
     const SOURCES = ['player', 'preset', 'custom'];
@@ -61,7 +54,6 @@ window.EFTForge.atlasImageGen = (function () {
         en: {
             pageTitle: 'Atlas - Image Generator',
             returnTo: 'Return to',
-            supporterTitle: 'Atlas Supporter',
             gateTitle: 'The Character generator is for Atlas supporters',
             supNone: 'The character generator draws most pictures in 3D on Atlas\' server, which takes a lot of its resources. To keep the whole project sustainable, please subscribe to Atlas on Afdian. Thank you!',
             supNonePrice: price => `The character generator draws most pictures in 3D on Atlas' server, which takes a lot of its resources. To keep the whole project sustainable, please subscribe to Atlas on Afdian for ¥${price} a month. Thank you!`,
@@ -71,29 +63,6 @@ window.EFTForge.atlasImageGen = (function () {
             supFreeAfter: '. Its character picture is drawn the same way, just with a few more steps, and for PMCs only.',
             apiNote: 'Run a site? Your subscription includes the API, for your site\'s server.',
             apiLink: 'Image Generator API',
-            supActive: date => `You're a supporter until ${date}. Thank you!`,
-            supExpired: date => `Your supporter time ended on ${date}. Renew on Afdian to keep generating.`,
-            supOff: 'Supporting isn\'t open yet.',
-            months: n => n === 1 ? '1 month' : `${n} months`,
-            monthsPrice: (n, total) => `${n === 1 ? '1 month' : `${n} months`} · ¥${total}`,
-            buy: 'Subscribe on Afdian',
-            renew: 'Renew on Afdian',
-            waiting: 'Waiting for your payment on Afdian. This page picks it up by itself once it\'s through.',
-            openAgain: 'Open the payment page again',
-            checkNow: 'Check now',
-            keyOnce: 'Your supporter key. It\'s saved in this browser; copy it somewhere safe to use it on another device.',
-            copy: 'Copy',
-            copied: 'Copied',
-            haveKey: 'I have a key or an order number',
-            useKey: 'Use key',
-            keyPlaceholder: 'sup_...',
-            redeemNote: 'Paid on Afdian without this page, or lost your key? Enter the order number (订单号) from your Afdian order. You get a new key, and any older one stops working.',
-            orderPlaceholder: 'Afdian order number',
-            redeem: 'Get key',
-            forgetKey: 'Remove the key from this browser',
-            badKey: 'That isn\'t a supporter key.',
-            unknownKey: 'That key isn\'t valid (or a newer one replaced it).',
-            badOrder: 'No Atlas Supporter order has that number.',
             characterTitle: 'Character',
             sourcePlayer: 'Player',
             sourcePreset: 'Preset',
@@ -203,7 +172,6 @@ window.EFTForge.atlasImageGen = (function () {
         zh: {
             pageTitle: 'Atlas - 图像生成器',
             returnTo: '返回',
-            supporterTitle: 'Atlas 支持者',
             gateTitle: '角色生成器为 Atlas 支持者功能',
             supNone: '角色生成器的大部分图片都在 Atlas 服务器上进行 3D 渲染，需要占用大量服务器资源。为了让整个项目能够持续运营，请在爱发电订阅支持 Atlas。感谢支持！',
             supNonePrice: price => `角色生成器的大部分图片都在 Atlas 服务器上进行 3D 渲染，需要占用大量服务器资源。为了让整个项目能够持续运营，请在爱发电订阅支持 Atlas，每月 ¥${price}。感谢支持！`,
@@ -213,29 +181,6 @@ window.EFTForge.atlasImageGen = (function () {
             supFreeAfter: '查询你的档案。那里的角色图片使用相同的渲染系统，只是多几个步骤，且仅适用于 PMC。',
             apiNote: '运营网站？订阅包含 API，可供你网站的服务器调用。',
             apiLink: '图像生成器 API',
-            supActive: date => `你是支持者，有效期至 ${date}。感谢支持！`,
-            supExpired: date => `你的支持者时长已于 ${date} 到期。在爱发电续费后即可继续生成。`,
-            supOff: '支持者功能尚未开放。',
-            months: n => `${n} 个月`,
-            monthsPrice: (n, total) => `${n} 个月 · ¥${total}`,
-            buy: '在爱发电订阅',
-            renew: '在爱发电续费',
-            waiting: '正在等待你在爱发电完成付款。付款成功后本页会自动更新。',
-            openAgain: '重新打开付款页面',
-            checkNow: '立即检查',
-            keyOnce: '这是你的支持者密钥，已保存在此浏览器中。如需在其他设备使用，请复制并妥善保存。',
-            copy: '复制',
-            copied: '已复制',
-            haveKey: '我已有密钥或订单号',
-            useKey: '使用密钥',
-            keyPlaceholder: 'sup_...',
-            redeemNote: '没有通过本页在爱发电付款，或丢失了密钥？请输入爱发电订单中的订单号。你会获得一个新密钥，旧密钥将失效。',
-            orderPlaceholder: '爱发电订单号',
-            redeem: '获取密钥',
-            forgetKey: '从此浏览器移除密钥',
-            badKey: '这不是支持者密钥。',
-            unknownKey: '该密钥无效（或已被新密钥取代）。',
-            badOrder: '没有该订单号的 Atlas 支持者订单。',
             characterTitle: '角色',
             sourcePlayer: '玩家',
             sourcePreset: '预设',
@@ -347,20 +292,9 @@ window.EFTForge.atlasImageGen = (function () {
     let _mode = 'pvp';
     /** @type {string | null} */
     let _playerId = null;   // the account the player source has on show, looked up again in another mode
-    /** @type {string | null} */
-    let _key = null;
-    /** @type {{ active: boolean, expires: number } | null} */
-    let _supporter = null;
-    /** @type {{ payments: boolean, months: number[], page: string | null, price: string | null }} */
-    let _plans = { payments: false, months: [1], page: null, price: null };
-    let _months = 1;
-    /** @type {{ id: string, secret: string, url: string, created: number } | null} */
-    let _claim = null;
-    /** @type {number | null} */
-    let _pollTimer = null;
-    let _pollUntil = 0;
+    /** @type {any} */
+    let _card = null;   // the supporter card (atlas-supporter.js)
     let _lookupSeq = 0;
-    let _checked = false;   // the key has been asked after once, so the gate or the tool can show
     let _drawSeq = 0;
     let _drawing = false;
     /** @type {string | null} */
@@ -434,11 +368,6 @@ window.EFTForge.atlasImageGen = (function () {
         } catch { /* private window: kept for this visit only */ }
     }
 
-    function dateText(seconds) {
-        return new Date(seconds * 1000).toLocaleDateString(_lang === 'zh' ? 'zh-CN' : 'en-US',
-            { year: 'numeric', month: 'short', day: 'numeric' });
-    }
-
     // The error code and wait in an API answer's detail, as the backend sends them
     async function failure(res) {
         let detail = null;
@@ -470,7 +399,8 @@ window.EFTForge.atlasImageGen = (function () {
     }
 
     function keyHeaders(extra = {}) {
-        return _key ? { ...extra, 'X-Supporter-Key': _key } : extra;
+        const key = _card ? _card.key() : null;
+        return key ? { ...extra, 'X-Supporter-Key': key } : extra;
     }
 
     function note(id, text) {
@@ -499,45 +429,22 @@ window.EFTForge.atlasImageGen = (function () {
        SUPPORTER
     =========================== */
 
-    function renderSupporter() {
-        const state = $('atlas-ig-sup-state');
-        if (_supporter && _supporter.active) state.textContent = /** @type {(d: string) => string} */ (t('supActive'))(dateText(_supporter.expires));
-        else if (_supporter) state.textContent = /** @type {(d: string) => string} */ (t('supExpired'))(dateText(_supporter.expires));
-        else if (_plans.price) state.textContent = /** @type {(p: string) => string} */ (t('supNonePrice'))(_plans.price);
-        else state.textContent = t('supNone');
-        if (!_plans.payments && !_plans.page) state.textContent += ` ${t('supOff')}`;
-        // the free way in, a note of its own at the foot of the card
-        const free = $('atlas-ig-sup-free');
-        free.hidden = Boolean(_supporter && _supporter.active);
-        if (!free.hidden) {
-            const title = document.createElement('strong');
-            title.textContent = t('supFreeTitle');
-            const link = document.createElement('a');
-            link.href = '/atlas/players';
-            link.textContent = t('supFreeLink');
-            const body = document.createElement('span');
-            body.append(t('supFreeBefore'), link, t('supFreeAfter'));
-            free.replaceChildren(title, body);
-        }
+    // The free way in, a note of its own at the foot of the card while it's locked
+    function renderFree(free, active) {
+        free.hidden = active;
+        if (active) return;
+        const title = document.createElement('strong');
+        title.textContent = t('supFreeTitle');
+        const link = document.createElement('a');
+        link.href = '/atlas/players';
+        link.textContent = t('supFreeLink');
+        const body = document.createElement('span');
+        body.append(t('supFreeBefore'), link, t('supFreeAfter'));
+        free.replaceChildren(title, body);
+    }
 
-        // with payments off the button can only open the Afdian page: no month choice to carry
-        const buy = $('atlas-ig-sup-buy');
-        buy.hidden = !_plans.payments && !_plans.page;
-        const months = $('atlas-ig-sup-months');
-        months.hidden = !_plans.payments;
-        months.replaceChildren(...(_plans.months || [1]).map(n => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'optimizer-segmented-btn' + (n === _months ? ' active' : '');
-            btn.textContent = _plans.price
-                ? /** @type {(n: number, total: string) => string} */ (t('monthsPrice'))(n, priceTimes(_plans.price, n))
-                : /** @type {(n: number) => string} */ (t('months'))(n);
-            btn.addEventListener('click', () => { _months = n; renderSupporter(); });
-            return btn;
-        }));
-        $('atlas-ig-sup-buy-btn').textContent = _supporter ? t('renew') : t('buy');
-        $('atlas-ig-sup-forget').hidden = !_key;
-        renderWait();
+    function renderSupporter() {
+        if (_card) _card.render();
         renderGate();
         renderControls();
     }
@@ -545,198 +452,16 @@ window.EFTForge.atlasImageGen = (function () {
     // Locked, the supporter card stands alone where the generator would be; unlocked, it goes
     // under the controls, and the builder's catalog is fetched
     function renderGate() {
-        const unlocked = Boolean(_supporter && _supporter.active);
+        if (!_card) return;
+        const unlocked = _card.active();
         const gate = $('atlas-ig-gate');
         const tool = $('atlas-ig-tool');
-        const card = $('atlas-ig-supporter');
+        const card = _card.node;
         if (unlocked && card.parentElement !== $('atlas-ig-controls')) $('atlas-ig-controls').append(card);
         if (unlocked) loadCatalog();
         if (!unlocked && card.parentElement !== gate) gate.prepend(card);
-        $('atlas-ig-gate-title').hidden = unlocked;
-        gate.hidden = !_checked || unlocked;
-        tool.hidden = !_checked || !unlocked;
-    }
-
-    function priceTimes(price, n) {
-        return String(Math.round(Number(price) * n * 100) / 100);
-    }
-
-    function toggleMore(open) {
-        const btn = $('atlas-ig-more-btn');
-        const show = open === undefined ? btn.getAttribute('aria-expanded') !== 'true' : open;
-        btn.setAttribute('aria-expanded', String(show));
-        $('atlas-ig-more').hidden = !show;
-        if (show) /** @type {HTMLInputElement} */ ($('atlas-ig-sup-key')).focus();
-    }
-
-    function renderWait() {
-        const wait = $('atlas-ig-sup-wait');
-        wait.replaceChildren();
-        wait.hidden = !_claim;
-        if (!_claim) return;
-        wait.append(t('waiting'), ' ');
-        const again = document.createElement('a');
-        again.href = _claim.url;
-        again.target = '_blank';
-        again.rel = 'noopener';
-        again.textContent = t('openAgain');
-        const check = document.createElement('button');
-        check.type = 'button';
-        check.className = 'atlas-ig-link-btn';
-        check.textContent = t('checkNow');
-        check.addEventListener('click', () => pollClaim());
-        wait.append(again, ' · ', check);
-    }
-
-    async function refreshSupporter() {
-        if (!_key) { _supporter = null; _checked = true; renderSupporter(); return; }
-        const res = await request('/atlas/api/supporter/me', { headers: keyHeaders() });
-        _checked = true;
-        if (res && res.ok) {
-            _supporter = await res.json();
-        } else if (res && res.status === 401) {
-            // revoked (a newer key replaced it) or never valid
-            setKey(null);
-            _supporter = null;
-        }
-        renderSupporter();
-    }
-
-    function setKey(key) {
-        _key = key;
-        writeStorage(KEY_STORAGE, key);
-    }
-
-    function showKeyOnce(key) {
-        $('atlas-ig-sup-key-text').textContent = key;
-        $('atlas-ig-sup-key-once').hidden = false;
-        $('atlas-ig-sup-key-copy').textContent = t('copy');
-    }
-
-    async function loadPlans() {
-        const res = await request('/atlas/api/supporter/plans');
-        if (res && res.ok) {
-            const plans = await res.json();
-            _plans = {
-                payments: Boolean(plans.payments),
-                months: Array.isArray(plans.months) ? plans.months : [1],
-                page: typeof plans.page === 'string' && plans.page.startsWith('https://afdian.com/') ? plans.page : null,
-                price: typeof plans.price === 'string' && /^[0-9]+(\.[0-9]+)?$/.test(plans.price) ? plans.price : null,
-            };
-            if (!_plans.months.includes(_months)) _months = _plans.months[0] || 1;
-        }
-        renderSupporter();
-    }
-
-    async function buy() {
-        if (!_plans.payments) {
-            if (_plans.page) window.open(_plans.page, '_blank', 'noopener');
-            return;
-        }
-        // opened now, inside the click, so the browser doesn't take it for a popup
-        const tab = window.open('', '_blank');
-        const res = await request('/atlas/api/supporter/claim', {
-            method: 'POST',
-            headers: keyHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ months: _months }),
-        });
-        if (!res || !res.ok) {
-            if (tab) tab.close();
-            $('atlas-ig-sup-state').textContent = errorText(res ? await failure(res) : null);
-            return;
-        }
-        const claim = await res.json();
-        _claim = { id: claim.id, secret: claim.secret, url: claim.url, created: Date.now() };
-        writeStorage(CLAIM_STORAGE, JSON.stringify(_claim));
-        if (tab) {
-            tab.opener = null;
-            tab.location.href = claim.url;
-        }
-        startPolling();
-        renderWait();
-    }
-
-    function startPolling() {
-        _pollUntil = Date.now() + CLAIM_POLL_FOR_MS;
-        if (_pollTimer === null) _pollTimer = window.setInterval(() => {
-            if (Date.now() > _pollUntil) stopPolling();
-            else pollClaim();
-        }, POLL_MS);
-    }
-
-    function stopPolling() {
-        if (_pollTimer !== null) window.clearInterval(_pollTimer);
-        _pollTimer = null;
-    }
-
-    async function pollClaim() {
-        if (!_claim) return;
-        const claim = _claim;
-        const res = await request('/atlas/api/supporter/claim/status', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: claim.id, secret: claim.secret }),
-        });
-        if (!res) return;
-        if (res.status === 404) {
-            // the server has forgotten it (never paid within a week)
-            dropClaim();
-            return;
-        }
-        if (!res.ok) return;
-        const status = await res.json();
-        if (status.state !== 'paid') return;
-        if (status.key) {
-            setKey(status.key);
-            showKeyOnce(status.key);
-        }
-        dropClaim();
-        refreshSupporter();
-    }
-
-    function dropClaim() {
-        _claim = null;
-        writeStorage(CLAIM_STORAGE, null);
-        stopPolling();
-        renderWait();
-    }
-
-    async function useKey(e) {
-        e.preventDefault();
-        const input = /** @type {HTMLInputElement} */ ($('atlas-ig-sup-key'));
-        const key = input.value.trim();
-        if (!KEY_RE.test(key)) { $('atlas-ig-sup-state').textContent = t('badKey'); return; }
-        const res = await request('/atlas/api/supporter/me', { headers: { 'X-Supporter-Key': key } });
-        if (res && res.ok) {
-            setKey(key);
-            input.value = '';
-            _supporter = await res.json();
-            renderSupporter();
-        } else {
-            $('atlas-ig-sup-state').textContent = res && res.status === 401 ? t('unknownKey') : errorText(res ? await failure(res) : null);
-        }
-    }
-
-    async function redeem(e) {
-        e.preventDefault();
-        const input = /** @type {HTMLInputElement} */ ($('atlas-ig-sup-order'));
-        const order = input.value.trim();
-        if (!/^[0-9]{10,40}$/.test(order)) { $('atlas-ig-sup-state').textContent = t('badOrder'); return; }
-        const res = await request('/atlas/api/supporter/redeem', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ order }),
-        });
-        if (res && res.ok) {
-            const got = await res.json();
-            setKey(got.key);
-            showKeyOnce(got.key);
-            input.value = '';
-            refreshSupporter();
-        } else {
-            const err = res ? await failure(res) : null;
-            $('atlas-ig-sup-state').textContent = err && err.code === 'order' ? t('badOrder') : errorText(err);
-        }
+        gate.hidden = !_card.checked() || unlocked;
+        tool.hidden = !_card.checked() || !unlocked;
     }
 
 
@@ -834,14 +559,8 @@ window.EFTForge.atlasImageGen = (function () {
 
     // A 401 or 403 means the key went bad while the page was open: back to the gate
     function keyTrouble(err) {
-        if (err && err.status === 401) {
-            setKey(null);
-            _supporter = null;
-            renderSupporter();
-            $('atlas-ig-sup-state').textContent = t('unknownKey');
-            return true;
-        }
-        if (err && err.status === 403) { refreshSupporter(); return true; }
+        if (err && err.status === 401) { _card.rejected(); return true; }
+        if (err && err.status === 403) { _card.refresh(); return true; }
         return false;
     }
 
@@ -2060,8 +1779,6 @@ window.EFTForge.atlasImageGen = (function () {
         document.querySelectorAll('[data-atlas-text]').forEach(node => {
             node.textContent = t(/** @type {HTMLElement} */ (node).dataset.atlasText);
         });
-        /** @type {HTMLInputElement} */ ($('atlas-ig-sup-key')).placeholder = t('keyPlaceholder');
-        /** @type {HTMLInputElement} */ ($('atlas-ig-sup-order')).placeholder = t('orderPlaceholder');
         /** @type {HTMLInputElement} */ ($('atlas-ig-preset-find')).placeholder = t('presetFind');
         /** @type {HTMLInputElement} */ ($('atlas-ig-picker-find')).placeholder = t('find2');
         /** @type {HTMLInputElement} */ ($('atlas-ig-code-input')).placeholder = t('codePlaceholder');
@@ -2098,12 +1815,6 @@ window.EFTForge.atlasImageGen = (function () {
             : (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en';
         const source = readStorage(SOURCE_STORAGE);
         _source = SOURCES.includes(source || '') ? /** @type {string} */ (source) : 'player';
-        const key = readStorage(KEY_STORAGE);
-        _key = key && KEY_RE.test(key) ? key : null;
-        try {
-            const claim = JSON.parse(readStorage(CLAIM_STORAGE) || 'null');
-            if (claim && typeof claim.id === 'string' && Date.now() - claim.created < CLAIM_KEEP_MS) _claim = claim;
-        } catch { /* none */ }
         setupCustomSelect('lang-select');
         setupCustomSelect('atlas-ig-hand');
         setupCustomSelect('atlas-ig-pose');
@@ -2119,17 +1830,6 @@ window.EFTForge.atlasImageGen = (function () {
         renderModes();
 
         $('lang-select').addEventListener('change', e => setLang(/** @type {HTMLSelectElement} */ (e.target).value));
-        $('atlas-ig-sup-buy-btn').addEventListener('click', buy);
-        $('atlas-ig-more-btn').addEventListener('click', () => toggleMore());
-        $('atlas-ig-sup-key-form').addEventListener('submit', useKey);
-        $('atlas-ig-sup-redeem-form').addEventListener('submit', redeem);
-        $('atlas-ig-sup-forget').addEventListener('click', () => { setKey(null); _supporter = null; renderSupporter(); });
-        $('atlas-ig-sup-key-copy').addEventListener('click', async () => {
-            try {
-                await navigator.clipboard.writeText($('atlas-ig-sup-key-text').textContent || '');
-                $('atlas-ig-sup-key-copy').textContent = t('copied');
-            } catch { /* the key stays on screen to copy by hand */ }
-        });
         document.querySelectorAll('[data-ig-source]').forEach(b =>
             b.addEventListener('click', () => setSource(/** @type {HTMLElement} */ (b).dataset.igSource || 'player')));
         document.querySelectorAll('[data-ig-mode]').forEach(b =>
@@ -2201,15 +1901,15 @@ window.EFTForge.atlasImageGen = (function () {
         $('atlas-ig-generate').addEventListener('click', generate);
         $('atlas-ig-download-png').addEventListener('click', downloadPng);
         $('atlas-ig-download-webp').addEventListener('click', downloadWebp);
-        // back from Afdian's tab: ask after the claim right away
-        document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible' && _claim) pollClaim();
-        });
-
         renderControls();
-        loadPlans();
-        refreshSupporter();
-        if (_claim) { startPolling(); pollClaim(); }
+        _card = EFTForge.atlasSupporter.mount($('atlas-ig-gate'), {
+            lang: () => _lang,
+            text: { en: STRINGS.en, zh: STRINGS.zh },
+            apiHref: '/atlas/image-gen/api',
+            renderFoot: renderFree,
+            onChange: () => { renderGate(); renderControls(); },
+        });
+        renderGate();
     }
 
     return { init };

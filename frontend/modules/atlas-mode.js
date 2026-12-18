@@ -30,16 +30,16 @@ window.EFTForge.atlasMode = (function () {
     const TRACKERS = { pve: '/atlas/pve', pvp: '/atlas/pvp', season: '/atlas', arena: '/atlas/arena' };
 
     const STRINGS = {
-        en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena',
+        en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena', main: 'Main',
               label: 'Game mode', soon: 'Coming soon', closed: 'This season has ended', unsupported: 'Unsupported',
-              changes: 'Changes', servers: 'Servers', players: 'Players', stats: 'Stats', imagegen: 'Character Builder', docs: 'Docs', docsNew: 'New',
+              changes: 'Changes', servers: 'Servers', players: 'Players', stats: 'Stats', data: 'Database', imagegen: 'Character Builder', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
               allModes: 'The status page covers every game mode',
               docsModes: 'This guide covers every game mode',
               sizeAuto: 'Auto', sizeLabel: 'Interface size', menu: 'Menu', menuClose: 'Close menu' },
-        zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场',
+        zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场', main: '本体',
               label: '游戏模式', soon: '即将推出', closed: '本赛季已结束', unsupported: '不支持',
-              changes: '变动', servers: '服务器', players: '玩家', stats: '统计', imagegen: '人物生成', docs: '文档', docsNew: '更新',
+              changes: '变动', servers: '服务器', players: '玩家', stats: '统计', data: '数据库', imagegen: '人物生成', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
               allModes: '状态页面涵盖所有游戏模式',
               docsModes: '本说明涵盖所有游戏模式',
@@ -480,7 +480,8 @@ window.EFTForge.atlasMode = (function () {
 
     function pick(mode) {
         if (mode === _opts.current) return;
-        writeStorage(MODE_STORAGE, mode);
+        // a page's own choice that isn't a game mode (the data manager's Main) isn't remembered
+        if (MODES.includes(mode)) writeStorage(MODE_STORAGE, mode);
         _opts.current = mode;
         render();
         if (_opts.onSelect) _opts.onSelect(mode);
@@ -496,7 +497,7 @@ window.EFTForge.atlasMode = (function () {
      * Sets the header up for this page.
      * @param {{ page?: string, current?: string | null, links?: Record<string, string>,
      *           available?: string[], closed?: string[], unsupported?: string[], onSelect?: (mode: string) => void, locked?: string }} [options]
-     *   page: 'changes', 'servers', 'players', 'stats' or 'imagegen' lights that button up;
+     *   page: 'changes', 'servers', 'players', 'stats', 'data' or 'imagegen' lights that button up;
      *   current: the mode this page shows (a change tracker knows it from its path);
      *   left out, the remembered one if the page has it, else none;
      *   closed: modes greyed out because their servers have closed (a season that ended), said on hover;
@@ -514,7 +515,7 @@ window.EFTForge.atlasMode = (function () {
         }
         _opts = { page: options.page || '', current, links, available, closed: options.closed || [], unsupported: options.unsupported || [], onSelect: options.onSelect || null, locked: options.locked || '' };
         // a page that shows one mode makes it the remembered one, so the next page opens on it
-        if (current) writeStorage(MODE_STORAGE, current);
+        if (current && MODES.includes(current)) writeStorage(MODE_STORAGE, current);
 
         const root = document.getElementById('atlas-mode-switch');
         if (root) {

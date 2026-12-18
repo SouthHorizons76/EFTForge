@@ -33,6 +33,8 @@ PAGES = [
     FRONTEND_DIR / "atlas" / "status" / "index.html",
     FRONTEND_DIR / "atlas" / "docs" / "index.html",
     FRONTEND_DIR / "atlas" / "stats" / "index.html",
+    FRONTEND_DIR / "atlas" / "data" / "index.html",
+    FRONTEND_DIR / "atlas" / "data" / "api" / "index.html",
     FRONTEND_DIR / "atlas" / "image-gen" / "index.html",
     FRONTEND_DIR / "atlas" / "image-gen" / "api" / "index.html",
 ]
