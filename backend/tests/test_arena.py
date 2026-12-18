@@ -151,6 +151,23 @@ def test_a_weapon_only_arena_has_is_drawn_by_kitbash(arena):
     db.close()
 
 
+def test_weapons_are_grouped_as_the_armory_files_them(arena):
+    import sync_arena
+    from game_snapshot import WEAPON_CATEGORY_BY_HANDBOOK
+    from models_items import Item
+
+    snapshot = fx.make_snapshot()
+    carbines = next(k for k, v in WEAPON_CATEGORY_BY_HANDBOOK.items() if v == "Assault carbine")
+    for entry in snapshot["arena"]["armory"]:
+        if entry["templateId"] == fx.RIFLE:
+            entry["handbookCategoryId"] = carbines
+    sync_arena.build_arena_db(snapshot)
+    db = arena["session"]()
+    # its class node says assault rifle
+    assert db.get(Item, fx.RIFLE).weapon_category == "Assault carbine"
+    db.close()
+
+
 def test_an_unchanged_snapshot_is_not_rebuilt(arena):
     import sync_arena
 
@@ -221,12 +238,11 @@ def test_routes_read_the_arena_database_when_asked(arena, monkeypatch):
     status, items = _call("/arena/items")
     assert status == 200
     assert {i["id"]: i["gear_slot"] or i["carry_kind"] for i in items}[fx.RIG] == "TacticalVest"
-    # what a worn item keeps empty, and the item slots it can't be next to while they hold
-    # something; the vest's built-in section, never empty, is a conflict with the vest itself
+    # what a worn item keeps empty; the slot ids it lists conflict with nothing, as in game
     cap = next(i for i in items if i["id"] == fx.CAP)
     assert (cap["blocks_eyewear"], cap["blocks_earpiece"], cap["blocks_facecover"]) == (True, True, False)
-    assert cap["conflicting_slots"] == [{"item": fx.VEST, "slot": "Front_plate"}]
-    assert fx.VEST in cap["conflicting_ids"]
+    assert cap["conflicting_slots"] == []
+    assert fx.VEST not in cap["conflicting_ids"]
 
 
 def test_the_main_game_never_carries_arena_fields(arena, monkeypatch, tmp_path):

@@ -24,7 +24,7 @@ window.EFTForge.tracker = (function () {
     const _WINDOW_DAYS = 7;
     const _PAGE_SIZE   = 40;   // items rendered per IntersectionObserver trigger
 
-    // Matches backend sync_tarkov_dev._NEW_ITEM_STAT - flags a row as "brand new
+    // Matches backend stat_tracker.NEW_ITEM_STAT - flags a row as "brand new
     // item" rather than a stat diff.
     const _NEW_ITEM_STAT = 'new_item';
 

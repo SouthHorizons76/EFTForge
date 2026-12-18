@@ -1181,8 +1181,8 @@ function showAboutDialog() {
                         ${t("about.dataSource")
                             .replace("{atlas}", `<a href="https://eftforge.com/atlas" target="_blank" rel="noopener noreferrer"
                            style="color:#888; text-decoration:underline; text-underline-offset:3px;">Atlas</a>`)
-                            .replace("{tarkovdev}", `<a href="https://tarkov.dev/api" target="_blank" rel="noopener noreferrer"
-                           style="color:#888; text-decoration:underline; text-underline-offset:3px;">tarkov.dev API</a>`)
+                            .replace("{tarkovdev}", `<a href="https://tarkov.dev" target="_blank" rel="noopener noreferrer"
+                           style="color:#888; text-decoration:underline; text-underline-offset:3px;">tarkov.dev</a>`)
                             .replace("{spt}", `<a href="https://github.com/SP-Tushonka" target="_blank" rel="noopener noreferrer"
                            style="color:#888; text-decoration:underline; text-underline-offset:3px;">SP-Tushonka</a>`)}
                     </p>

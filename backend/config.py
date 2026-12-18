@@ -208,8 +208,9 @@ KITBASH_RENDER_URL = os.environ.get("KITBASH_RENDER_URL", "").strip().rstrip("/"
 # data provider outside this repository. All optional. Unset, as on any machine without
 # such a provider, item data comes from tarkov.dev alone and Arena mode stays hidden.
 # Each path is a snapshot file, or a folder with index.json beside several.
-#   GAME_SNAPSHOT_PATH: the main game's. Its item stats overwrite tarkov.dev's at the end
-#   of each sync, so they're right on patch day; everything else stays tarkov.dev's.
+#   GAME_SNAPSHOT_PATH: the main game's. Its item data (stats, names, slots, conflicts,
+#   presets, armor, new items) overwrites tarkov.dev's at the end of each sync, so it's
+#   right on patch day; pictures, prices, traders and categories stay tarkov.dev's.
 #   ARENA_SNAPSHOT_PATH: Arena's. Builds the Arena item database behind ?game=arena.
 # SNAPSHOT_SOURCE_URL: a site that publishes its snapshots (routers/snapshots.py), checked
 # every few minutes for new ones, which are downloaded into DATA_DIR/snapshots and used as

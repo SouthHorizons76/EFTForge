@@ -340,6 +340,12 @@ def render_character3d(body: dict, items: dict[str, Item] | None = None) -> dict
         return None
 
 
+def _held_tpl(weapons: dict, hand: str | None) -> str | None:
+    """The template of the weapon in `hand` (a weapon slot), which some custom poses hide for."""
+    its = weapons.get(hand) if hand else None
+    return its[0].get("_tpl") if its and isinstance(its[0], dict) else None
+
+
 def keep_character3d(parts: dict, worn: list, weapons: dict, items: dict[str, Item] | None) -> dict | None:
     """Make the render service's spec for a character and keep it under SPEC_DIR by its hash:
     parts {head, body, feet}, worn the gear as SPT-format items under CHARACTER_ROOT, weapons
@@ -374,7 +380,7 @@ def keep_character3d(parts: dict, worn: list, weapons: dict, items: dict[str, It
         _store_spec(path, {**spec, "headshot": headshot})
     hand = build_images.character3d_default_hand(weapons)
     hands = [h for h in CHARACTER3D_WEAPON_SLOTS if h in weapons] + [None]
-    poses = {h or "none": build_images.character3d_poses(h, categories.get(h)) for h in hands}
+    poses = {h or "none": build_images.character3d_poses(h, categories.get(h), _held_tpl(weapons, h)) for h in hands}
     return {
         "spec": name,
         "hand": hand,
@@ -952,7 +958,7 @@ def render_job(spec: str, hand: str, pose: str) -> dict:
         held = None if hand == "none" else hand
         if held is not None and held not in job["loadout"]["weapons"]:
             raise HTTPException(status_code=404, detail="Not found")
-        offered = build_images.character3d_poses(held, categories.get(held))
+        offered = build_images.character3d_poses(held, categories.get(held), _held_tpl(job["loadout"]["weapons"], held))
         if pose != "default" and pose not in {p["id"] for p in offered if p["id"]}:
             raise HTTPException(status_code=404, detail="Not found")
         job["loadout"]["hand"] = held

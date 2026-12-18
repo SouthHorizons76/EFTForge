@@ -143,6 +143,7 @@ def test_the_main_game_snapshot_is_applied_once(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "SessionLocal", session)
     monkeypatch.setattr(snapshots, "GAME_SNAPSHOT_PATH", str(folder))
     monkeypatch.setattr(game_snapshot, "_applied_file", lambda: str(tmp_path / "applied.json"))
+    monkeypatch.setattr(game_snapshot, "_seen_file", lambda: str(tmp_path / "seen.json"))
     epochs = []
     import solver_cache_epoch
 
@@ -150,11 +151,30 @@ def test_the_main_game_snapshot_is_applied_once(tmp_path, monkeypatch):
     import ammo_chart
 
     monkeypatch.setattr(ammo_chart, "start_refresh", lambda: None)
+    # the Stat Tracker's record, as the last sync kept it, and its log
+    import database_changelog
+    import stat_tracker
+    from database_changelog import ChangelogBase
+    from models_stat_changelog import StatChangeLog
+
+    changelog_engine = create_engine(f"sqlite:///{tmp_path / 'changelog.db'}")
+    ChangelogBase.metadata.create_all(bind=changelog_engine)
+    changelog = sessionmaker(bind=changelog_engine)
+    monkeypatch.setattr(database_changelog, "ChangelogSessionLocal", changelog)
+    record = tmp_path / "stat_snapshot.json"
+    monkeypatch.setattr(stat_tracker, "SNAPSHOT_FILE", str(record))
+    with session() as db:
+        stat_tracker.save_snapshot(db)
 
     assert snapshots.apply_game_snapshot() is True
     with session() as db:
         assert db.get(Item, fx.RIFLE).weight == 3.0
     assert game_snapshot.applied_snapshot()["version"] == "0.0.0.1"
+    # logged now, not at the next sync, and kept so that sync doesn't log it again
+    with changelog() as db:
+        logged = [(r.item_id, r.stat_name, r.old_value, r.new_value, r.sync_source) for r in db.query(StatChangeLog)]
+    assert (fx.RIFLE, "weight", 2.5, 3.0, "game_snapshot") in logged
+    assert json.loads(record.read_text(encoding="utf-8"))[fx.RIFLE]["stats"]["weight"] == 3.0
     assert snapshots.apply_game_snapshot() is False
     assert epochs == [1]
 
@@ -203,3 +223,28 @@ def test_the_server_publishes_the_snapshot_it_uses(follower, tmp_path):
     assert _get("/snapshots/arena/other.json")[0] == 404
     assert _get("/snapshots/pve/index.json")[0] == 404
     assert _get("/snapshots/eft/index.json")[0] == 404
+
+
+def test_a_sync_holds_the_in_progress_file_while_it_runs(tmp_path, monkeypatch):
+    import sync_tarkov_dev
+
+    lock = tmp_path / "sync_in_progress.lock"
+    monkeypatch.setattr(sync_tarkov_dev, "SYNC_IN_PROGRESS_FILE", str(lock))
+    seen = []
+    monkeypatch.setattr(sync_tarkov_dev, "_sync_items", lambda source: seen.append(lock.exists()))
+    sync_tarkov_dev.sync_items()
+    assert seen == [True] and not lock.exists()
+
+    # the server's sync loop made it: it removes it, not us
+    lock.touch()
+    sync_tarkov_dev.sync_items()
+    assert lock.exists()
+
+    def fails(source):
+        raise RuntimeError("tarkov.dev down")
+
+    lock.unlink()
+    monkeypatch.setattr(sync_tarkov_dev, "_sync_items", fails)
+    with pytest.raises(RuntimeError):
+        sync_tarkov_dev.sync_items()
+    assert not lock.exists()

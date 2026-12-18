@@ -82,8 +82,8 @@ window.EFTForge.config = {
     BETA_KEYWORD: "vzwramw8vy5f7jhalzc3",
     BETA_NAME:    "BETA-ballistics-sim",
 
-    APP_VERSION:    "v2.4.10",
-    APP_BUILD_DATE: "2026-12-16T20:30:17.490Z", // new Date().toISOString()
+    APP_VERSION:    "v2.4.11",
+    APP_BUILD_DATE: "2026-12-18T21:44:11.608Z", // new Date().toISOString()
 
     CALIBER_DISPLAY_MAP: {
         "Caliber20x1mm":      "20x1mm disk",
@@ -124,17 +124,18 @@ window.EFTForge.config = {
         "Assault rifle":    "Assault Rifles",
         "Assault carbine":  "Assault Carbines",
         "Marksman rifle":   "Marksman Rifles",
-        "Sniper rifle":     "Sniper Rifles",
-        "Machinegun":       "Light Machine Guns",
-        "Machine gun":      "Light Machine Guns",
-        "Machine Gun":      "Light Machine Guns",
+        "Sniper rifle":     "Bolt-Action Rifles",
+        "Machinegun":       "Machine Guns",
+        "Machine gun":      "Machine Guns",
+        "Machine Gun":      "Machine Guns",
         "SMG":              "Submachine Guns",
         "Submachine gun":   "Submachine Guns",
         "Shotgun":          "Shotguns",
-        "Handgun":          "Handguns",
+        "Handgun":          "Pistols",
         "Revolver":         "Revolvers",
         "Grenade launcher": "Grenade Launchers",
         "Grenade Launcher": "Grenade Launchers",
+        "Special weapon":   "Special Weapons",
         "Primary":          "Other",
     },
 
@@ -155,6 +156,7 @@ window.EFTForge.config = {
         "Shotgun",
         "Handgun", "Revolver",
         "Grenade launcher", "Grenade Launcher",
+        "Special weapon",
         "Primary",
     ],
 

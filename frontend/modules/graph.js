@@ -424,7 +424,7 @@ function _renderGraphSearchResults(panel, query) {
         "Assault rifle", "Assault carbine", "Marksman rifle", "Sniper rifle",
         "SMG", "Submachine gun", "Shotgun", "Handgun", "Revolver",
         "Machinegun", "Machine gun", "Machine Gun",
-        "Grenade launcher", "Grenade Launcher", "Primary",
+        "Grenade launcher", "Grenade Launcher", "Special weapon", "Primary",
     ];
 
     const selIds = new Set(_graphCustomItems.map(ci => ci.customId));

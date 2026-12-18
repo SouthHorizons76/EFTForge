@@ -40,7 +40,18 @@ from sqlalchemy import inspect, text
 from config import ARENA_SNAPSHOT_PATH
 from database import Base, engine
 from database_arena import ArenaBase, ArenaSessionLocal, arena_engine
-from game_snapshot import AMMO, WEAPON, GameData, SnapshotError, file_stamp, load_snapshot, pick_snapshot_file
+from game_snapshot import (
+    AMMO,
+    BUILT_IN_INSERTS,
+    UNKNOWN_IMAGE_512,
+    WEAPON,
+    GameData,
+    SnapshotError,
+    asset_link,
+    file_stamp,
+    load_snapshot,
+    pick_snapshot_file,
+)
 from models_arena import ArenaItem, ArenaSetting
 from models_armor import ArmorDefaultInsert, ArmorPiece, ArmorPlateSlot, BotHealth
 from models_item_offers import ItemOffer
@@ -51,8 +62,6 @@ from models_traders import Trader
 from models_weapon_presets import WeaponDefaultPreset
 
 logger = logging.getLogger(__name__)
-
-ASSET_BASE = "https://assets.tarkov.dev"
 
 # The game's EArenaPresetClass name of each preset type a player can build for. The
 # boundaries are keyed by that name and the items by the type's id, and the data never
@@ -78,16 +87,9 @@ BLAST_GANG_ONLY = "blastgang"
 
 # Bumped whenever this file builds the database differently, so a deploy rebuilds it from the
 # snapshot it already has instead of waiting for new game data
-BUILD_VERSION = 8
+BUILD_VERSION = 10
 
 IMAGE_OVERRIDES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "arena_item_images.json")
-
-# tarkov.dev's placeholder for an item it has no picture of; a weapon showing it is drawn by
-# Kitbash! (routers/guns.py), as in the main game's builder
-UNKNOWN_IMAGE_512 = f"{ASSET_BASE}/unknown-item-512.webp"
-
-# The class of the armor sections built into a vest or helmet
-BUILT_IN_INSERTS = "BuiltInInserts"
 
 # What we keep of tarkov.db's row for an item both databases know
 _BORROWED_COLUMNS = (
@@ -135,8 +137,7 @@ PRESET_SLOTS = (
 )
 
 
-def _asset(item_id: str, kind: str) -> str:
-    return f"{ASSET_BASE}/{item_id}-{kind}.webp"
+_asset = asset_link
 
 
 def _image_overrides() -> dict:
@@ -271,7 +272,9 @@ def _item_row(data: GameData, item_id: str, borrowed: dict | None, columns: list
     row["icon_link"] = row["icon_link"] or _asset(item_id, "icon")
     row["base_image_link"] = row["base_image_link"] or _asset(item_id, "base-image")
     if is_weapon:
-        row["weapon_category"] = row["weapon_category"] or data.weapon_category(item_id)
+        row["weapon_category"] = (
+            data.handbook_weapon_category(item_id) or row["weapon_category"] or data.weapon_category(item_id)
+        )
         row["weapon_skill"] = data.weapon_skill(item_id)
         # Only the main game's weapons have tarkov.dev pictures: an Arena only one gets the
         # placeholder, which sends it to Kitbash!

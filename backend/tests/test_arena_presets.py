@@ -322,10 +322,15 @@ def test_a_shop_builds_range_counts(arena):  # noqa: F811
 def test_a_shop_boards_gear_conflicts_count(arena):  # noqa: F811
     from routers.arena_presets import BLAST_GANG
 
+    from models_items import Item
+
     arena_db = arena["session"]()
     shop = _shop()
-    # the cap can't be worn with the vest the attack side's armor slot holds
+    # the game data's cap lists only slot ids, which conflict with nothing in game
     shop["attack"]["gear"]["Headwear"] = fx.CAP
+    assert _problems(arena_db, BLAST_GANG, shop) == []
+    # an item it lists can't be worn with it
+    arena_db.get(Item, fx.CAP).conflicting_item_ids = fx.VEST
     assert _problems(arena_db, BLAST_GANG, shop) == ["conflict"]
     # an emptied cap slot wears nothing to clash with
     shop["attack"]["gear"]["Headwear"] = ""

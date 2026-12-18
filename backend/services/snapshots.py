@@ -160,8 +160,21 @@ def apply_game_snapshot() -> bool:
 
     if sync.is_sync_running():
         return False  # the sync applies it itself when it finishes
+    import stat_tracker
+    from database_changelog import ChangelogSessionLocal
+
+    # the tracked stats as the last sync or apply kept them, so the Stat Tracker logs this
+    # change now, when the game data has it, rather than at the next tarkov.dev sync
+    before = stat_tracker.load_snapshot()
     with SessionLocal() as db:
         apply_to_main_db(db, file_path)
+        try:
+            with ChangelogSessionLocal() as changelog_db:
+                logged = stat_tracker.record(db, changelog_db, before, "game_snapshot")
+            if logged:
+                _logger.info("Snapshots: logged %d stat change(s) from the game data.", logged)
+        except Exception as exc:  # the data is applied either way
+            _logger.warning("Snapshots: could not log the stat changes: %s", exc)
     from ammo_chart import start_refresh
     from services.solver_cache import clear_solver_caches
     from solver_cache_epoch import bump_solver_cache_epoch

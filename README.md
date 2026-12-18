@@ -15,7 +15,7 @@
 
 ---
 
-Use it at **[eftforge.com](https://eftforge.com)**. Item stats come straight from the game's own data through [Atlas](https://eftforge.com/atlas), so they're right on patch day. Prices, images, translations and attachment slots come from [tarkov.dev](https://tarkov.dev), with complementary data from [SP-Tushonka](https://github.com/SP-Tushonka). Arena runs on Atlas data alone.
+Use it at **[eftforge.com](https://eftforge.com)**. Item data comes from [Atlas](https://eftforge.com/atlas). Prices and images come from [tarkov.dev](https://tarkov.dev), with complementary data from [SP-Tushonka](https://github.com/SP-Tushonka). Arena runs on Atlas data alone.
 
 ## Kitbash!
 

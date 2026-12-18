@@ -81,6 +81,7 @@ window.EFTForge.arenaLoadout = (function () {
         { key: 'shotguns', cats: ['Shotgun'] },
         { key: 'grenade-launchers', cats: ['Grenade launcher', 'Grenade Launcher'] },
         { key: 'pistols', cats: ['Handgun', 'Revolver'] },
+        { key: 'special-weapons', cats: ['Special weapon'] },
     ];
 
     // The Atlas Arena board (atlas-lookup.js): 125 px slots with a 131 by 20 header bar 22 above,

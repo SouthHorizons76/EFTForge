@@ -682,8 +682,12 @@ def character3d_key(spec: dict) -> str:
     ).hexdigest()
 
 
-def character3d_poses(hand: str | None, category: str | None = None) -> list:
-    return _kitbash_character().poses_3d(hand, category)
+def character3d_poses(hand: str | None, category: str | None = None, tpl: str | None = None) -> list:
+    try:
+        return _kitbash_character().poses_3d(hand, category, tpl)
+    except TypeError:
+        # a Kitbash! checkout from before poses hid for a template
+        return _kitbash_character().poses_3d(hand, category)
 
 
 def character3d_default_hand(weapons: dict) -> str | None:

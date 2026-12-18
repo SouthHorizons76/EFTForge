@@ -32,6 +32,42 @@ def test_weapon_columns_follow_the_tarkov_dev_sync(data):
     assert data.weapon_category(fx.PISTOL) == "Handgun"
 
 
+def _handbook_id(category):
+    """The handbook category the game files `category` guns under (the code's own table)."""
+    from game_snapshot import WEAPON_CATEGORY_BY_HANDBOOK
+
+    return next(k for k, v in WEAPON_CATEGORY_BY_HANDBOOK.items() if v == category)
+
+
+def _with_handbook(snap, **placed):
+    snap["handbook"] = {"categories": {}, "items": {fx.__dict__[k]: _handbook_id(v) for k, v in placed.items()}}
+    return snap
+
+
+def test_weapon_groups_follow_the_handbook_over_the_class():
+    # the rifle's class node says assault rifle, its handbook category carbine
+    data = GameData(_with_handbook(fx.make_snapshot(), RIFLE="Assault carbine", PISTOL="Special weapon"))
+    assert data.weapon_category(fx.RIFLE) == data.handbook_weapon_category(fx.RIFLE) == "Assault carbine"
+    assert data.weapon_category(fx.PISTOL) == "Special weapon"
+    # the skill still comes from the class
+    assert data.weapon_skill(fx.RIFLE) == "Assault"
+    # a mod is never grouped, wherever the handbook files it
+    assert data.handbook_weapon_category(fx.GRIP_A) is None
+
+
+def test_weapons_the_handbook_misses_fall_back_to_their_class(data):
+    assert data.handbook_weapon_category(fx.RIFLE) is None
+    assert data.weapon_category(fx.RIFLE) == "Assault rifle"
+
+
+def test_arena_takes_the_armory_handbook_category():
+    snap = fx.make_snapshot()
+    for entry in snap["arena"]["armory"]:
+        if entry["templateId"] == fx.RIFLE:
+            entry["handbookCategoryId"] = _handbook_id("Marksman rifle")
+    assert GameData(snap).weapon_category(fx.RIFLE) == "Marksman rifle"
+
+
 def test_a_default_ammo_that_is_no_round_is_left_out(data):
     assert "default_ammo_id" not in data.item_columns(fx.PISTOL)
 
@@ -98,10 +134,10 @@ def test_armor(data):
         False,
     )
     assert "blocks_eyewear" not in data.item_columns(fx.RIG)
-    # a section that's never empty is a conflict with the item holding it; a plate slot
-    # stays a slot conflict, which only counts while it holds something
-    assert data.conflicts(fx.CAP) == ([fx.VEST], [fx.S_VEST_FRONT])
-    assert cap["conflicting_worn_slots"] == f"{fx.VEST}:Front_plate"
+    # the game matches conflict entries against items only, so the slot ids the cap lists
+    # (the vest's built-in section and its plate slot) conflict with nothing
+    assert data.conflicts(fx.CAP) == ([], [])
+    assert "conflicting_worn_slots" not in cap
     pieces, plate_slots, defaults = data.armor_rows()
     soft = next(p for p in pieces if p["holder_item_id"] == fx.VEST)
     assert (soft["slot_name_id"], soft["insert_item_id"], soft["armor_class"]) == (
@@ -126,8 +162,10 @@ def test_slots_resolve_classes_and_skip_armor_sections(data):
     assert data.slots(fx.VEST) == []
 
 
-def test_conflicts_split_items_from_slots(data):
-    assert data.conflicts(fx.GRIP_A) == ([], [fx.S_SIGHT])
+def test_conflicts_match_items_and_classes_never_slots(data):
+    # a slot id matches no item in game
+    assert data.conflicts(fx.GRIP_A) == ([], [])
+    # a class matches every item under it
     items, slots = data.conflicts(fx.BARREL)
     assert set(items) == {fx.GRIP_A, fx.GRIP_B} and slots == []
 
@@ -188,16 +226,22 @@ def main_db(tmp_path, monkeypatch):
 
     import config
     from database import Base
+    from models_armor import ArmorPiece
     from models_items import Item
+    from models_slot_allowed import SlotAllowedItem
+    from models_slots import Slot
+    from models_weapon_presets import WeaponDefaultPreset
 
     engine = create_engine("sqlite://")
     Base.metadata.create_all(bind=engine)
     db = sessionmaker(bind=engine)()
+    only_dev = "f" * 24
     db.add_all(
         [
             Item(
                 id=fx.RIFLE,
                 name="tarkov.dev rifle",
+                name_zh="tarkov.dev 步枪",
                 weight=2.5,
                 ergonomics_modifier=45,
                 base_ergonomics=45,
@@ -205,12 +249,28 @@ def main_db(tmp_path, monkeypatch):
                 recoil_horizontal=290,
                 is_weapon=True,
                 icon_link="dev-icon",
+                image_512_link="dev-512",
+                weapon_category="Assault rifle",
                 factory_attachment_ids=f"{fx.RIFLE},{fx.GRIP_A}",
                 trader_price=1000,
             ),
-            Item(id=fx.GRIP_A, name="tarkov.dev grip", weight=0.1, ergonomics_modifier=8, recoil_modifier=-0.01),
+            Item(
+                id=fx.GRIP_A,
+                name="tarkov.dev grip",
+                weight=0.1,
+                ergonomics_modifier=8,
+                recoil_modifier=-0.01,
+                conflicting_item_ids=only_dev,
+            ),
             # what the game data doesn't know stays as tarkov.dev has it
-            Item(id="f" * 24, name="only on tarkov.dev", weight=9.0),
+            Item(id=only_dev, name="only on tarkov.dev", weight=9.0),
+            # tarkov.dev's slots: one the game no longer has, and one on an item only it knows
+            Slot(id="d" * 24, parent_item_id=fx.RIFLE, slot_name="Old", slot_game_name="mod_old"),
+            Slot(id="e" * 24, parent_item_id=only_dev, slot_name="Kept", slot_game_name="mod_kept"),
+            SlotAllowedItem(slot_id="d" * 24, allowed_item_id=fx.GRIP_A),
+            SlotAllowedItem(slot_id="e" * 24, allowed_item_id=fx.GRIP_A),
+            WeaponDefaultPreset(weapon_id=fx.RIFLE, preset_id="c" * 24),
+            ArmorPiece(holder_item_id=only_dev, slot_name_id=None, armor_class=2),
         ]
     )
     db.commit()
@@ -220,24 +280,141 @@ def main_db(tmp_path, monkeypatch):
     import game_snapshot
 
     monkeypatch.setattr(game_snapshot, "_applied_file", lambda: str(tmp_path / "applied.json"))
+    monkeypatch.setattr(game_snapshot, "_seen_file", lambda: str(tmp_path / "seen.json"))
     yield db, Item
     db.close()
 
 
-def test_the_main_game_takes_the_snapshot_stats_and_keeps_the_rest(main_db):
+def _everything_is_new(tmp_path, **seen):
+    """A record of the snapshot's missing items in which only `seen` were met before."""
+    _write(tmp_path / "seen.json", {"first_seen": seen})
+
+
+def test_the_main_game_takes_the_snapshot_data_and_keeps_the_rest(main_db):
     import sync_tarkov_dev
 
     db, Item = main_db
     sync_tarkov_dev._apply_game_snapshot(db)
     rifle = db.get(Item, fx.RIFLE)
     assert (rifle.weight, rifle.base_ergonomics, rifle.recoil_vertical) == (3.0, 50, 120)
-    # names, images and prices stay tarkov.dev's
-    assert (rifle.name, rifle.icon_link, rifle.trader_price) == ("tarkov.dev rifle", "dev-icon", 1000)
-    # the factory figures follow the new part stats
+    # names are the game's
+    assert (rifle.name, rifle.short_name, rifle.name_zh) == ("Test rifle", "TR-1", "测试步枪")
+    # images and prices stay tarkov.dev's, and with no handbook in the snapshot so do weapon groups
+    assert (rifle.icon_link, rifle.trader_price, rifle.weapon_category) == ("dev-icon", 1000, "Assault rifle")
+    assert db.get(Item, "f" * 24).weight == 9.0
+
+
+def test_weapon_groups_are_the_handbooks(main_db, tmp_path):
+    import sync_tarkov_dev
+
+    db, Item = main_db
+    _write(tmp_path / "snap.json", _with_handbook(fx.make_snapshot(), RIFLE="Assault carbine"))
+    sync_tarkov_dev._apply_game_snapshot(db)
+    assert db.get(Item, fx.RIFLE).weapon_category == "Assault carbine"
+
+
+def test_slots_are_the_games(main_db):
+    import sync_tarkov_dev
+    from models_slot_allowed import SlotAllowedItem
+    from models_slots import Slot
+
+    db, _ = main_db
+    sync_tarkov_dev._apply_game_snapshot(db)
+    rifle_slots = {s.slot_game_name: s for s in db.query(Slot).filter_by(parent_item_id=fx.RIFLE)}
+    assert set(rifle_slots) == {"mod_pistol_grip", "mod_barrel", "mod_magazine", "mod_scope", "mod_launcher"}
+    assert rifle_slots["mod_pistol_grip"].required is True
+    allowed = {(a.slot_id, a.allowed_item_id) for a in db.query(SlotAllowedItem)}
+    # only what tarkov.db lists goes in a slot
+    assert allowed == {(fx.S_GRIP, fx.GRIP_A), ("e" * 24, fx.GRIP_A)}
+    # an item the game data doesn't know keeps tarkov.dev's slots
+    assert db.get(Slot, "e" * 24).slot_name == "Kept"
+
+
+def test_conflicts_and_presets_are_the_games(main_db):
+    import sync_tarkov_dev
+    from models_weapon_presets import WeaponDefaultPreset
+
+    db, Item = main_db
+    sync_tarkov_dev._apply_game_snapshot(db)
+    grip = db.get(Item, fx.GRIP_A)
+    # the game's list for the grip holds only a slot id, which conflicts with nothing
+    assert (grip.conflicting_item_ids, grip.conflicting_slot_ids) == (None, None)
+    rifle = db.get(Item, fx.RIFLE)
+    # the preset's barrel isn't listed, so neither is the brake on it
+    assert rifle.factory_attachment_ids == f"{fx.RIFLE},{fx.GRIP_A}"
+    assert db.get(WeaponDefaultPreset, fx.RIFLE).preset_id == fx.PRESET
+    # the same factory gun keeps tarkov.dev's picture
+    assert rifle.image_512_link == "dev-512"
     assert rifle.factory_weight == pytest.approx(3.1)
     assert rifle.factory_ergonomics == 58
     assert rifle.factory_recoil_vertical == round(120 * (1 - 0.01))
-    assert db.get(Item, "f" * 24).weight == 9.0
+
+
+def test_a_first_run_counts_every_missing_item_as_left_out(main_db, tmp_path):
+    import sync_tarkov_dev
+
+    db, Item = main_db
+    sync_tarkov_dev._apply_game_snapshot(db)
+    assert db.query(Item).count() == 3
+    assert fx.BARREL in json.loads((tmp_path / "seen.json").read_text(encoding="utf-8"))["first_seen"]
+
+
+def test_new_items_are_added_where_a_build_reaches_them(main_db, tmp_path):
+    import sync_tarkov_dev
+    from game_snapshot import UNKNOWN_IMAGE_512
+    from models_armor import ArmorPiece, ArmorPlateSlot
+    from models_slot_allowed import SlotAllowedItem
+
+    db, Item = main_db
+    _everything_is_new(tmp_path)
+    sync_tarkov_dev._apply_game_snapshot(db)
+    ids = {item.id for item in db.query(Item)}
+    # the rifle's parts and what goes in them, and worn armor with its plates
+    for item_id in (fx.GRIP_B, fx.BARREL, fx.BRAKE, fx.MAGAZINE, fx.ROUND_A, fx.LAUNCHER, fx.GRENADE_ROUND):
+        assert item_id in ids
+    for item_id in (fx.VEST, fx.HELMET, fx.PLATE_A, fx.PLATE_B):
+        assert item_id in ids
+    # a gun without a preset, a round nothing loads, what isn't gear, and built-in sections stay out
+    for item_id in (fx.PISTOL, fx.ROUND_B, fx.KNIFE, fx.MEDKIT, fx.SOFT_INSERT, fx.RIG):
+        assert item_id not in ids
+    barrel = db.get(Item, fx.BARREL)
+    assert (barrel.name, barrel.name_zh, barrel.weight) == ("Barrel", "枪管", 0.6)
+    assert barrel.icon_link.endswith(f"{fx.BARREL}-icon.webp")
+    assert (fx.S_GRIP, fx.GRIP_B) in {(a.slot_id, a.allowed_item_id) for a in db.query(SlotAllowedItem)}
+    # with the barrel listed, the factory gun is the game's, which tarkov.dev's picture doesn't show
+    rifle = db.get(Item, fx.RIFLE)
+    assert rifle.factory_attachment_ids.split(",") == [fx.RIFLE, fx.GRIP_A, fx.BARREL, fx.BRAKE, fx.NOT_IN_ARMORY]
+    assert rifle.image_512_link == UNKNOWN_IMAGE_512
+    vest_pieces = db.query(ArmorPiece).filter_by(holder_item_id=fx.VEST).all()
+    assert [p.slot_name_id for p in vest_pieces] == ["Soft_armor_front"]
+    (front,) = db.query(ArmorPlateSlot).filter_by(holder_item_id=fx.VEST).all()
+    assert front.allowed_plate_ids == f"{fx.PLATE_A},{fx.PLATE_B}"
+    # tarkov.dev's armor for an item the game data doesn't know stays
+    assert db.query(ArmorPiece).filter_by(holder_item_id="f" * 24).count() == 1
+
+
+def test_an_item_missing_for_long_stays_out(main_db, tmp_path):
+    import sync_tarkov_dev
+
+    db, Item = main_db
+    _everything_is_new(tmp_path, **{fx.BARREL: 0})
+    sync_tarkov_dev._apply_game_snapshot(db)
+    assert db.get(Item, fx.BARREL) is None
+    # nothing else holds the brake
+    assert db.get(Item, fx.BRAKE) is None
+    assert db.get(Item, fx.MAGAZINE) is not None
+
+
+def test_applying_twice_changes_nothing_more(main_db, tmp_path):
+    from game_snapshot import apply_to_main_db
+
+    db, Item = main_db
+    _everything_is_new(tmp_path)
+    path = str(tmp_path / "snap.json")
+    apply_to_main_db(db, path)
+    count = db.query(Item).count()
+    assert apply_to_main_db(db, path) == 0
+    assert db.query(Item).count() == count
 
 
 def test_no_snapshot_changes_nothing(main_db, monkeypatch):

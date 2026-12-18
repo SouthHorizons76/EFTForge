@@ -15,7 +15,7 @@
 
 ---
 
-在线使用：**[eftforge.com](https://eftforge.com)**。物品属性直接取自游戏本身的数据，经由 [Atlas](https://eftforge.com/atlas) 提供，版本更新当天即可准确无误。价格、图片、翻译与配件槽位来自 [tarkov.dev](https://tarkov.dev)，补充数据来自 [SP-Tushonka](https://github.com/SP-Tushonka)。竞技场完全使用 Atlas 数据。
+在线使用：**[eftforge.com](https://eftforge.com)**。物品数据由 [Atlas](https://eftforge.com/atlas) 提供。价格与图片来自 [tarkov.dev](https://tarkov.dev)，补充数据来自 [SP-Tushonka](https://github.com/SP-Tushonka)。竞技场完全使用 Atlas 数据。
 
 ## Kitbash!
 

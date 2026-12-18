@@ -911,7 +911,9 @@ def traders(builder, monkeypatch, tmp_path):
     monkeypatch.setattr(atlas_lookup, "SPEC_DIR", str(tmp_path / "specs"))
     monkeypatch.setattr(atlas_lookup.build_images, "character3d_key", lambda spec: repr(sorted(spec.items())))
     monkeypatch.setattr(
-        atlas_lookup.build_images, "character3d_poses", lambda hand, category=None: [{"id": None, "en": "Default"}]
+        atlas_lookup.build_images,
+        "character3d_poses",
+        lambda hand, category=None, tpl=None: [{"id": None, "en": "Default"}],
     )
     return module
 
