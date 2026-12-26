@@ -1632,7 +1632,7 @@ window.EFTForge.atlasLookup = (function () {
     const ELITE_PROGRESS = 5100;   // level 51
     // The current season, for the battle pass banner. The game only names it in the banner's
     // own art, not in its data, so update this when a new season starts.
-    const SEASON = { number: 1, name: 'KORD BREACH' };
+    const SEASON = { number: 2, name: 'UNTAR CONTROL' };
     // The nickname's color for the edition a player shows, the game's own (ChatSpecialIconSettings'
     // IconColor for each member category)
     const NAME_COLORS = {
