@@ -17,7 +17,7 @@ from models_item_offers import ItemOffer
 from models_weapon_presets import WeaponDefaultPreset
 from models_armor import ArmorDefaultInsert, ArmorPiece, ArmorPlateSlot, BotHealth
 from extract_spt_stats import WEAPON_SKILL_BY_PARENT, blunt_reduce_plate_slots
-from game_snapshot import SnapshotError, apply_to_main_db, pick_snapshot_file
+from game_snapshot import SnapshotError, apply_bot_health, apply_to_main_db, bot_health_path, pick_snapshot_file
 from ammo_chart import start_refresh as start_chart_refresh
 from solver_cache_epoch import bump_solver_cache_epoch
 import stat_tracker
@@ -621,6 +621,19 @@ def _apply_game_snapshot(db):
         apply_to_main_db(db, file_path)
     except SnapshotError as e:
         logger.warning("Game snapshot unusable - keeping tarkov.dev's data. Reason: %s", e)
+
+
+def _apply_bot_health(db):
+    """The game's own enemy health over tarkov.dev's, where the snapshot folder has it."""
+    from config import GAME_SNAPSHOT_PATH
+
+    file_path = bot_health_path(GAME_SNAPSHOT_PATH)
+    if not file_path:
+        return
+    try:
+        apply_bot_health(db, file_path)
+    except SnapshotError as e:
+        logger.warning("Enemy health unusable - keeping tarkov.dev's. Reason: %s", e)
 
 
 # The file services/sync.py's is_sync_running() looks for in every worker. A sync run by hand
@@ -1264,6 +1277,7 @@ def _sync_items(sync_source: str):
     # The game's own data over tarkov.dev's, where a game data snapshot is configured.
     # Before the diff below, so the Stat Tracker logs the values we end up serving.
     _apply_game_snapshot(db)
+    _apply_bot_health(db)
 
     # Log what changed since the stats were last kept, and keep them for the next diff. Read
     # only now, not as the sync starts: a game data snapshot applied to the live database

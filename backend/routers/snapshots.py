@@ -14,7 +14,7 @@ import re
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
-from game_snapshot import SnapshotError, load_snapshot, pick_snapshot_file
+from game_snapshot import BOT_HEALTH_FILE, SnapshotError, bot_health_path, load_snapshot, pick_snapshot_file
 from services.snapshots import local_path
 
 router = APIRouter()
@@ -56,6 +56,17 @@ def _current(game: str):
 def snapshot_index(game: str):
     _, entry = _current(game)
     return JSONResponse({"snapshots": [entry]}, headers={"Cache-Control": f"public, max-age={_INDEX_MAX_AGE}"})
+
+
+# Before the route below, which would take it for a snapshot's name
+@router.get(f"/snapshots/eft/{BOT_HEALTH_FILE}")
+def bot_health_file():
+    """The enemy health this server uses. Rewritten in place, so only cached for a minute."""
+    file_path = bot_health_path(local_path("eft"))
+    if not file_path:
+        raise HTTPException(status_code=404, detail="no_bot_health")
+    headers = {"Cache-Control": f"public, max-age={_INDEX_MAX_AGE}"}
+    return FileResponse(file_path, media_type="application/json", headers=headers)
 
 
 @router.get("/snapshots/{game}/{name}")

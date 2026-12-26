@@ -5,8 +5,9 @@ Every CHECK_SECONDS, and once shortly after startup:
 1. Where SNAPSHOT_SOURCE_URL is set (the desktop app, by default the live site), download
    any newer snapshot it publishes (routers/snapshots.py) into the local snapshot folders.
 2. Rebuild the Arena database when its snapshot changed (services/arena.py refresh).
-3. Apply a changed main game snapshot to tarkov.db straight away, instead of waiting for
-   the next tarkov.dev sync, which applies it too.
+3. Apply a changed main game snapshot, and changed enemy health (bot_health.json in the
+   same folder), to tarkov.db straight away, instead of waiting for the next tarkov.dev
+   sync, which applies them too.
 4. Take the published Arena presets the Arena data now finds a problem with out of the
    community (services/arena_preset_check.py), once per data change.
 
@@ -90,7 +91,7 @@ def fetch_remote(game: str, session: requests.Session | None = None) -> bool:
     """Download the source's newest snapshot for `game` when ours isn't it. Returns
     whether a new one arrived. The old one stays until the new one is complete and
     readable, so a failed download never costs the data we had."""
-    from game_snapshot import SnapshotError, load_snapshot
+    from game_snapshot import BOT_HEALTH_FILE, SnapshotError, load_snapshot
 
     folder = local_path(game)
     if not SNAPSHOT_SOURCE_URL or not folder:
@@ -134,12 +135,45 @@ def fetch_remote(game: str, session: requests.Session | None = None) -> bool:
     _write_json(os.path.join(folder, "index.json"), {"snapshots": [{**newest, "file": name}]})
     # Only the one we now use is kept
     for other in os.listdir(folder):
-        if other.endswith(".json") and other not in (name, "index.json"):
+        if other.endswith(".json") and other not in (name, "index.json", BOT_HEALTH_FILE):
             try:
                 os.remove(os.path.join(folder, other))
             except OSError:
                 pass
     _logger.info("Snapshots: downloaded %s %s (%s).", game, newest.get("version"), name)
+    return True
+
+
+def fetch_bot_health(session: requests.Session | None = None) -> bool:
+    """Download the source's enemy health when it differs from ours. Returns whether it did."""
+    from game_snapshot import BOT_HEALTH_FILE, SnapshotError, load_bot_health
+
+    folder = GAME_SNAPSHOT_PATH
+    # Beside a downloaded snapshot only: a single configured file has no folder to keep it in
+    if not SNAPSHOT_SOURCE_URL or not folder or not os.path.isdir(folder):
+        return False
+    url = f"{SNAPSHOT_SOURCE_URL}/snapshots/eft/{BOT_HEALTH_FILE}"
+    res = (session or requests).get(url, timeout=15, headers={"User-Agent": _USER_AGENT})
+    if res.status_code == 404:
+        return False  # the source has none, or is older than this
+    res.raise_for_status()
+    body = res.json()
+    target = os.path.join(folder, BOT_HEALTH_FILE)
+    try:
+        with open(target, encoding="utf-8") as f:
+            if json.load(f) == body:
+                return False
+    except (OSError, ValueError):
+        pass
+    # Checked under another name first, so a bad answer never costs the one we had
+    part = target + ".part"
+    _write_json(part, body)
+    try:
+        load_bot_health(part)
+    except SnapshotError:
+        os.remove(part)
+        raise
+    os.replace(part, target)
     return True
 
 
@@ -185,6 +219,29 @@ def apply_game_snapshot() -> bool:
     return True
 
 
+def apply_bot_health() -> bool:
+    """Apply the enemy health file to tarkov.db if it isn't the one applied last. Returns
+    whether anyone's health changed."""
+    import game_snapshot
+    from database import SessionLocal
+    from services import sync
+
+    file_path = game_snapshot.bot_health_path(GAME_SNAPSHOT_PATH)
+    if not file_path or game_snapshot.bot_health_applied() == game_snapshot.bot_health_stamp(file_path):
+        return False
+    if sync.is_sync_running():
+        return False  # the sync applies it itself when it finishes
+    with SessionLocal() as db:
+        changed = game_snapshot.apply_bot_health(db, file_path)
+    if not changed:
+        return False
+    # Some armor is charted against the one enemy who wears it
+    from ammo_chart import start_refresh
+
+    start_refresh()
+    return True
+
+
 def status() -> dict:
     """What the desktop settings show: per game, the client the data is from and when it
     was checked."""
@@ -225,6 +282,10 @@ def check_now() -> bool:
                         except Exception as exc:  # one game failing never stops the other
                             _logger.warning("Snapshots: could not download %s: %s", game, exc)
                             _status["error"] = str(exc)
+                    try:
+                        fetch_bot_health(session)
+                    except Exception as exc:
+                        _logger.warning("Snapshots: could not download the enemy health: %s", exc)
             if arena.refresh_locked():
                 changed = True
             try:
@@ -232,6 +293,12 @@ def check_now() -> bool:
                     changed = True
             except Exception as exc:
                 _logger.warning("Snapshots: could not apply the game snapshot: %s", exc)
+                _status["error"] = str(exc)
+            try:
+                if apply_bot_health():
+                    changed = True
+            except Exception as exc:
+                _logger.warning("Snapshots: could not apply the enemy health: %s", exc)
                 _status["error"] = str(exc)
             # Published Arena presets the new data broke come out of the community
             try:

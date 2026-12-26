@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 
@@ -40,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 FORMAT = 1
 INDEX_FILE = "index.json"
+# Enemy health, beside the snapshots in the same folder: {"format": 1, "version", "detected",
+# "bots": {"<role>": {"<difficulty>": {"Head": max HP, ...}}}}
+BOT_HEALTH_FILE = "bot_health.json"
 
 # The game's item class nodes we branch on, by their _name
 WEAPON = "Weapon"
@@ -953,6 +957,119 @@ def _id_list(value) -> list:
 
 def _joined(ids) -> str | None:
     return ",".join(dict.fromkeys(ids)) or None
+
+
+# ----------------------------------------------------------------------
+# Enemy health
+# ----------------------------------------------------------------------
+
+HEALTH_PARTS = ("Head", "Chest", "Stomach", "LeftArm", "RightArm", "LeftLeg", "RightLeg")
+
+# Names for the enemies tarkov.dev doesn't list and the game has no name of its own for. A role
+# that is in neither list only shows up when it's a boss or a follower (see _bot_name): what is
+# left out that way is event variants nobody meets, some with thousands of HP.
+BOT_NAMES = {
+    "bossBullyBlackDiv": ("Black Div. Commander", "黑色军团指挥官"),
+    "bossPovadyr": ("Povodyr", "Povodyr"),
+    "bossScourgeEventLab": ("Scourge", "Scourge"),
+    "followerPovadyr": ("Povodyr Guard", "Povodyr 护卫"),
+    "followerPovadyrPhantom": ("Povodyr Phantom", "Povodyr 幽灵"),
+    "followerScourgeEventLab": ("Scourge Guard", "Scourge 护卫"),
+    "followerTagilla": ("Tagilla Guard", "Tagilla 护卫"),
+    "followerZryachiy": ("Zryachiy Guard", "Zryachiy 护卫"),
+    "sectantOni": ("Cultist Oni", "邪教徒鬼"),
+    "sectantPredvestnik": ("Cultist Harbinger", "邪教徒先驱"),
+    "sectantPrizrak": ("Cultist Ghost", "邪教徒幽灵"),
+}
+
+
+def _bot_name(role: str) -> tuple | None:
+    """(English, Chinese) for a role tarkov.dev doesn't list, or None to leave it out."""
+    if role in BOT_NAMES:
+        return BOT_NAMES[role]
+    for prefix, suffix, suffix_zh in (("boss", "", ""), ("follower", " Guard", " 护卫")):
+        if role.startswith(prefix) and len(role) > len(prefix):
+            name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", role.removeprefix(prefix))
+            return name + suffix, name + suffix_zh
+    return None
+
+
+def bot_health_path(path: str) -> str | None:
+    """The enemy health file that goes with the snapshot folder `path`, or None."""
+    file_path = os.path.join(path, BOT_HEALTH_FILE) if path and os.path.isdir(path) else None
+    return file_path if file_path and os.path.isfile(file_path) else None
+
+
+def load_bot_health(file_path: str) -> dict:
+    """{role: {part: max HP}} from an enemy health file, only the complete ones."""
+    try:
+        with open(file_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as exc:
+        raise SnapshotError(f"unreadable enemy health {file_path}: {exc}") from exc
+    bots = data.get("bots") if isinstance(data, dict) and data.get("format") == FORMAT else None
+    if not isinstance(bots, dict):
+        raise SnapshotError(f"{file_path} holds no enemy health we can read")
+    out = {}
+    for role, difficulties in bots.items():
+        parts = difficulties.get("normal") if isinstance(difficulties, dict) else None
+        values = {part: _number(parts.get(part)) for part in HEALTH_PARTS} if isinstance(parts, dict) else {}
+        if values and all(value and value > 0 for value in values.values()):
+            out[role] = {part: int(value) if value == int(value) else value for part, value in values.items()}
+    return out
+
+
+def apply_bot_health(db, file_path: str) -> int:
+    """Give tarkov.db's enemies the game's own health, and add the ones tarkov.dev doesn't
+    list. Names stay tarkov.dev's where it has one, and so does every enemy the file doesn't
+    know. Returns how many enemies changed, and records which file was applied."""
+    from models_armor import BotHealth
+
+    rows = {row.id.lower(): row for row in db.query(BotHealth)}
+    changed = 0
+    for role, parts in load_bot_health(file_path).items():
+        row = rows.get(role.lower())
+        if row is None:
+            name = _bot_name(role)
+            if name is None:
+                continue
+            db.add(BotHealth(id=role, name=name[0], name_zh=name[1], parts=json.dumps(parts)))
+        elif json.loads(row.parts) == parts:
+            continue
+        else:
+            row.parts = json.dumps(parts)
+        changed += 1
+    db.commit()
+    try:
+        with open(_bot_health_applied_file(), "w", encoding="utf-8") as f:
+            f.write(bot_health_stamp(file_path))
+    except OSError as exc:  # applied either way; the next check applies it once more
+        logger.warning("Enemy health: could not record what was applied: %s", exc)
+    logger.info("Enemy health: %d changed from the game's own data.", changed)
+    return changed
+
+
+# Bumped whenever apply_bot_health or BOT_NAMES changes, so a deploy applies the file again
+BOT_HEALTH_VERSION = 1
+
+
+def bot_health_stamp(file_path: str) -> str:
+    return f"{file_stamp(file_path)}|apply{BOT_HEALTH_VERSION}"
+
+
+def _bot_health_applied_file() -> str:
+    from config import RUNTIME_DIR
+
+    return os.path.join(RUNTIME_DIR, "bot_health_applied.txt")
+
+
+def bot_health_applied() -> str:
+    """bot_health_stamp() of the file applied last, or an empty string."""
+    try:
+        with open(_bot_health_applied_file(), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def apply_to_main_db(db, file_path: str) -> int:
