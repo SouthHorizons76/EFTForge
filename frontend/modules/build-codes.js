@@ -159,7 +159,7 @@ function _buildCodeChecksum(bytes) {
 }
 
 function _encodeDictionaryBuildCode(payload) {
-    const version = 1;
+    const version = 2;
     const catalog = _getBuildCodeCatalog(version);
     if (!catalog || payload.p.length > 255) return null;
     const { data, items, slots } = catalog;

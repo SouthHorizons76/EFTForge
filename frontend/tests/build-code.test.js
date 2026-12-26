@@ -11,7 +11,9 @@ const EFTForge = {};
 const context = vm.createContext({
     window: { EFTForge }, EFTForge, LZString, TextEncoder, TextDecoder, btoa, atob,
 });
-vm.runInContext(fs.readFileSync(path.join(__dirname, "../data/build-code-catalog-v1.js"), "utf8"), context);
+for (const version of [1, 2]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, `../data/build-code-catalog-v${version}.js`), "utf8"), context);
+}
 vm.runInContext(source, context);
 const plain = value => JSON.parse(JSON.stringify(value));
 const encode = (payload, format) => context.encodeBuildCode(payload, format);
@@ -61,13 +63,19 @@ const golden = JSON.parse(fs.readFileSync(path.join(__dirname, "data/build-code-
 
 test("the 11-attachment example shrinks from 298 to 29 characters", () => {
     assert.deepEqual(decode(golden.v2), golden.payload);
-    assert.equal(convert(golden.v2), golden.v3);
-    assert.equal(encode(golden.payload), golden.v3);
+    // golden.v3 was cut with dictionary v1: it must keep decoding after newer dictionaries ship
     assert.equal(golden.v3.length, 29);
     assert.deepEqual(decode(golden.v3), golden.payload);
     assert.deepEqual(decode(convert(golden.v3, 1)), golden.payload);
     assert.deepEqual(decode(convert(golden.v3, 2)), golden.payload);
-    assert.equal(convert(convert(golden.v3, 1)), golden.v3);
+    // new codes use the newest dictionary, as short, and convert back the same
+    const fresh = encode(golden.payload);
+    assert.ok(fresh.startsWith("3."));
+    assert.equal(fresh.length, golden.v3.length);
+    assert.equal(convert(golden.v2), fresh);
+    assert.equal(convert(golden.v3), fresh);
+    assert.deepEqual(decode(fresh), golden.payload);
+    assert.equal(convert(convert(fresh, 1)), fresh);
 });
 
 test("dictionary codes retain both ammo selections and repeated attachment pairs", () => {
@@ -110,15 +118,16 @@ test("dictionary checksum rejects changed bytes and every truncated prefix", () 
 });
 
 test("a missing catalog keeps full-ID exports usable and rejects catalog codes", () => {
-    const catalog = EFTForge.buildCodeCatalogs[1];
+    const catalogs = { ...EFTForge.buildCodeCatalogs };
     delete EFTForge.buildCodeCatalogs[1];
+    delete EFTForge.buildCodeCatalogs[2];
     try {
         const code = encode(golden.payload);
         assert.ok(code.startsWith("2."));
         assert.deepEqual(decode(code), golden.payload);
         assert.equal(context.decodeBuildCode(golden.v3), null);
     } finally {
-        EFTForge.buildCodeCatalogs[1] = catalog;
+        Object.assign(EFTForge.buildCodeCatalogs, catalogs);
     }
 });
 
