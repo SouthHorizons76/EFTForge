@@ -266,7 +266,7 @@ html[data-layout="narrow"] .atlas-status-close { right: 6px; }
 .atlas-mode-btn[data-atlas-gamemode="main"],
 .ga-mode-btn[data-mode="pvp"] { --mode: #d0c69f; --mode-text: #d0c69f; --mode-hatch: rgba(208, 198, 159, 0.14); }
 .atlas-mode-btn[data-atlas-gamemode="season"],
-.ga-mode-btn[data-mode="season"] { --mode: #288662; --mode-text: #3db285; --mode-hatch: rgba(40, 134, 98, 0.24); }
+.ga-mode-btn[data-mode="season"] { --mode: #1d303e; --mode-text: #6b9bbb; --mode-hatch: rgba(29, 48, 62, 0.45); }
 .atlas-mode-btn[data-atlas-gamemode="arena"],
 .ga-mode-btn[data-mode="arena"] { --mode: #407d9b; --mode-text: #63a1bf; --mode-hatch: rgba(64, 125, 155, 0.22); }
 
@@ -2463,7 +2463,7 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-st-mode-name { font-size: 17px; font-weight: 700; letter-spacing: 1px; color: var(--mode-text, #ddd); }
 .atlas-st-mode[data-mode="pve"]    { --mode-text: #5d9cc9; }
 .atlas-st-mode[data-mode="pvp"]    { --mode-text: #d0c69f; }
-.atlas-st-mode[data-mode="season"] { --mode-text: #3db285; }
+.atlas-st-mode[data-mode="season"] { --mode-text: #6b9bbb; }
 .atlas-st-mode[data-mode="arena"]  { --mode-text: #63a1bf; }
 .atlas-st-mode.atlas-st-down { border-color: rgba(224, 82, 82, 0.5); }
 .atlas-st-mode.atlas-st-degraded { border-color: rgba(245, 166, 35, 0.45); }
@@ -2680,7 +2680,7 @@ html[data-layout="narrow"] .atlas-docs-body td.m { white-space: normal; }
 /* One color per game mode, the same on every chart (checked for color blindness on this surface) */
 .atlas-series-pve { --atlas-series: #338ced; }
 .atlas-series-pvp { --atlas-series: #e76624; }
-.atlas-series-season { --atlas-series: #00a888; }
+.atlas-series-season { --atlas-series: #4f86ab; }
 
 .atlas-stats-views { flex-shrink: 0; padding: 10px 12px; border-bottom: 1px solid var(--atlas-line); }
 .atlas-stats-views .optimizer-segmented { display: flex; }

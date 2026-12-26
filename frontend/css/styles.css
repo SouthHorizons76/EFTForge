@@ -2821,8 +2821,8 @@ html[data-input="touch"] body .full-mag-label-short { display: inline; }
 }
 
 .price-mode-btns .price-mode-pvpseason.active {
-  background-color: rgba(40, 134, 98, 0.25);
-  color: #288662;
+  background-color: rgba(29, 48, 62, 0.6);
+  color: #6b9bbb;
 }
 
 /* ===========================

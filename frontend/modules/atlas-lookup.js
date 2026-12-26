@@ -90,7 +90,7 @@ window.EFTForge.atlasLookup = (function () {
             edition:   'Edition',
             seasonal:  'Seasonal rewards',
             tabs:      { overall: 'OVERALL', gear: 'GEAR', skills: 'SKILLS', achievements: 'ACHIEVEMENTS' },
-            modes:     { pve: 'PVE', pvp: 'PVP', season: 'PVP S', arena: 'ARENA' },
+            modes:     { pve: 'PVE', pvp: 'PVP', season: 'PVP S2', arena: 'ARENA' },
             statistics:'STATISTICS',
             statViews: { overall: 'OVERALL', pmc: 'PMC', scav: 'SCAV' },
             statRows: {
@@ -286,7 +286,7 @@ window.EFTForge.atlasLookup = (function () {
             edition:   '游戏版本',
             seasonal:  '赛季奖励',
             tabs:      { overall: '总览', gear: '装备', skills: '技能', achievements: '成就' },
-            modes:     { pve: 'PVE', pvp: 'PVP', season: 'PVP 赛季', arena: '竞技场' },
+            modes:     { pve: 'PVE', pvp: 'PVP', season: 'PVP 第二赛季', arena: '竞技场' },
             statistics:'统计数据',
             statViews: { overall: '总览', pmc: 'PMC', scav: 'SCAV' },
             statRows: {
@@ -2144,7 +2144,7 @@ window.EFTForge.atlasLookup = (function () {
     const GAME_MODES = [
         { key: 'pve', live: true },
         { key: 'pvp', live: true },
-        { key: 'season', live: false, closed: true },
+        { key: 'season', live: true },
         { key: 'arena', live: true },
     ];
     // The mode the next lookup is for: the header's mode switch picks it (EFTForge.atlasMode, set up

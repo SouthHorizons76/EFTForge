@@ -34,7 +34,7 @@ ALL_MODES = ("pve", "pvp", "season", "arena")
 # "closed" without asking the provider (routers/atlas_lookup), nothing is recorded for them, and
 # the status strip, light and page leave them out; an outage still open for one is ended. Take a
 # mode out of here when its servers open again (the next season).
-CLOSED_MODES = frozenset({"season"})
+CLOSED_MODES = frozenset()  # Season 2 opened 2026-12-26 (EFT 1.4)
 # The modes looked up, tracked and shown
 MODES = tuple(m for m in ALL_MODES if m not in CLOSED_MODES)
 

@@ -159,7 +159,7 @@ function _updateBlobColor() {
     } else if (EFTForge.state.compareMode) {
         document.documentElement.style.setProperty("--blob-color", "rgba(0, 200, 180, 0.10)");
     } else if (EFTForge.state.priceView && EFTForge.state.priceMode !== "pvp") {
-        const hex = EFTForge.state.priceMode === "pve" ? "#38759F" : "#288662";
+        const hex = EFTForge.state.priceMode === "pve" ? "#38759F" : "#1D303E";
         document.documentElement.style.setProperty("--blob-color", _hexToRgba(hex, 0.10));
     } else {
         document.documentElement.style.removeProperty("--blob-color");

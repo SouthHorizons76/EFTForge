@@ -30,14 +30,14 @@ window.EFTForge.atlasMode = (function () {
     const TRACKERS = { pve: '/atlas/pve', pvp: '/atlas/pvp', season: '/atlas', arena: '/atlas/arena' };
 
     const STRINGS = {
-        en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: 'Arena', main: 'Main',
+        en: { pve: 'PvE', pvp: 'PvP', season: 'PvP S2', arena: 'Arena', main: 'Main',
               label: 'Game mode', soon: 'Coming soon', closed: 'This season has ended', unsupported: 'Unsupported',
               changes: 'Changes', servers: 'Servers', players: 'Players', stats: 'Stats', data: 'Database', imagegen: 'Character Builder', docs: 'Docs', docsNew: 'New',
               eftOnly: 'Average matching times are for EFT only',
               allModes: 'The status page covers every game mode',
               docsModes: 'This guide covers every game mode',
               sizeAuto: 'Auto', sizeLabel: 'Interface size', menu: 'Menu', menuClose: 'Close menu' },
-        zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S', arena: '竞技场', main: '本体',
+        zh: { pve: 'PvE', pvp: 'PvP', season: 'PvP S2', arena: '竞技场', main: '本体',
               label: '游戏模式', soon: '即将推出', closed: '本赛季已结束', unsupported: '不支持',
               changes: '变动', servers: '服务器', players: '玩家', stats: '统计', data: '数据库', imagegen: '人物生成', docs: '文档', docsNew: '更新',
               eftOnly: '平均匹配时间仅适用于逃离塔科夫',
@@ -47,14 +47,14 @@ window.EFTForge.atlasMode = (function () {
     };
 
     const STATUS_STRINGS = {
-        en: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP Season', arena: 'Arena' },
+        en: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP Season 2', arena: 'Arena' },
               outage: mode => `Atlas has lost its connection to the ${mode} game server. Player lookups for ${mode} are unavailable until it's back.`,
               gameOutage: mode => `The ${mode} game servers are down. This is on the game's side, not Atlas'. Player lookups for ${mode} are unavailable until they're back.`,
               dismiss: 'Dismiss',
               led: { operational: 'All systems operational', degraded: 'Some services are having problems',
                      down: 'A game mode is down', unknown: 'Status unavailable' },
               ledMore: 'Click for the Atlas status page' },
-        zh: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP 赛季', arena: '竞技场' },
+        zh: { modes: { pve: 'PvE', pvp: 'PvP', season: 'PvP 第二赛季', arena: '竞技场' },
               outage: mode => `Atlas 与 ${mode} 游戏服务器的连接已中断，恢复前无法查询 ${mode} 玩家。`,
               gameOutage: mode => `${mode} 游戏服务器宕机，这是官方服务器的问题，并非 Atlas 故障。恢复前无法查询 ${mode} 玩家。`,
               dismiss: '关闭',

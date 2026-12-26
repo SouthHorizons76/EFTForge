@@ -36,8 +36,8 @@ window.EFTForge.atlasImageGen = (function () {
     const AUTO_STORAGE = 'eftforge_atlas_ig_auto';   // the builder's regenerate after each change switch
     const ACCOUNT_RE = /^[0-9]{1,12}$/;
     const NICKNAME_RE = /^[A-Za-z0-9_.-]{3,15}$/;
-    const MODES = ['pve', 'pvp', 'arena'];
-    const CLOSED = ['season'];
+    const MODES = ['pve', 'pvp', 'season', 'arena'];
+    const CLOSED = [];
     const SOURCES = ['player', 'preset', 'custom'];
     const OUTFIT = [['head', 'heads'], ['body', 'bodies'], ['feet', 'feet']];
     const GEAR = ['Headwear', 'Earpiece', 'Eyewear', 'FaceCover', 'ArmorVest', 'TacticalVest', 'Backpack', 'ArmBand'];
@@ -67,7 +67,7 @@ window.EFTForge.atlasImageGen = (function () {
             sourcePlayer: 'Player',
             sourcePreset: 'Preset',
             sourceCustom: 'Custom',
-            modes: { pve: 'PVE', pvp: 'PVP', season: 'PVP S', arena: 'ARENA' },
+            modes: { pve: 'PVE', pvp: 'PVP', season: 'PVP S2', arena: 'ARENA' },
             seasonClosed: 'Season ended',
             playerPlaceholder: 'Nickname or account ID',
             find: 'Find',
@@ -185,7 +185,7 @@ window.EFTForge.atlasImageGen = (function () {
             sourcePlayer: '玩家',
             sourcePreset: '预设',
             sourceCustom: '自定义',
-            modes: { pve: 'PVE', pvp: 'PVP', season: 'PVP 赛季', arena: '竞技场' },
+            modes: { pve: 'PVE', pvp: 'PVP', season: 'PVP 第二赛季', arena: '竞技场' },
             seasonClosed: '赛季已结束',
             playerPlaceholder: '昵称或账号 ID',
             find: '查找',
