@@ -3,9 +3,10 @@
 The pools come from Kitbash!'s data/character-pools.json (scripts/bake_character_catalog.py, from
 SPT's bot data), kept to what Kitbash! can draw: for each preset bot its weighted head, body and
 feet, its weighted pieces for each worn and weapon slot, how often it fills each slot and each
-part slot (chances, in percent), its parts lists (mods: item -> part slot -> the parts it may put
-there), and its seasonal pieces; for each item, its part slots (required or not, and the parts
-each allows) and the worn slots it keeps off the character.
+part slot (chances, in percent; "<item>/<slot>" is one item's own), its parts lists (mods: item ->
+part slot -> the parts it may put there, one it uses more often named more often), and its seasonal
+pieces; for each item, its part slots (required or not, and the parts each allows) and the worn
+slots it keeps off the character.
 
 A roll, as SPT's bot generator does it: a weighted head, body and feet; each worn slot filled as
 often as the bot fills it (a seasonal variant adds its pieces to the slot's choices and always
@@ -56,7 +57,8 @@ def _parts(rng: random.Random, tpl: str, pool: dict, items: dict, chances: dict,
         if SKIP_SLOTS.match(slot):
             continue
         info = slots.get(slot) or {}
-        if not info.get("required") and not _rolls(rng, chances.get(slot, 100)):
+        # an item's own chance for the slot, where the bot has one, over the bot's for any such slot
+        if not info.get("required") and not _rolls(rng, chances.get(f"{tpl}/{slot}", chances.get(slot, 100))):
             continue
         allowed = set(info.get("allowed") or ())
         fits = [c for c in choices if c in allowed]

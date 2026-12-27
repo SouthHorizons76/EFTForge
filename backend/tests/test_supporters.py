@@ -982,3 +982,20 @@ def test_the_api_guide_is_served_in_both_languages():
         # what the guide promises sites has to stay true of the server
         assert "/atlas/api/image-gen/body" in html and "X-Supporter-Key" in html
         assert '"busy"' in html and "—" not in html
+
+
+def test_an_items_own_part_chance_beats_the_bots():
+    import random
+
+    from services import character_roll
+
+    slots = {"mod_stock": {"required": False, "allowed": ["stock"]}}
+    pools = {"items": {"rifle": {"slots": slots}, "shotgun": {"slots": slots}}}
+    pool = {"mods": {"rifle": {"mod_stock": ["stock"]}, "shotgun": {"mod_stock": ["stock"]}}}
+    chances = {"mod_stock": 100, "shotgun/mod_stock": 0}
+
+    def parts(gun):
+        return [p["tpl"] for p in character_roll._parts(random.Random(1), gun, pool, pools["items"], chances)]
+
+    assert parts("rifle") == ["stock"]
+    assert parts("shotgun") == []
