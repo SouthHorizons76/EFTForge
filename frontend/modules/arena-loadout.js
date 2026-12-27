@@ -2634,7 +2634,11 @@ window.EFTForge.arenaLoadout = (function () {
         return { x: x, y: y, w: SLOT + 3 + (sides.has('right') ? pad : 0) - x, h: SLOT + (sides.has('front') ? pad : 0) - y };
     }
 
-    // Where a rig's grids sit: its own layout, else one row 6 px apart. {spots, width, height}
+    // The widest a rig without a layout of its own gets: five cells and their gaps, as wide as
+    // the widest layout. The column is sized for the widest rig there is, so in one long row a
+    // new rig with many grids would push the whole page into the narrow layout.
+    const GRID_WRAP = 5 * (CELL + 1) + 4 * 6;
+    // Where a rig's grids sit: its own layout, else rows 6 px apart. {spots, width, height}
     function _gridLayout(rigId, grids) {
         const layouts = EFTForge.arenaRigLayouts || { layouts: {}, rigs: {} };
         const layout = rigId ? layouts.layouts[layouts.rigs[rigId]] : null;
@@ -2655,13 +2659,21 @@ window.EFTForge.arenaLoadout = (function () {
             return { spots: spots, width: maxX - minX, height: maxY - minY };
         }
         let x = 0;
+        let y = 0;
+        let width = 0;
         let height = 0;
         grids.forEach(function (g) {
-            spots.push([x, 0]);
-            x += g[0] * CELL + 1 + 6;
-            height = Math.max(height, g[1] * CELL + 1);
+            const w = g[0] * CELL + 1;
+            if (x > 0 && x + w > GRID_WRAP) {
+                x = 0;
+                y = height + 6;
+            }
+            spots.push([x, y]);
+            width = Math.max(width, x + w);
+            height = Math.max(height, y + g[1] * CELL + 1);
+            x += w + 6;
         });
-        return { spots: spots, width: Math.max(0, x - 6), height: height };
+        return { spots: spots, width: width, height: height };
     }
 
     let _carryWidth = 0;
