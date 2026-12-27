@@ -182,6 +182,8 @@ def test_gun_image_falls_back_to_unknown_when_kitbash_cannot_draw(api, monkeypat
     response = asyncio.run(api.guns.get_gun_image(GUN, bare=True, db=db))
     assert response.status_code == 302
     assert response.headers["location"] == api.guns.UNKNOWN_IMAGE_512
+    # kept anywhere, it would hide the picture a Kitbash! update can draw
+    assert response.headers["cache-control"] == "no-store"
 
 
 def test_gun_image_draws_only_guns_tarkov_dev_has_no_image_for(api, monkeypatch):
@@ -193,10 +195,12 @@ def test_gun_image_draws_only_guns_tarkov_dev_has_no_image_for(api, monkeypatch)
     response = asyncio.run(api.guns.get_gun_image(GUN, bare=False, db=db))
     assert response.status_code == 302
     assert response.headers["location"] == "https://x/full.webp"
+    assert "max-age=3600" in response.headers["cache-control"]
     assert calls == []
     gun.image_512_link = None
     response = asyncio.run(api.guns.get_gun_image(GUN, bare=False, db=db))
     assert response.headers["location"] == api.guns.UNKNOWN_IMAGE_512
+    assert response.headers["cache-control"] == "no-store"
     assert calls == []
     response = asyncio.run(api.guns.get_gun_image(GUN, bare=True, db=db))
     assert response.status_code == 200 and response.body == b"webp"

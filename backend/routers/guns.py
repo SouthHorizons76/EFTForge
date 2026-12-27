@@ -288,7 +288,7 @@ async def get_gun_image(gun_id: str, bare: bool = False, game: str = "", db: Ses
     plan = await run_in_threadpool(_gun_image_plan, db, gun_id, bare, game)
     if plan[0] == "missing":
         raise HTTPException(status_code=404, detail="Gun not found")
-    if plan[0] == "redirect":
+    if plan[0] == "redirect" and plan[1] != UNKNOWN_IMAGE_512:
         return RedirectResponse(plan[1], status_code=302, headers={"Cache-Control": "public, max-age=3600"})
     if plan[0] == "draw":
         items = plan[1]
@@ -297,7 +297,8 @@ async def get_gun_image(gun_id: str, bare: bool = False, game: str = "", db: Ses
             return Response(content=data, media_type="image/webp", headers={"Cache-Control": "public, max-age=3600"})
         except (build_images.Unrenderable, ValueError) as exc:
             _logger.info("gun-image Kitbash! cannot draw %s: %s", gun_id, exc)
-    return RedirectResponse(UNKNOWN_IMAGE_512, status_code=302, headers={"Cache-Control": "public, max-age=3600"})
+    # never kept by nginx, the CDN or a browser: a Kitbash! update may draw the weapon a minute later
+    return RedirectResponse(UNKNOWN_IMAGE_512, status_code=302, headers={"Cache-Control": "no-store"})
 
 
 def _gun_image_plan(db: Session, gun_id: str, bare: bool, game: str) -> tuple:
