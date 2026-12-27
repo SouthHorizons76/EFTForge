@@ -45,7 +45,7 @@ window.EFTForge.atlasImageGen = (function () {
     const WEAPONS = [...GUNS, 'Scabbard'];
     const GROUPS = ['pmc', 'scav', 'boss', 'follower', 'cultist', 'raider', 'infected', 'other'];
     // the build code decoder and what it needs, loaded the first time a code is used
-    const CODE_SCRIPTS = ['/lzstring.min.js', '/data/build-code-catalog-v1.js', '/data/build-code-catalog-v2.js', '/modules/build-codes.js'];
+    const CODE_SCRIPTS = ['/lzstring.min.js', '/data/build-code-catalog-v1.js', '/data/build-code-catalog-v2.js', '/data/build-code-catalog-v3.js', '/modules/build-codes.js'];
     // outfit artwork: the game's clothing icons (the players page's), and heads drawn by Kitbash!
     const CLOTHING_ART = '/assets/images/atlas-lookup/clothing/';
     const HEAD_ART = '/assets/images/atlas-lookup/heads/';

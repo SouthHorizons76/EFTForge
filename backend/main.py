@@ -55,7 +55,7 @@ from routers import (
     system,
 )
 from services.arena_drawings import start_worker as start_arena_drawings
-from services.build_cards import start_card_migration
+from services.build_cards import start_card_migration, start_card_retry
 from services import loop_watchdog
 from services.build_check import start_build_check
 from services.community_proxy import add_dev_connected_middleware
@@ -119,6 +119,7 @@ async def _on_startup():
     loop_watchdog.start(asyncio.get_running_loop())
     start_background_sync()
     start_card_migration()
+    start_card_retry()
     start_arena_drawings()
     start_player_index()
     start_player_stats()

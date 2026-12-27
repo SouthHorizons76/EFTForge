@@ -7,6 +7,8 @@ import logging
 import os
 import time
 
+from sqlalchemy import func
+
 import build_images
 from build_images import build_image_key
 from config import RUNTIME_DIR
@@ -111,6 +113,23 @@ def build_spt_items(gun_id: str, pairs: list, db=None) -> list:
 CARD_WAITING_PARTS = "wait:kitbash-parts"
 
 
+# Marks a build whose card was drawn but never reached Gitee (a timeout, an outage).
+# The retry worker below picks these up; the migration worker skips every "error:" marker.
+CARD_UPLOAD_FAILED = "error:upload-failed"
+CARD_RETRY_SECONDS = 300
+# Each upload can take most of a minute to time out, so an outage never makes a pass drag on.
+CARD_RETRY_BATCH = 10
+
+
+def _mark_card_upload_failed(build_id: int) -> None:
+    with BuildsSessionLocal() as db:
+        b = db.get(PublicBuild, build_id)
+        # A build that still has a stored card keeps it
+        if b and not (b.card_image_url or "").startswith(GITEE_RAW_PREFIX):
+            b.card_image_url = CARD_UPLOAD_FAILED
+            db.commit()
+
+
 def _mark_card_waiting(build_id: int) -> None:
     with BuildsSessionLocal() as db:
         b = db.get(PublicBuild, build_id)
@@ -124,7 +143,8 @@ def generate_and_save_build_image(build_id: int, gun_id: str, pairs: list) -> st
     Kitbash!, uploads it to Gitee, and saves the URL to the DB.
     Returns "saved", "incomplete" when Kitbash! cannot draw the weapon or every
     part yet (the build is then marked with CARD_WAITING_PARTS), or "failed" on
-    any other failure.
+    any other failure. A failed upload is marked CARD_UPLOAD_FAILED, which the retry
+    worker tries again, and a build tree we can't draw is marked errored for good.
     Safe to call from a thread (BackgroundTasks or run_in_executor)."""
     from config import GITEE_TOKEN, GITEE_DRY_RUN
 
@@ -140,6 +160,7 @@ def generate_and_save_build_image(build_id: int, gun_id: str, pairs: list) -> st
         image_bytes, skipped = build_images.render_webp(build_image_key(gun_id, items), items)
     except ValueError as exc:
         _logger.error("build-image: invalid build tree for build %s: %s", build_id, exc)
+        _mark_card_failed(build_id)
         return "failed"
     except build_images.Unrenderable as exc:
         # A newer Kitbash! may draw it, so wait rather than fail for good.
@@ -180,7 +201,10 @@ def _save_build_card(build_id: int, image_bytes: bytes, ext: str) -> bool:
     try:
         raw_url = gitee_upload_sync(filename, image_bytes, GITEE_TOKEN)
     except Exception as exc:
-        _logger.error("build-image Gitee upload failed for build %s: %s", build_id, exc)
+        # The exception's text can hold the request's address, access token included
+        reason = str(exc).replace(GITEE_TOKEN, "***")
+        _logger.error("build-image Gitee upload failed for build %s, will retry: %s", build_id, reason)
+        _mark_card_upload_failed(build_id)
         return False
 
     with BuildsSessionLocal() as db:
@@ -268,8 +292,8 @@ async def _bg_migrate_build_images(force: bool = False):
                 await asyncio.sleep(3)
                 continue
             if result == "failed":
-                _logger.error("bg-migrate: all 3 attempts failed for build %s, marking as errored", build_id)
-                await asyncio.to_thread(_mark_card_failed, build_id)
+                _logger.error("bg-migrate: all 3 attempts failed for build %s", build_id)
+                await asyncio.to_thread(_mark_card_failed, build_id, True)
                 await asyncio.sleep(10)
                 continue
 
@@ -316,9 +340,11 @@ def _next_card_build() -> tuple[int, str, str, list] | None:
         return build.id, build.gun_id, build.gun_name, json.loads(build.pairs_json)
 
 
-def _mark_card_failed(build_id: int) -> None:
+def _mark_card_failed(build_id: int, keep_upload_retry: bool = False) -> None:
     with BuildsSessionLocal() as db:
         b = db.get(PublicBuild, build_id)
+        if b and keep_upload_retry and b.card_image_url == CARD_UPLOAD_FAILED:
+            return  # the retry worker has it
         if b and not (b.card_image_url or "").startswith(GITEE_RAW_PREFIX):
             b.card_image_url = "error:gen-failed"
             db.commit()
@@ -390,3 +416,49 @@ def regenerate_cards(build_ids: list[int]) -> None:
         counts["incomplete"],
         counts["failed"],
     )
+
+
+def _failed_upload_ids() -> list[int]:
+    """Builds whose card upload failed, in random order so ones that keep failing never
+    hold up the rest."""
+    with BuildsSessionLocal() as db:
+        rows = (
+            db.query(PublicBuild.id)
+            .filter(PublicBuild.game.is_(None), PublicBuild.card_image_url == CARD_UPLOAD_FAILED)
+            .order_by(func.random())
+            .limit(CARD_RETRY_BATCH)
+            .all()
+        )
+    return [row.id for row in rows]
+
+
+def retry_failed_uploads() -> int:
+    """One pass over the failed uploads. Returns how many builds it tried."""
+    build_ids = _failed_upload_ids()
+    if not build_ids or not acquire_card_regen_lock():
+        return 0
+    _logger.warning("card-retry: trying %s failed card upload(s) again", len(build_ids))
+    regenerate_cards(build_ids)
+    return len(build_ids)
+
+
+async def _bg_retry_failed_uploads() -> None:
+    while True:
+        await asyncio.sleep(CARD_RETRY_SECONDS)
+        try:
+            await asyncio.to_thread(retry_failed_uploads)
+        except Exception as exc:
+            _logger.error("card-retry: pass failed: %s", exc, exc_info=True)
+
+
+_bg_retry_task: asyncio.Task | None = None
+
+
+def start_card_retry() -> None:
+    """Start the worker that retries failed card uploads, where cards are uploaded at all."""
+    global _bg_retry_task
+    from config import DISABLE_BG_MIGRATE, GITEE_DRY_RUN, GITEE_TOKEN
+
+    if DISABLE_BG_MIGRATE or GITEE_DRY_RUN or not GITEE_TOKEN:
+        return
+    _bg_retry_task = asyncio.create_task(_bg_retry_failed_uploads())

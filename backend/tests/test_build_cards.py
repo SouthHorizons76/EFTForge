@@ -78,3 +78,105 @@ def test_duplicate_parts_keep_their_own_children():
 def test_more_children_than_copies_is_rejected():
     with pytest.raises(ValueError, match="Unresolved build image parent"):
         build_cards.build_spt_items(GUN, PAIRS + [["s_tactical", LASER]])
+
+
+# ---------------------------------------------------
+# Failed Gitee uploads and their retries
+# ---------------------------------------------------
+
+
+@pytest.fixture
+def builds_db(monkeypatch, tmp_path):
+    import config
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'builds.db'}")
+    build_cards.PublicBuild.__table__.create(engine)
+    sessions = sessionmaker(bind=engine)
+    monkeypatch.setattr(build_cards, "BuildsSessionLocal", sessions)
+    monkeypatch.setattr(build_cards, "_CARD_REGEN_LOCK_FILE", str(tmp_path / "card_regen.lock"))
+    monkeypatch.setattr(config, "GITEE_TOKEN", "secret-token")
+    monkeypatch.setattr(config, "GITEE_DRY_RUN", False)
+    monkeypatch.setattr(build_cards.build_images, "loaded", lambda: True)
+    monkeypatch.setattr(build_cards.build_images, "render_webp", lambda *args: (b"webp", []))
+    yield sessions
+    engine.dispose()
+
+
+def _add_build(sessions, build_id, url=None, pairs="[]", game=None):
+    with sessions() as db:
+        db.add(
+            build_cards.PublicBuild(
+                id=build_id,
+                gun_id=GUN,
+                gun_name="gun",
+                build_name="build",
+                pairs_json=pairs,
+                ip_hash="hash",
+                card_image_url=url,
+                game=game,
+            )
+        )
+        db.commit()
+
+
+def _url(sessions, build_id):
+    with sessions() as db:
+        return db.get(build_cards.PublicBuild, build_id).card_image_url
+
+
+def _gitee_down(filename, data, token):
+    raise OSError(f"timed out: /contents/{filename}?access_token={token}")
+
+
+def _gitee_up(filename, data, token):
+    return build_cards.GITEE_RAW_PREFIX + filename
+
+
+def test_failed_upload_is_retried_until_it_is_saved(builds_db, monkeypatch, caplog):
+    _add_build(builds_db, 1)
+    monkeypatch.setattr(build_cards, "gitee_upload_sync", _gitee_down)
+    assert build_cards.generate_and_save_build_image(1, GUN, []) == "failed"
+    assert _url(builds_db, 1) == build_cards.CARD_UPLOAD_FAILED
+    assert "secret-token" not in caplog.text
+
+    # Still down: it stays queued, and the lock is free for the next pass
+    assert build_cards.retry_failed_uploads() == 1
+    assert _url(builds_db, 1) == build_cards.CARD_UPLOAD_FAILED
+
+    monkeypatch.setattr(build_cards, "gitee_upload_sync", _gitee_up)
+    assert build_cards.retry_failed_uploads() == 1
+    assert _url(builds_db, 1).startswith(build_cards.GITEE_RAW_PREFIX + "build_1.webp?v=")
+    assert build_cards.retry_failed_uploads() == 0
+
+
+def test_retry_only_takes_failed_uploads(builds_db):
+    _add_build(builds_db, 1, "error:gen-failed")
+    _add_build(builds_db, 2, build_cards.CARD_WAITING_PARTS)
+    _add_build(builds_db, 3)
+    _add_build(builds_db, 4, build_cards.CARD_UPLOAD_FAILED, game="arena")
+    _add_build(builds_db, 5, build_cards.CARD_UPLOAD_FAILED)
+    assert build_cards._failed_upload_ids() == [5]
+
+
+def test_failed_upload_keeps_a_stored_card(builds_db, monkeypatch):
+    stored = build_cards.GITEE_RAW_PREFIX + "build_1.webp?v=1"
+    _add_build(builds_db, 1, stored)
+    monkeypatch.setattr(build_cards, "gitee_upload_sync", _gitee_down)
+    assert build_cards.generate_and_save_build_image(1, GUN, []) == "failed"
+    assert _url(builds_db, 1) == stored
+
+
+def test_migration_worker_leaves_failed_uploads_to_the_retry(builds_db):
+    _add_build(builds_db, 1, build_cards.CARD_UPLOAD_FAILED)
+    assert build_cards._next_card_build() is None
+    build_cards._mark_card_failed(1, keep_upload_retry=True)
+    assert _url(builds_db, 1) == build_cards.CARD_UPLOAD_FAILED
+
+
+def test_build_that_cannot_be_drawn_stops_being_retried(builds_db, monkeypatch):
+    _add_build(builds_db, 1, build_cards.CARD_UPLOAD_FAILED, pairs='[["s_gone", "x"]]')
+    assert build_cards.retry_failed_uploads() == 1
+    assert _url(builds_db, 1) == "error:gen-failed"
+    assert build_cards.retry_failed_uploads() == 0

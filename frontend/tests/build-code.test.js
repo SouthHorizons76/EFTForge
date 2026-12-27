@@ -11,7 +11,7 @@ const EFTForge = {};
 const context = vm.createContext({
     window: { EFTForge }, EFTForge, LZString, TextEncoder, TextDecoder, btoa, atob,
 });
-for (const version of [1, 2]) {
+for (const version of [1, 2, 3]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, `../data/build-code-catalog-v${version}.js`), "utf8"), context);
 }
 vm.runInContext(source, context);
@@ -78,6 +78,12 @@ test("the 11-attachment example shrinks from 298 to 29 characters", () => {
     assert.equal(convert(convert(fresh, 1)), fresh);
 });
 
+test("codes cut with dictionary v2 keep decoding, and convert to the newest", () => {
+    const v2 = "3.AkLnFhkUCRqJrS7XkSBgDQB4iZo";
+    assert.deepEqual(decode(v2), golden.payload);
+    assert.equal(convert(v2), encode(golden.payload));
+});
+
 test("dictionary codes retain both ammo selections and repeated attachment pairs", () => {
     const payload = plain(golden.payload);
     payload.ua = payload.a;
@@ -121,6 +127,7 @@ test("a missing catalog keeps full-ID exports usable and rejects catalog codes",
     const catalogs = { ...EFTForge.buildCodeCatalogs };
     delete EFTForge.buildCodeCatalogs[1];
     delete EFTForge.buildCodeCatalogs[2];
+    delete EFTForge.buildCodeCatalogs[3];
     try {
         const code = encode(golden.payload);
         assert.ok(code.startsWith("2."));
