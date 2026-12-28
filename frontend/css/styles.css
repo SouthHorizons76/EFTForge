@@ -12400,11 +12400,7 @@ html[data-input="touch"] .b3d-settings .b3d-bind-section { display: none !import
 }
 .b3d-key-custom.active { border-color: #f5c542; }
 .b3d-monitor { font-size: 11px; color: #777; font-variant-numeric: tabular-nums; }
-.b3d-fps-value { font-size: 11px; color: #bbb; font-variant-numeric: tabular-nums; }
-.b3d-fps-slider { flex: 1; min-width: 0; }
-.b3d-fps-value { width: 64px; text-align: right; }
 .b3d-ratio-row .b3d-ratios { flex: 1; min-width: 0; }
-.b3d-fps-slider.b3d-fps-off { opacity: 0.45; }
 
 /* Tactical devices: bottom left over the modding view, top right in the sight picture. */
 .b3d-tactical {

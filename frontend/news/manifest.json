@@ -1,6 +1,17 @@
 {
   "posts": [
     {
+      "id": "2026-12-28-aiming-in-1-4",
+      "title": "On the Topic of Aiming...",
+      "title_zh": "瞄准系统更新后的研究...",
+      "date": "2026-12-28",
+      "tags": ["news"],
+      "title_media": "./news/images/aim14/hero.webp",
+      "thumbnail": "./news/images/aim14/thumb.webp",
+      "file": "2026-12-28-aiming-in-1-4.md",
+      "file_zh": "2026-12-28-aiming-in-1-4.zh.md"
+    },
+    {
       "id": "2026-12-12-v246-release",
       "title": "v2.4.6 - Profile Syncing",
       "title_zh": "v2.4.6 - 资料同步",

@@ -39,8 +39,8 @@ window.EFTForge = window.EFTForge || {};
     const FOLDS_KEY = "eftforge_b3d_folds";               // {ads, overview}: panels folded to their heading
     const MUZZLE_SHOW_KEY = "eftforge_b3d_muzzle_show"; // {smoke, flash}: which the viewer draws
     const SMOKE_TAB_KEY = "eftforge_b3d_smoke_tab";       // "smoke" or "flash": the stats shown while both draw
-    const FPS_KEY = "eftforge_b3d_game_fps";             // the game frame rate the overswing follows; 0 follows the display
-    const FPS_MIN = 30, FPS_MAX = 360;
+    const PHYSICS_RATE_KEY = "eftforge_b3d_physics_rate"; // the physics rate the range runs at, one of PHYSICS_RATES
+    const PHYSICS_RATES = ["50", "60"];                   // online raids (the default) and local games
     const FIRE_MODES = ["single", "burst", "fullauto"];   // the viewer's fire modes; a weapon has some of them
     const STANCES = ["stand", "crouch", "prone"];         // the viewer's stances: recoil, sway, arm stamina and eye height follow them
     const SKILLS_KEY = "eftforge_b3d_skills";             // {weaponSkills: {skill id: level}, aimDrills, endurance}; Strength is the stats panel's
@@ -97,7 +97,6 @@ window.EFTForge = window.EFTForge || {};
     }
     const _s = {
         mode: "orbit", hasSights: false, slotsHidden: _read(SLOTS_HIDDEN_KEY) === "1",
-        fps: Math.min(FPS_MAX, Math.max(0, Math.round(Number(_read(FPS_KEY)) || 0))),
         sight: { mode: "orbit" }, zoom: null, ads: null, range: null, display: null, devices: [],
         tacticalCollapsed: _read(TACTICAL_FOLD_KEY) === "1",
         smoke: null, smokeCollapsed: false, // the stats fold away for a while, but open again with the panel
@@ -381,7 +380,6 @@ window.EFTForge = window.EFTForge || {};
                             el("div.b3d-chip-row.b3d-ratios"),
                             el("span.b3d-monitor"),
                         ]),
-                        _fpsRow(),
                     ]),
                     el("div.modal-section.b3d-sound-section", {}, [
                         el("div.modal-label", { dataset: { label: "b3d.sound" } }),
@@ -392,7 +390,10 @@ window.EFTForge = window.EFTForge || {};
                         ]),
                     ]),
                     section("b3d.skills", [skills]),
-                    section("b3d.setHandling", [el("div.b3d-ads-facts")]),
+                    section("b3d.setHandling", [
+                        _pair("b3d.physicsRate", "physicsRate", "setPhysicsRate", PHYSICS_RATES, Number, m => _write(PHYSICS_RATE_KEY, m)),
+                        el("div.b3d-ads-facts"),
+                    ]),
                     section("b3d.diagnostics", [
                         el("button.b3d-chip.b3d-diag-btn", { dataset: { label: "b3d.diagnostics", tipKey: "b3d.diagnosticsTip" },
                             onclick: () => {
@@ -766,6 +767,13 @@ window.EFTForge = window.EFTForge || {};
             _txt(b, _t(b.dataset.breathMode === "toggle" ? "b3d.toggle" : "b3d.hold"));
             b.classList.toggle("active", b.dataset.breathMode === st.breathMode);
         }
+        // Nor does an older viewer have a physics rate to pick.
+        for (const b of $$("[data-physics-rate]")) {
+            _txt(b, _t("b3d.physicsRate." + b.dataset.physicsRate));
+            b.classList.toggle("active", Number(b.dataset.physicsRate) === st.physicsRate);
+            _tip(b, _t("b3d.physicsRateTip"));
+            /** @type {HTMLElement} */ (b.parentElement).hidden = !st.physicsRate;
+        }
         // An older viewer has no stances: we hide the row until it reports one.
         for (const b of /** @type {NodeListOf<HTMLElement>} */ (_adsPanel.querySelectorAll("[data-stance]"))) {
             _txt(b, _t("b3d.stance." + b.dataset.stance));
@@ -917,27 +925,7 @@ window.EFTForge = window.EFTForge || {};
         _settings.querySelector(".b3d-settings-col").prepend(_rangePanel);
     }
 
-    function _setFps(v) {
-        _s.fps = v;
-        _write(FPS_KEY, String(v));
-        _send("setAdsFrameRate", v);
-        _renderDisplay();
-    }
-
-    // The game frame rate the aim-in kick follows: the game adds it once a frame, so the
-    // overswing grows with the frame rate. Match Display follows ours.
-    function _fpsRow() {
-        const fps = el("input.b3d-fps-slider", { type: "range", min: String(FPS_MIN), max: String(FPS_MAX), step: "1", value: "144" });
-        fps.addEventListener("input", () => _setFps(Number(fps.value)));
-        return el("div.b3d-ads-row.b3d-fps-row", {}, [
-            el("span.b3d-ads-name", { dataset: { label: "b3d.gameFps" } }),
-            fps,
-            el("span.b3d-fps-value"),
-            el("button.b3d-chip.b3d-fps-auto", { dataset: { label: "b3d.fpsAuto" }, onclick: () => _setFps(0) }),
-        ]);
-    }
-
-    // The settings modal's Display section: the FOV, the aspect ratio and the game FPS.
+    // The settings modal's Display section: the FOV and the aspect ratio.
     function _renderDisplay() {
         if (!_settings) return;
         const sec = _settings.querySelector(".b3d-display-section");
@@ -961,12 +949,6 @@ window.EFTForge = window.EFTForge || {};
             })));
             for (const b of ratioRow.querySelectorAll(".b3d-ratios button")) b.classList.toggle("active", b.textContent === d.aspectRatio);
         }
-        const fps = /** @type {HTMLInputElement} */ (sec.querySelector(".b3d-fps-slider"));
-        sec.querySelector(".b3d-fps-value").textContent = _s.fps ? `${_s.fps} FPS` : _t("b3d.fpsAuto");
-        /** @type {HTMLElement} */ (sec.querySelector(".b3d-fps-row")).dataset.tooltip = _t("b3d.fpsTip");
-        fps.classList.toggle("b3d-fps-off", !_s.fps);
-        if (_s.fps && document.activeElement !== fps) fps.value = String(_s.fps);
-        sec.querySelector(".b3d-fps-auto").classList.toggle("active", !_s.fps);
     }
 
     function _buildKeyRow() {
@@ -1826,7 +1808,7 @@ window.EFTForge = window.EFTForge || {};
         _send("setMouseLook", true); // always on: there is no switch for it any more
         // Our own copy of the FOV setting, which the viewer's storage may not keep.
         if (_read(FOV_KEY)) _send("setFieldOfView", Number(_read(FOV_KEY)));
-        _send("setAdsFrameRate", _s.fps);
+        _send("setPhysicsRate", Number(_read(PHYSICS_RATE_KEY)) || 50); // same for this one
         try {
             const [range, display, ads, devices] = await Promise.all([
                 _api.call("rangeState"), _api.call("displayState"), _api.call("adsState"), _api.call("tacticalState"),
