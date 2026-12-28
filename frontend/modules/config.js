@@ -82,8 +82,8 @@ window.EFTForge.config = {
     BETA_KEYWORD: "vzwramw8vy5f7jhalzc3",
     BETA_NAME:    "BETA-ballistics-sim",
 
-    APP_VERSION:    "v2.4.19",
-    APP_BUILD_DATE: "2026-12-28T21:43:00.473Z", // new Date().toISOString()
+    APP_VERSION:    "v2.4.20",
+    APP_BUILD_DATE: "2026-12-28T23:42:29.208Z", // new Date().toISOString()
 
     CALIBER_DISPLAY_MAP: {
         "Caliber20x1mm":      "20x1mm disk",
