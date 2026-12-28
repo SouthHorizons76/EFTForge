@@ -4,7 +4,7 @@ import copy
 import os
 import threading
 import time
-from collections import namedtuple
+from collections import deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
@@ -108,6 +108,8 @@ ERGO_BOUNDARY_MIN_RELATIVE_GAIN = 0.03
 class _ErgoFloorSolutions:
     """Reuse an optimum only while it remains feasible in a smaller feasible set."""
 
+    floor_name = "min_ergonomics"
+
     def __init__(self, prepared):
         self.prepared = prepared
         self.entries = {}
@@ -134,6 +136,53 @@ class _ErgoFloorSolutions:
         raw_ergo = min(raw_ergo, result.get("metrics", {}).get("local_price_before_ergo", raw_ergo))
         floor = float("-inf") if floor is None else floor
         self.entries.setdefault(axis, []).append((floor, raw_ergo, result))
+
+
+class _TedFloorSolutions:
+    """Optima of the TrueErgo sweep, reused for every other floor they are proven best at."""
+
+    floor_name = "min_true_ergo_delta"
+
+    def __init__(self, prepared):
+        self.prepared = prepared
+        self.entries = {}
+
+    def get(self, axis, floor):
+        if floor is None:
+            return None
+        entries = self.entries.get(axis, [])
+        for old_floor, ted, _value, result in entries:
+            # A higher floor only removes builds, so an optimum that clears it stays one.
+            if old_floor <= floor <= ted:
+                return result
+        below = max((e for e in entries if e[0] <= floor), key=lambda e: e[0], default=None)
+        above = min((e for e in entries if e[0] >= floor), key=lambda e: e[0], default=None)
+        # No floor in between can do better than the lower one or worse than the higher one.
+        if below and above and abs(below[2] - above[2]) < 1e-9:
+            return above[3]
+        return None
+
+    def add(self, axis, floor, result):
+        if result["status"] != "optimal" or not result.get("final_stats"):
+            return
+        if axis == "recoil":
+            value = sum(self.prepared.mods[i].recoil_modifier or 0 for i in result["selected_items"])
+        else:
+            value = result["total_price_rub"]
+        floor = float("-inf") if floor is None else floor
+        self.entries.setdefault(axis, []).append((floor, result["final_stats"]["true_ergo_delta"], value, result))
+
+
+def _coarse_to_fine(values):
+    """Midpoint first, then the midpoints of each half, and so on."""
+    out, spans = [], deque([(0, len(values))])
+    while spans:
+        start, stop = spans.popleft()
+        if start < stop:
+            middle = (start + stop) // 2
+            out.append(values[middle])
+            spans.extend([(start, middle), (middle + 1, stop)])
+    return out
 
 
 def _sampling_value(point, key):
@@ -205,12 +254,12 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
         use_tchebycheff=False,
         allow_unpriced=params.allow_unpriced and tradeoff == "price",
     )
-    prepared = prepare_optimize_weapon(db, weapon_id, params)
+    prepared = prepare_optimize_weapon(db, weapon_id, replace(params, use_true_ergo=use_true_ergo))
     prepared.local_price_cleanup = tradeoff == "price"
     warm = getattr(prepared, "warm", None)
     if warm is not None:
         warm(db, params)
-    solutions = _ErgoFloorSolutions(prepared)
+    solutions = (_TedFloorSolutions if use_true_ergo else _ErgoFloorSolutions)(prepared)
     points, attempts, failures = [], [], []
     reused_count = 0
     completed = True
@@ -228,14 +277,9 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
                 params, use_true_ergo=True, ergo_weight=1.0, recoil_weight=0.0, price_weight=0.0, **overrides
             )
             return _Request(axis, record, overrides, call_params, None, False)
-        # Only reuse plain linear problems. Keep the TrueErgo/overswing cutting
-        # planes local to each solve, and never reuse across a relaxed bound.
-        reusable = (
-            not use_true_ergo
-            and not params.prevent_overswing
-            and params.min_true_ergo_delta is None
-            and set(overrides) <= {"min_ergonomics"}
-        )
+        # Every solve below is proven optimal under its floor, so only a relaxed bound
+        # rules reuse out.
+        reusable = set(overrides) <= {solutions.floor_name}
         return _Request(axis, record, overrides, replace(params, **overrides), axis, reusable)
 
     def native(req, cut_cache):
@@ -284,7 +328,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
         running = {}
 
         def covered(req):
-            return req.reusable and solutions.get(req.axis, req.params.min_ergonomics) is not None
+            return req.reusable and solutions.get(req.axis, getattr(req.params, solutions.floor_name)) is not None
 
         def run_ahead(start):
             for k in range(start, len(requests)):
@@ -302,7 +346,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
                     completed = False
                     yield None
                     continue
-                result = solutions.get(req.axis, req.params.min_ergonomics) if req.reusable else None
+                result = solutions.get(req.axis, getattr(req.params, solutions.floor_name)) if req.reusable else None
                 if result is not None:
                     reused_count += 1
                     if future is not None:
@@ -322,7 +366,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
                     _merge_cuts(prepared.placement_cut_cache, cut_cache)
                 attempts.append(result["status"])
                 if req.reusable:
-                    solutions.add(req.axis, req.params.min_ergonomics, result)
+                    solutions.add(req.axis, getattr(req.params, solutions.floor_name), result)
                 yield finish(req, result)
         finally:
             for future in running.values():
@@ -398,12 +442,8 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
         finally:
             results.close()
 
-    # The low end of each curve is the build users chase most, and no sweep point
-    # can land below it, so prove it is the true optimum when a tangent cut was
-    # involved (see OptimizeParams.verify_ted_optimum).
-    endpoint = {"verify_ted_optimum": True} if params.prevent_overswing else {}
     if tradeoff == "ergo":
-        boundaries = solve_in_order([request("recoil", **endpoint), request("price", **endpoint)])
+        boundaries = solve_in_order([request("recoil"), request("price")])
         try:
             low = next(boundaries)
             yield progress("boundary_low", low, "recoil")
@@ -424,7 +464,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
     else:
         axis = "recoil" if tradeoff == "price" else "price"
         # The low end and the max ergo solve do not depend on each other.
-        boundaries = solve_in_order([request(axis, **endpoint), request("ergo", record=use_true_ergo)])
+        boundaries = solve_in_order([request(axis), request("ergo", record=use_true_ergo)])
         try:
             low = next(boundaries)
             yield progress("boundary_low", low, axis)
@@ -448,7 +488,10 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
             # to every request() below same as always.
             if use_true_ergo:
                 span = high["true_ergo_delta"] - low["true_ergo_delta"]
-                bounds = [low["true_ergo_delta"] + span * i / steps for i in range(1, steps if span > 0 else 1)]
+                # Spread the first samples out: two equal optima settle every floor between them.
+                bounds = _coarse_to_fine(
+                    [low["true_ergo_delta"] + span * i / steps for i in range(1, steps if span > 0 else 1)]
+                )
                 requests = [request(axis, min_true_ergo_delta=bound) for bound in bounds]
                 yield from sweep(requests, axis, "true_ergo_delta", bounds)
             else:

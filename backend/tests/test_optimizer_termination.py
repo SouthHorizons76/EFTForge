@@ -12,7 +12,7 @@ import numpy as np
 from optimizer.milp import (
     ConstraintBuilder,
     _aggregate_attempt_metrics,
-    _solve_avoiding_overswing,
+    _solve_with_ted_floor,
     _solve_once,
     build_and_solve,
 )
@@ -148,7 +148,7 @@ def test_nested_attempt_metrics_are_not_undercounted():
     }
 
 
-def test_lazy_overswing_cut_preserves_incomplete_status_and_metrics():
+def test_overswing_retry_preserves_incomplete_status_and_metrics():
     feasible = {
         "status": "feasible",
         "reason": "time limit",
@@ -165,27 +165,26 @@ def test_lazy_overswing_cut_preserves_incomplete_status_and_metrics():
         "termination": {"solver_status_code": 0},
         "metrics": {"matrix_build_ms": 3.0, "solver_ms": 4.0},
     }
-    weapon = SimpleNamespace(id="weapon")
+    weapon = SimpleNamespace(id="weapon", base_ergonomics=50, weight=3.0)
 
     with (
         patch("optimizer.milp._solve_once", side_effect=[feasible, optimal]) as solve,
         patch("optimizer.milp._compute_stats", side_effect=[{"overswing": True}, {"overswing": False}]),
-        patch("optimizer.milp._add_overswing_cut_at"),
+        patch("optimizer.milp._lp_affine_range", return_value=(3.0, 5.0)),
     ):
-        result = _solve_avoiding_overswing(
+        result = _solve_with_ted_floor(
             np.array([1.0]),
             ConstraintBuilder(1),
             1,
             ["mod"],
             {"mod": 0},
             weapon,
-            {"mod": SimpleNamespace(ergonomics_modifier=0)},
+            {"mod": SimpleNamespace(ergonomics_modifier=0, weight=1.0)},
             {"mod": [("slot", "weapon")]},
             {"mod": {"price_rub": 100}},
-            50,
-            3.0,
             0.0,
             10,
+            prevent_overswing=True,
             deadline=123.0,
         )
 

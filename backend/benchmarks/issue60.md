@@ -1,69 +1,79 @@
 # Issue 60: correctness and solve-time investigation
 
-The active optimizer retains the earlier setup and sparse-matrix speed improvements.
-A partial correction is now enabled (see Current state below). The original
-investigation, which found every sound full replacement too slow for the dense M4
-TrueErgo curves, follows it unchanged.
+Every TrueErgo-floor and overswing solve now uses one sound model, so its result is the
+true optimum and needs no label. The original investigation, which rejected several other
+sound replacements as too slow, follows the current state unchanged.
 
 Issue: <https://github.com/SouthHorizons76/EFTForge/issues/60>.
 
 ## Current state
 
-The tangent-cut loops in `optimizer/milp.py` still run first and decide most solves.
-Three additions sit on top of them.
+`_solve_with_ted_floor` in `optimizer/milp.py` replaces the tangent-cut loops, the weight
+band fallback and the endpoint check. `optimizer/ted_outer.py` holds the model.
 
-1. **False infeasibility is fixed.** When a tangent loop ends with no build (or runs
-   out of rounds) after adding a tangent cut, `_solve_with_outer_ted` re-solves from a
-   copy of the model without the tangent rows (`ConstraintBuilder.tangent_rows`). It
-   runs a best-first search over weight bands: each band is a plain MILP with one chord
-   of the concave TED boundary, which is sound inside the band, and a band whose best
-   build fails the exact stats check splits at that build's weight. No binaries are
-   added, so each band solves about as fast as a tangent-loop solve. The chords are
-   fitted to an LP-proven weight range, further capped by the best reachable ergo.
-   `optimizer/ted_outer.py` keeps the archived patch's optimistic affine model,
-   rounding allowances and exact acceptance check, without its disjunction code.
-2. **Explore endpoints are verified.** With overswing prevention on, Explore sets
-   `OptimizeParams.verify_ted_optimum` on its axis-boundary solves. If the tangent loop
-   accepted a build after adding a tangent cut, the band search runs with that build as
-   the incumbent, skips bands whose bound cannot beat it, and returns a strictly better
-   build only when one exists.
-3. **Unverified builds are labeled.** Any other build accepted after a tangent cut
-   carries `optimality_unproven: true`, and the results panel shows "Best found (not
-   verified optimal)" with the normal checkmark instead of "Optimal".
+1. **A ladder of chords instead of tangents.** Above 3 kg a build needs
+   `margin + 100 - 300/W` effective ergo, which is concave in W. Chords between knots lie
+   under it, so the model can admit a build that fails, never exclude one that passes.
+   The segments are filled in order, with one binary per inner knot. Weight up to the
+   first knot needs no variable. The knots are evenly spaced in `W ** -0.5`, over the
+   weights an LP proves reachable, and the model refuses to build if they stop short.
+2. **An exact check on every result.** A build that fails the real stats either gets a
+   knot at its own weight or, if it passes only on a rounding allowance, is excluded by
+   itself. No M4 floor at 81 steps needed more than two solves.
+3. **No blanket rounding allowance.** Loaded builds are rated on ergo rounded to 0.01 and
+   weight rounded to 1 g. Only a value off that grid can round in a build's favor, so only
+   those get an allowance. Padding every build cost up to nine solves for one floor.
+4. **Whole recoil steps.** With integer coefficients HiGHS stops searching between two
+   recoil steps, about half the solve time. It applies only where price cleanup follows.
+5. **Reuse in both directions.** An optimum that clears a higher floor is also optimal
+   there. If a lower and a higher floor share the same optimal value, so does every floor
+   between them. The TrueErgo sweep samples the middle first to make that common.
+6. **Fixed order.** Explore under a TED floor or overswing prevention, and every TrueErgo
+   solve, sort their candidates and conflicts, so ties don't depend on `PYTHONHASHSEED`.
+   Other solves keep their order, inputs and results.
 
-Still open: middle-of-curve points can be suboptimal under their own TED floor (most
-M4 TrueErgo points carry the label). Usually a neighboring point covers the better
-build and the frontier filter drops the worse one. Running the band search first on
-every solve fixes this, but measured 3 to 4 times slower on the M4 overswing curves
-(TrueErgo at 81 steps: about 7 s to 27 to 30 s), so it stays disabled.
+Overswing prevention alone first tries the plain model, since most builds don't overswing.
 
 ### Measurements
 
-Same harness and case file as below, plus the user-reported HK 416A5 case (M855A1,
-100-round magazine, suppressor and Vudu required, Kobra sight shade banned,
-TrueErgo and overswing prevention, PvE, 81 steps). Eight workers, one warmup and
-three alternating measured pairs, median wall time. Each change was measured
-against the unchanged tangent-only baseline.
+Price curves, eight workers, `PYTHONHASHSEED=0`, three rounds with rotating order, median
+wall time. "Verify all" is the earlier code with the band search on every solve. A middle
+point is suboptimal if the band search finds lower recoil at the same floor. M4A1 and
+HK 416A5 use M855, AK-74N uses BP, all three with 60+ round magazines, SVDS uses SNB.
 
-| Case | Baseline | Fallback only | Fallback and endpoint check |
-| --- | --- | --- | --- |
-| M4 ordinary, 10 steps | 0.86 s | 0.87 s | 0.94 s |
-| M4 overswing, 10 steps | 0.94 s | 0.96 s | 2.71 s, low recoil 49 to 48 |
-| M4 overswing, 81 steps | 3.95 s | 3.90 s | 5.48 s |
-| M4 TrueErgo and overswing, 10 steps | 2.15 s | 2.13 s | 2.85 s, low recoil 49 to 48 |
-| M4 TrueErgo and overswing, 81 steps | 9.63 s | 8.92 s | 8.90 s, low recoil 49 to 48 |
-| AK-101 overswing, 20 steps | 1.40 s | 1.39 s | 2.14 s |
-| HK 416A5 user case, 81 steps | 2.25 s, 2 points | 11.99 s, 11 points | 9.74 s, 16 points, low recoil 76 to 69 |
+| Case | Tangent cuts | Verify all | Ladder | HiGHS MIPs, before / after | Suboptimal, before / after |
+| --- | --- | --- | --- | --- | --- |
+| M4A1 overswing, 20 steps | 4.01 s | 6.68 s | 3.03 s | 35 / 29 | 0 / 0 of 19 |
+| M4A1 TrueErgo, 20 steps | 4.42 s | 14.95 s | 4.98 s | 68 / 39 | 9 / 0 of 19 |
+| M4A1 TrueErgo and overswing, 20 steps | 5.23 s | 13.63 s | 4.37 s | 78 / 38 | 13 / 0 of 19 |
+| HK 416A5 overswing, 20 steps | 1.69 s | 4.04 s | 1.15 s | 36 / 30 | 0 / 0 of 19 |
+| HK 416A5 TrueErgo, 20 steps | 1.14 s | 5.21 s | 1.36 s | 66 / 36 | 12 / 0 of 19 |
+| HK 416A5 TrueErgo and overswing, 20 steps | 1.90 s | 5.37 s | 1.40 s | 79 / 37 | 10 / 0 of 19 |
+| AK-74N overswing, 20 steps | 10.10 s | 9.92 s | 4.25 s | 54 / 49 | 0 / 0 of 19 |
+| AK-74N TrueErgo, 20 steps | 3.97 s | 23.04 s | 5.91 s | 90 / 45 | 18 / 0 of 19 |
+| AK-74N TrueErgo and overswing, 20 steps | 14.53 s | 24.79 s, partial in 1 of 3 | 5.27 s | 116 / 43 | 16 / 0 of 19 |
+| SVDS overswing, 20 steps | 3.23 s | 3.18 s | 1.82 s | 51 / 46 | 0 / 0 of 19 |
+| SVDS TrueErgo, 20 steps | 2.78 s | 13.07 s | 1.86 s | 81 / 35 | 13 / 0 of 19 |
+| SVDS TrueErgo and overswing, 20 steps | 4.34 s | 9.89 s | 2.12 s | 105 / 36 | 13 / 0 of 19 |
+| M4A1 TrueErgo and overswing, 81 steps | 11.65 s | 30.04 s, partial in 3 of 3 | 10.03 s | 248 / 96 | 52 / 0 of 80 |
+| HK 416A5 user case TrueErgo and overswing, 81 steps | 14.44 s | 15.89 s | 3.70 s | 608 / 75 | 11 / 0 of 80 |
 
-The fallback alone returned identical builds to the baseline on every M4 and AK-101
-case. The two configurations were measured in separate runs, so the baselines differ
-slightly (the endpoint check run measured 0.98, 1.04, 4.16, 2.27, 9.47, 1.46 and
-3.10 s). These are local measurements, not timing guarantees.
+The HK 416A5 user case uses M855A1, a 100-round magazine, a required suppressor and Vudu
+scope, no Kobra sight shade, and PvE. TrueErgo curves without overswing prevention are
+slower than before on three guns (13 to 49%), where the cuts settled for a worse build.
 
-`tests/test_optimizer_ted_fallback.py` covers the false-infeasibility cases from the
-archived patch, compares the band search against brute force on 12 random three-slot
-guns at four TED floors, and checks verified endpoints against brute force under
-overswing prevention and four TED floors.
+Ladder size, summed CPU over four curves (M4 and SVDS TrueErgo with overswing prevention,
+AK and HK TrueErgo), two runs each: 16 segments 71 and 74 s, 24 segments 69 and 69 s,
+32 segments 69 and 67 s, 48 segments 74 and 74 s.
+
+Runtime: Python 3.12.10, NumPy 2.5.5, SciPy 1.18.1, Linux, a shared 16-thread machine with
+other jobs running. These are local measurements, not timing guarantees.
+
+`tests/test_optimizer_ted_fallback.py` compares floors, overswing prevention, loaded
+magazines and whole TrueErgo curves against brute force on small random guns.
+
+Still open: the maximum-ergo end of a TrueErgo curve comes from the anchor sweep, which is
+an approximation.
 
 ## Reproduction
 

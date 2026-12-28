@@ -5,8 +5,7 @@ Solved with scipy.optimize.milp (HiGHS backend) - the same solver engine the
 original optimizer's WASM frontend already uses.
 """
 
-import heapq
-import itertools
+import math
 import threading
 import time
 from collections import deque
@@ -22,14 +21,10 @@ from optimizer.ted_outer import TedOuterConstraint
 
 from stats import (
     MOA_K,
-    SWAY_START_KG,
     _compute_stats,
     ammo_accuracy_factor,
     apply_full_mag_ammo,
-    effective_ergo,
     full_mag_ammo_weight,
-    overswing_limit_kg,
-    overswing_limit_slope,
     ted_cost_per_kg,
 )
 
@@ -115,18 +110,12 @@ TRUE_ERGO_KG_COST_ANCHORS = [0.0, 1.5, 3.0, 5.0, 8.0, 12.0, 19.0, 33.0]
 
 # After solving at a starting anchor, I re-anchor exactly at that candidate's
 # own achieved weight and resolve again - a fixed-point iteration against
-# stats.py's TED surface, the same "re-cut exactly where the last
-# solve actually landed" idea _solve_avoiding_overswing already uses for the
-# overswing constraint. The static 6-point grid alone can strand a candidate
+# stats.py's TED surface. The static 6-point grid alone can strand a candidate
 # between two anchors even though a better tangent point sits between them
 # (reported in GitHub #37: SureFire MAG5-60 vs Magpul PMAG D-60 on the M4A1),
 # so I keep refining each starting anchor's chain until it converges (next_k
 # stops moving), repeats a k I've already tried, or the shared deadline hits.
 MAX_TRUE_ERGO_REFINE_ITERS = 3
-
-# The overswing limit curve (stats.py's overswing_limit_kg and its slope) and MOA_K (its
-# accuracy_moa formula) are imported from stats.py above, not re-typed here - this
-# module's tangent-cut approximation must stay derived from the exact same curve.
 
 # Safe upper bound on the per-candidate-barrel MOA gate terms below - real
 # values (COI a few units, accuracy mods a few hundred percent at most) stay
@@ -172,18 +161,16 @@ class ConstraintBuilder:
     """Append-only rows, compiled to the sparse format HiGHS consumes.
 
     Objectives change many times in a TrueErgo sweep without changing the
-    constraints. Reuse that matrix until a new overswing cut is appended.
+    constraints. Reuse that matrix until a new row is appended.
     """
 
     def __init__(self, n):
         self.n = n
         self.rows = []
         self.placement = None
-        # Row indices of tangent cuts, which can exclude valid builds (see
-        # _solve_with_outer_ted), so a fallback copy can leave them out.
-        self.tangent_rows = set()
         self.ted_constraint = None
-        self.outer_ted_builder = None
+        # Integrality of each [0, 1] column appended after the shared ones (the TED ladder).
+        self.appended_columns = []
         self._compiled = None
         self._compiled_row_count = 0
         self._compiled_column_count = 0
@@ -191,16 +178,17 @@ class ConstraintBuilder:
         self._triplets = ([], [], [0], [], [])
         self._triplet_row_count = 0
 
-    def copy(self, keep_tangent_rows=True):
+    def copy(self):
         other = ConstraintBuilder(self.n)
-        if keep_tangent_rows:
-            other.rows = list(self.rows)
-            other.tangent_rows = set(self.tangent_rows)
-        else:
-            other.rows = [row for i, row in enumerate(self.rows) if i not in self.tangent_rows]
+        other.rows = list(self.rows)
         other.placement = self.placement
         other.ted_constraint = self.ted_constraint
         return other
+
+    def add_column(self, integer=False):
+        self.appended_columns.append(integer)
+        self.n += 1
+        return self.n - 1
 
     def le(self, coeffs: dict, rhs):
         self.rows.append((coeffs, -np.inf, rhs))
@@ -315,6 +303,20 @@ class ModelInputCache:
             return self._inputs
 
 
+class TedRangeCache:
+    """Share one constraint set's proven weight and ergo bounds between parallel solves."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._bounds = None
+
+    def get(self, compute):
+        with self._lock:
+            if self._bounds is None:
+                self._bounds = compute()
+            return self._bounds
+
+
 def _lp_stat_range(cb, n, coeffs):
     """[min, max] of sum(coeffs[i]*x_i) actually achievable under the
     structural constraints already in cb (slot mutex, dependency, conflicts,
@@ -325,7 +327,7 @@ def _lp_stat_range(cb, n, coeffs):
     simultaneously (they compete for the same slots or conflict). A
     relaxation optimum is still a valid outer bound on the true
     integer-feasible range (relaxing integrality can only widen it), so it's
-    safe to use for tangent-cut anchors or a UI slider's extremes.
+    safe to use for a UI slider's extremes.
     """
     fallback_lo = float(np.clip(coeffs, None, 0).sum())
     fallback_hi = float(np.clip(coeffs, 0, None).sum())
@@ -342,40 +344,6 @@ def _lp_stat_range(cb, n, coeffs):
     hi = -res_max.fun if res_max.success else fallback_hi
     lo = res_min.fun if res_min.success else fallback_lo
     return lo, hi
-
-
-def _add_overswing_cut_at(
-    cb, idx, mods, item_ids, base_ergo, base_weight, equip_ergo_modifier, anchor_ergo, solve_stats=None, margin=0.0
-):
-    """Adds one linear tangent-line cut - total_weight <= overswing_limit_kg(effective_ergo)'s
-    tangent at anchor_ergo - hard-constraining out exactly the build that sits
-    at that ergo value and everything else the tangent's slope excludes. The limit is
-    convex in ergo, so a MILP (linear only) can't encode the true "weight <=
-    limit(ergo)" region directly - that region is itself non-convex - but a
-    single tangent line never lets an overswinging build through. It does sit
-    under the curve away from its anchor, so it also excludes some valid builds
-    there; cb.tangent_rows records each one so _solve_with_outer_ted can retry
-    without them. See _solve_avoiding_overswing for why this is
-    called with one fresh anchor per rejected solve rather than a fixed grid
-    of anchors ANDed together up front.
-
-    margin raises the bar above plain "never overswing": weight <= 300 / (100 + margin -
-    ergo) is "TED >= margin" wherever ergo reaches the margin, so _solve_with_min_true_ergo
-    reuses this cut with margin = min_true_ergo_delta to hard-floor true TED instead of
-    just forbidding overswing (margin=0, the default, is the plain overswing cut).
-    """
-    b = equip_ergo_modifier
-    e0 = effective_ergo(anchor_ergo, b)
-    kg0 = overswing_limit_kg(e0, margin)
-    slope = overswing_limit_slope(e0, margin) * (1 + b)  # d(limit)/d(total_ergo) via chain rule E = total_ergo*(1+b)
-    coeffs = {
-        idx[i]: (solve_stats.item_weights[i] if solve_stats else (mods[i].weight or 0))
-        - slope * (mods[i].ergonomics_modifier or 0)
-        for i in item_ids
-    }
-    rhs = kg0 + slope * (base_ergo - anchor_ergo) - base_weight
-    cb.tangent_rows.add(len(cb.rows))
-    cb.le(coeffs, rhs)
 
 
 def _add_max_moa_constraint(cb, idx, mods, weapon, item_ids, max_moa, ammo=None):
@@ -779,9 +747,8 @@ def _solve_once(c, cb, n, item_ids, weapon_id, item_to_valid_slots, prices, dead
 
 def _column_upper_bounds(cb, n, extra_bounds):
     upper = np.ones(cb.n)
-    upper[n] = extra_bounds[0]
-    if len(extra_bounds) > 1:
-        upper[-1] = extra_bounds[1]
+    end = n + len(extra_bounds)
+    upper[n:end] = extra_bounds
     return upper
 
 
@@ -830,7 +797,7 @@ def _solve_relaxation_once(
     upper = _column_upper_bounds(cb, n, extra_bounds)
     c = np.pad(c, (0, cb.n - len(c)))
     bounds = Bounds(np.zeros(cb.n), upper)
-    integrality = np.concatenate([np.ones(n), np.zeros(extra_n)])
+    integrality = np.concatenate([np.ones(n), np.zeros(extra_n - len(cb.appended_columns)), cb.appended_columns])
 
     time_limit = SOLVE_TIME_LIMIT_SECONDS
     if deadline is not None:
@@ -932,13 +899,13 @@ def _aggregate_attempt_metrics(attempts):
     return result
 
 
-# Each iteration below only ever fires because a real solve just proved a
-# fresh cut necessary, so this is a generous ceiling, not a tuned budget -
-# it exists purely so a pathological weapon can't hang a request.
-MAX_OVERSWING_CUT_ITERS = 40
+# Each extra solve only ever fires because the last one returned a build that just
+# misses the floor, so this is a generous ceiling, not a tuned budget - it exists
+# purely so a pathological weapon can't hang a request.
+MAX_TED_SOLVES = 40
 
 
-def _solve_avoiding_overswing(
+def _solve_with_ted_floor(
     c,
     cb,
     n,
@@ -948,199 +915,84 @@ def _solve_avoiding_overswing(
     mods,
     item_to_valid_slots,
     prices,
-    base_ergo,
-    base_weight,
     equip_ergo_modifier,
     strength_level,
+    *,
+    min_true_ergo_delta=None,
+    prevent_overswing=False,
     deadline=None,
     extra_bounds=(100.0,),
     solve_stats=None,
-    verify=False,
+    ladder_objective=None,
+    range_cache=None,
 ):
-    """Same contract as _solve_once, but hard-constrains the result to
-    stats.py's own "overswing" definition (total_weight <= overswing_limit_kg(effective_ergo))
-    without the unsoundness-by-omission a fixed grid of ANDed tangent cuts
-    has: since the limit is convex, ANDing several tangent lines only ever shrinks
-    the modeled region as more/wider-spread anchors are added, it never
-    converges toward the true curve - so a weapon whose viable builds all
-    land far from every anchor could see every one of them rejected even
-    though none of them actually overswing (see SVDS + suppressor + prevent
-    overswing).
+    """Same contract as _solve_once, but the build must also clear a TrueErgoDelta floor
+    (min_true_ergo_delta), stats.py's own overswing limit (prevent_overswing), or both.
 
-    Solves once with whatever overswing cuts are already in cb, checks the
-    result against stats._compute_stats()'s exact formula, and - only if it
-    actually overswings - adds one new cut anchored exactly at that build's
-    own total_ergo (tight there, so it's guaranteed to exclude that specific
-    build without extrapolating a stale bound across the whole ergo range)
-    and retries. cb accumulates cuts across calls, so repeat calls (e.g. the
-    TrueErgo anchor sweep below) never rediscover the same violation twice.
+    TED is not linear in weight, so the model carries TedOuterConstraint's ladder of
+    chords: a relaxation that never excludes a valid build. Its optimum is therefore the
+    true optimum as soon as the exact stats accept it. Otherwise make the ladder exact at
+    that build's weight, or exclude just that build when it only passes on the model's
+    rounding allowance, and solve again.
+
+    Most builds don't overswing, so prevent_overswing alone starts without the ladder.
+    ladder_objective replaces c once the ladder is in (see _recoil_step_objective).
+    range_cache keeps the LP bounds, which don't depend on the floor, between Explore samples.
     """
+    # Keep the private helper usable without a request-local stats oracle.
+    inputs = solve_stats or SimpleNamespace(
+        weapon=weapon,
+        mods=mods,
+        equip_ergo_modifier=equip_ergo_modifier,
+        ammo=None,
+        ubgl_grenade=None,
+        item_weights={i: mods[i].weight or 0 for i in item_ids},
+        compute=lambda selected: _compute_stats(weapon, selected, mods, strength_level, equip_ergo_modifier),
+    )
+    if cb.ted_constraint is None:
+        cb.ted_constraint = TedOuterConstraint(inputs, idx, min_true_ergo_delta, prevent_overswing)
+    constraint = cb.ted_constraint
+
+    def reachable_bounds():
+        weight = constraint.weight_coefficients, constraint.weight_constant
+        ergo = constraint.ergo_coefficients, constraint.ergo_constant
+        return (
+            *_lp_affine_range(cb, n, *weight, extra_bounds, deadline),
+            _lp_affine_range(cb, n, *ergo, extra_bounds, deadline)[1],
+        )
+
+    use_ladder = min_true_ergo_delta is not None or bool(constraint.knots)
     attempts = []
-    for _ in range(MAX_OVERSWING_CUT_ITERS):
+    for _ in range(MAX_TED_SOLVES):
+        model = cb
+        if use_ladder:
+            if not constraint.knots:
+                constraint.start_ladder(*(range_cache or TedRangeCache()).get(reachable_bounds))
+            model = cb.copy()
+            model.n = max(model.n, n + len(extra_bounds))
+            constraint.add_ladder(model)
+        row_count = len(model.rows)
         result = _solve_once(
-            c, cb, n, item_ids, weapon.id, item_to_valid_slots, prices, deadline=deadline, extra_bounds=extra_bounds
-        )
-        attempts.append(result)
-        if result["status"] == "infeasible" and cb.tangent_rows:
-            break
-        if result["status"] not in ("optimal", "feasible"):
-            result["metrics"] = _aggregate_attempt_metrics(attempts)
-            return result
-        stats = (
-            solve_stats.compute(result["selected_items"])
-            if solve_stats
-            else _compute_stats(weapon, result["selected_items"], mods, strength_level, equip_ergo_modifier)
-        )
-        if not stats["overswing"]:
-            if verify and cb.tangent_rows and result["status"] == "optimal":
-                return _solve_with_outer_ted(
-                    c,
-                    cb,
-                    n,
-                    item_ids,
-                    idx,
-                    weapon,
-                    mods,
-                    item_to_valid_slots,
-                    prices,
-                    equip_ergo_modifier,
-                    strength_level,
-                    attempts,
-                    prevent_overswing=True,
-                    deadline=deadline,
-                    extra_bounds=extra_bounds,
-                    solve_stats=solve_stats,
-                    incumbent=result,
-                )
-            incomplete = any(attempt["status"] != "optimal" for attempt in attempts)
-            if incomplete:
-                result = {**result}
-                result["status"] = "feasible"
-                result["reason"] = (
-                    "At least one overswing-cut solve reached a limit; showing the best feasible build found."
-                )
-                result["termination"] = {
-                    "solver_status_code": 1,
-                    "solver_message": "Overswing-cut solve incomplete.",
-                    "attempts": [attempt.get("termination", {}) for attempt in attempts],
-                }
-            if cb.tangent_rows:
-                # A tangent cut may have hidden a better build; nothing checked.
-                result = {**result, "optimality_unproven": True}
-            result["metrics"] = _aggregate_attempt_metrics(attempts)
-            return result
-        selected_ergo = base_ergo + sum((mods[i].ergonomics_modifier or 0) for i in result["selected_items"])
-        _add_overswing_cut_at(
-            cb, idx, mods, item_ids, base_ergo, base_weight, equip_ergo_modifier, selected_ergo, solve_stats
-        )
-    if cb.tangent_rows:
-        return _solve_with_outer_ted(
-            c,
-            cb,
+            c if model is cb or ladder_objective is None else ladder_objective,
+            model,
             n,
             item_ids,
-            idx,
-            weapon,
-            mods,
+            weapon.id,
             item_to_valid_slots,
             prices,
-            equip_ergo_modifier,
-            strength_level,
-            attempts,
-            prevent_overswing=True,
             deadline=deadline,
             extra_bounds=extra_bounds,
-            solve_stats=solve_stats,
         )
-    reason = "Overswing constraint cut iteration limit reached before finding a feasible build."
-    return _empty_result(
-        "error",
-        reason,
-        {
-            "solver_status_code": 4,
-            "solver_message": reason,
-            "attempts": [attempt.get("termination", {}) for attempt in attempts],
-        },
-        _aggregate_attempt_metrics(attempts),
-    )
-
-
-def _solve_with_min_true_ergo(
-    c,
-    cb,
-    n,
-    item_ids,
-    idx,
-    weapon,
-    mods,
-    item_to_valid_slots,
-    prices,
-    base_ergo,
-    base_weight,
-    equip_ergo_modifier,
-    strength_level,
-    min_true_ergo_delta,
-    deadline=None,
-    extra_bounds=(100.0,),
-    solve_stats=None,
-    verify=False,
-):
-    """Same contract and same lazy-cutting-plane technique as
-    _solve_avoiding_overswing (min_true_ergo_delta=0 there is exactly "never overswing"),
-    generalized to hard-floor true TED - stats.py's
-    true_ergo_delta - at min_true_ergo_delta instead. Explore's per-point sweep uses this
-    when its TrueErgo toggle is on, so the build picked for each point on the
-    curve is the one that actually clears that point's TED tier, not just its
-    raw ergonomics sum - a heavy high-ergo part can't stand in for a light
-    one anymore.
-
-    Solves once, checks the result's true TED, and - only if it falls short -
-    adds one new tangent cut anchored exactly at that build's own total_ergo
-    (see _add_overswing_cut_at's margin parameter) and retries. A tangent cut
-    also excludes valid builds away from its anchor, so a heavy loadout can end
-    up "infeasible" here while valid builds exist - _solve_with_outer_ted
-    retries those runs without the tangent cuts.
-    """
-    attempts = []
-    rejected = set()
-    for _ in range(MAX_OVERSWING_CUT_ITERS):
-        result = _solve_once(
-            c, cb, n, item_ids, weapon.id, item_to_valid_slots, prices, deadline=deadline, extra_bounds=extra_bounds
-        )
+        if model is not cb:
+            # Placement cuts learned on the way hold for every later solve too.
+            cb.rows.extend(model.rows[row_count:])
         attempts.append(result)
-        if result["status"] == "infeasible" and cb.tangent_rows:
-            break
         if result["status"] not in ("optimal", "feasible"):
             result["metrics"] = _aggregate_attempt_metrics(attempts)
             return result
-        stats = (
-            solve_stats.compute(result["selected_items"])
-            if solve_stats
-            else _compute_stats(weapon, result["selected_items"], mods, strength_level, equip_ergo_modifier)
-        )
-        if stats["true_ergo_delta"] >= min_true_ergo_delta - 1e-7:
-            if verify and cb.tangent_rows and result["status"] == "optimal":
-                return _solve_with_outer_ted(
-                    c,
-                    cb,
-                    n,
-                    item_ids,
-                    idx,
-                    weapon,
-                    mods,
-                    item_to_valid_slots,
-                    prices,
-                    equip_ergo_modifier,
-                    strength_level,
-                    attempts,
-                    min_true_ergo_delta=min_true_ergo_delta,
-                    deadline=deadline,
-                    extra_bounds=extra_bounds,
-                    solve_stats=solve_stats,
-                    incumbent=result,
-                )
-            incomplete = any(attempt["status"] != "optimal" for attempt in attempts)
-            if incomplete:
+        selected = result["selected_items"]
+        if constraint.accepts_stats(inputs.compute(selected)):
+            if any(attempt["status"] != "optimal" for attempt in attempts):
                 result = {**result}
                 result["status"] = "feasible"
                 result["reason"] = (
@@ -1151,235 +1003,15 @@ def _solve_with_min_true_ergo(
                     "solver_message": "TrueErgo-floor solve incomplete.",
                     "attempts": [attempt.get("termination", {}) for attempt in attempts],
                 }
-            if cb.tangent_rows:
-                # A tangent cut may have hidden a better build; nothing checked.
-                result = {**result, "optimality_unproven": True}
             result["metrics"] = _aggregate_attempt_metrics(attempts)
             return result
-        selected = frozenset(result["selected_items"])
-        if selected in rejected:
-            # Exclude only a selection whose exported stats already failed this floor.
-            cb.ge({idx[i]: -1 if i in selected else 1 for i in item_ids}, 1 - len(selected))
+        if not use_ladder:
+            use_ladder = True
             continue
-        rejected.add(selected)
-        selected_ergo = base_ergo + sum((mods[i].ergonomics_modifier or 0) for i in selected)
-        if min_true_ergo_delta > 0 and effective_ergo(selected_ergo, equip_ergo_modifier) < min_true_ergo_delta - 1e-7:
-            # TED can't exceed the build's own ergo (a light build needs none, so its TED
-            # is its ergo), so no weight cut reaches a floor above it: floor the ergo.
-            cb.ge(
-                {idx[i]: (mods[i].ergonomics_modifier or 0) for i in item_ids},
-                min_true_ergo_delta / (1 + equip_ergo_modifier) - base_ergo,
-            )
-            continue
-        _add_overswing_cut_at(
-            cb,
-            idx,
-            mods,
-            item_ids,
-            base_ergo,
-            base_weight,
-            equip_ergo_modifier,
-            selected_ergo,
-            solve_stats,
-            margin=min_true_ergo_delta,
-        )
-    if cb.tangent_rows:
-        return _solve_with_outer_ted(
-            c,
-            cb,
-            n,
-            item_ids,
-            idx,
-            weapon,
-            mods,
-            item_to_valid_slots,
-            prices,
-            equip_ergo_modifier,
-            strength_level,
-            attempts,
-            min_true_ergo_delta=min_true_ergo_delta,
-            deadline=deadline,
-            extra_bounds=extra_bounds,
-            solve_stats=solve_stats,
-        )
-    reason = "TrueErgo-floor constraint cut iteration limit reached before finding a feasible build."
-    return _empty_result(
-        "error",
-        reason,
-        {
-            "solver_status_code": 4,
-            "solver_message": reason,
-            "attempts": [attempt.get("termination", {}) for attempt in attempts],
-        },
-        _aggregate_attempt_metrics(attempts),
-    )
-
-
-def _solve_with_outer_ted(
-    c,
-    cb,
-    n,
-    item_ids,
-    idx,
-    weapon,
-    mods,
-    item_to_valid_slots,
-    prices,
-    equip_ergo_modifier,
-    strength_level,
-    prior_attempts,
-    min_true_ergo_delta=None,
-    prevent_overswing=False,
-    deadline=None,
-    extra_bounds=(100.0,),
-    solve_stats=None,
-    incumbent=None,
-):
-    """Re-solve a TED-constrained problem the tangent cuts could not satisfy.
-
-    The tangent loops above stay the fast path. When one of them ends without a
-    build after adding a tangent cut, the cuts themselves may be what ruled every
-    valid build out (issue 60, benchmarks/issue60.md), so start again from a copy
-    of cb without those rows. Search weight bands best first: each band is a plain
-    MILP whose chord sits under the concave TED boundary inside it (see ted_outer),
-    so its optimum bounds every valid build in the band, and a band whose best
-    build fails the exact check splits at that build's weight. Unlike switching
-    between chords with binaries, every band stays as cheap to solve as the fast
-    path's own solves. Only runs the tangent cuts couldn't satisfy pay for this.
-
-    incumbent is a build the tangent loop already accepted but couldn't prove best
-    (verify_ted_optimum). Bands whose bound can't beat it are never expanded, and
-    it comes back unchanged unless a band holds a strictly better valid build.
-    """
-    outer_cb = cb.copy(keep_tangent_rows=False)
-    # Keep the private helpers usable without a request-local stats oracle.
-    inputs = solve_stats or SimpleNamespace(
-        weapon=weapon,
-        mods=mods,
-        equip_ergo_modifier=equip_ergo_modifier,
-        ammo=None,
-        ubgl_grenade=None,
-        item_weights={i: mods[i].weight or 0 for i in item_ids},
-    )
-    constraint = TedOuterConstraint(
-        inputs, idx, min_true_ergo_delta=min_true_ergo_delta, prevent_overswing=prevent_overswing
-    )
-    outer_cb.ted_constraint = constraint
-    # Fit the chords to the weights this request can reach. The default span runs
-    # to a theoretical maximum far heavier than any real build and needs many more
-    # band splits.
-    lower, upper = _lp_affine_range(
-        outer_cb, n, constraint.weight_coefficients, constraint.weight_constant, extra_bounds, deadline
-    )
-    if np.isfinite(upper):
-        # No build clears the margin above 300 / (100 + margin - its best reachable ergo).
-        _ergo_lo, ergo_hi = _lp_affine_range(
-            outer_cb, n, constraint.ergo_coefficients, constraint.ergo_constant, extra_bounds, deadline
-        )
-        room = 100.0 + constraint.margin - min(ergo_hi, 100.0)
-        if np.isfinite(ergo_hi) and room > 0:
-            upper = min(upper, 100.0 * SWAY_START_KG / room)
-    slack = 1e-6 * max(1.0, abs(lower) if np.isfinite(lower) else 1.0, abs(upper) if np.isfinite(upper) else 1.0)
-    constraint.narrow_weight_range(lower - slack, upper + slack)
-    constraint.add_necessary_rows(outer_cb)
-    attempts = list(prior_attempts)
-    label = "Overswing" if min_true_ergo_delta is None else "TrueErgo-floor"
-    weight_coeffs, weight_constant = constraint.weight_coefficients, constraint.weight_constant
-    lower, upper = constraint.weight_lower_bound, constraint.weight_upper_bound
-    heap = []
-    order = itertools.count()
-    solves = 0
-
-    def band(parent, a, b):
-        node = parent.copy()
-        if a > lower:
-            node.ge(weight_coeffs, a - weight_constant - 1e-7)
-        if b < upper:
-            node.le(weight_coeffs, b - weight_constant + 1e-7)
-        if b > SWAY_START_KG:
-            node.ge(*constraint.row(*constraint.secant(max(a, SWAY_START_KG), b)))
-        return node
-
-    def solve(node, a, b):
-        nonlocal solves
-        solves += 1
-        result = _solve_once(
-            c, node, n, item_ids, weapon.id, item_to_valid_slots, prices, deadline=deadline, extra_bounds=extra_bounds
-        )
-        attempts.append(result)
-        if result["status"] in ("optimal", "feasible"):
-            termination = result.get("termination", {})
-            if result["status"] == "optimal":
-                bound = termination.get("objective_value", -np.inf)
-            else:
-                bound = termination.get("mip_dual_bound", -np.inf)
-            heapq.heappush(heap, (bound, next(order), a, b, node, result))
-            return None
-        return None if result["status"] == "infeasible" else result
-
-    def keep_incumbent(proven=True):
-        incumbent["metrics"] = _aggregate_attempt_metrics(attempts)
-        if not proven:
-            incumbent["optimality_unproven"] = True
-        return incumbent
-
-    incumbent_value = None
-    if incumbent is not None:
-        incumbent_value = incumbent.get("termination", {}).get("objective_value")
-        if incumbent_value is None:
-            return keep_incumbent(proven=False)
-
-    failed = solve(outer_cb, lower, upper)
-    while failed is None and heap and solves < MAX_OVERSWING_CUT_ITERS:
-        if incumbent_value is not None and heap[0][0] >= incumbent_value - 1e-9 * max(1.0, abs(incumbent_value)):
-            return keep_incumbent()
-        _bound, _order, a, b, node, result = heapq.heappop(heap)
-        stats = (
-            solve_stats.compute(result["selected_items"])
-            if solve_stats
-            else _compute_stats(weapon, result["selected_items"], mods, strength_level, equip_ergo_modifier)
-        )
-        if constraint.accepts_stats(stats):
-            if any(attempt["status"] == "feasible" for attempt in attempts):
-                result = {**result}
-                result["status"] = "feasible"
-                result["reason"] = f"At least one {label} solve reached a limit; showing the best feasible build found."
-                result["termination"] = {
-                    "solver_status_code": 1,
-                    "solver_message": f"{label} solve incomplete.",
-                    "attempts": [attempt.get("termination", {}) for attempt in attempts],
-                }
-            result["metrics"] = _aggregate_attempt_metrics(attempts)
-            # Price cleanup has to check its swaps against the rows this build satisfied.
-            cb.outer_ted_builder = node
-            return result
-        selected = result["selected_items"]
         ergo, weight = constraint.point(selected)
-        splittable = a + 1e-6 < weight < b - 1e-6 and weight > SWAY_START_KG + 1e-6
-        if splittable and ergo < constraint.required_ergo(weight) - 1e-7:
-            for a2, b2 in ((a, weight), (weight, b)):
-                failed = solve(band(node, a2, b2), a2, b2)
-                if failed is not None:
-                    break
-        else:
-            # The model's optimistic rounding still passes this build: exclude just it.
-            node.ge({idx[i]: -1 if i in selected else 1 for i in item_ids}, 1 - len(selected))
-            failed = solve(node, a, b)
-    if incumbent is not None:
-        # Every band came up infeasible or no better, unless a solve hit its limit
-        # or the search ran out of rounds first.
-        return keep_incumbent(proven=failed is None and not heap)
-    if failed is not None:
-        failed["metrics"] = _aggregate_attempt_metrics(attempts)
-        return failed
-    if not heap:
-        return _empty_result(
-            "infeasible",
-            "No feasible build satisfies these constraints.",
-            {"solver_status_code": 2, "solver_message": f"Every {label} weight band is infeasible."},
-            _aggregate_attempt_metrics(attempts),
-        )
-    reason = f"{label} constraint cut iteration limit reached before finding a feasible build."
+        if ergo >= constraint.required_ergo(weight) - 1e-7 or not constraint.add_knot(weight):
+            cb.ge({idx[i]: -1 if i in selected else 1 for i in item_ids}, 1 - len(selected))
+    reason = "TrueErgo-floor solve limit reached before finding a feasible build."
     return _empty_result(
         "error",
         reason,
@@ -1468,6 +1100,22 @@ def _axis_objective_for_explore(kind, item_ids, idx, mods, prices, n):
     return c
 
 
+def _recoil_step_objective(item_ids, mods):
+    """The recoil axis in whole steps, or None if the modifiers have no common step.
+
+    Recoil modifiers are multiples of 0.0005. With integer coefficients HiGHS knows the
+    next better build is a full step away and stops searching between steps, which takes
+    about half the time of the price-tiebroken objective on TED-floor solves. It has no
+    price tiebreak, so it only suits a solve that local price cleanup follows.
+    """
+    steps = [round((mods[i].recoil_modifier or 0) * 1e4) for i in item_ids]
+    divisor = math.gcd(*steps)
+    exact = all(abs(step / 1e4 - (mods[i].recoil_modifier or 0)) < 1e-9 for step, i in zip(steps, item_ids))
+    if not exact or not divisor:
+        return None
+    return np.array([step // divisor for step in steps] + [0], dtype=float)
+
+
 def _candidate_axis_values(candidate, mods, prices, base_ergo):
     selected = candidate["selected_items"]
     ergo = min(100.0, base_ergo + sum((mods[i].ergonomics_modifier or 0) for i in selected))
@@ -1486,7 +1134,6 @@ def _compute_ideal_and_nadir(
     weapon,
     item_to_valid_slots,
     base_ergo,
-    base_weight,
     params,
     deadline,
     solve_stats=None,
@@ -1505,19 +1152,9 @@ def _compute_ideal_and_nadir(
     for kind in ("ergo", "recoil", "price"):
         c = _pure_axis_objective(kind, item_ids, idx, mods, prices, n)
         if params.prevent_overswing:
-            # Each axis gets its own copy of cb's rows rather than sharing (and
-            # mutating) the caller's cb directly - overswing cuts anchored while
-            # chasing one axis's extreme (e.g. pure price, which might land at
-            # very low ergo) are only sound *there*, and accumulating them
-            # across all three axes plus the final Tchebycheff solve recreates
-            # exactly the "several ANDed tangent cuts jointly exclude every
-            # non-overswinging build" failure _solve_avoiding_overswing's
-            # adaptive, one-cut-per-violation design exists to avoid (see its
-            # own docstring, and the SVDS+suppressor regression test).
-            axis_cb = cb.copy()
-            candidate = _solve_avoiding_overswing(
+            candidate = _solve_with_ted_floor(
                 c,
-                axis_cb,
+                cb,
                 n,
                 item_ids,
                 idx,
@@ -1525,10 +1162,9 @@ def _compute_ideal_and_nadir(
                 mods,
                 item_to_valid_slots,
                 prices,
-                base_ergo,
-                base_weight,
                 params.equip_ergo_modifier,
                 params.strength_level,
+                prevent_overswing=True,
                 deadline=deadline,
                 solve_stats=solve_stats,
             )
@@ -1557,7 +1193,7 @@ def _tchebycheff_model(cb, n, item_ids, idx, mods, prices, ideal, nadir, params)
     with one more continuous column (z, the min-max auxiliary) and three cuts
     - one per axis - each lower-bounding z by that axis's own weighted,
     normalized distance from its ideal point. Returns (objective, cb2) ready
-    for _solve_once/_solve_avoiding_overswing via
+    for _solve_once/_solve_with_ted_floor via
     extra_bounds=(100.0, TCHEBYCHEFF_Z_BOUND).
     """
     ergo_idx = n
@@ -1620,7 +1256,6 @@ def _solve_tchebycheff(
     weapon,
     item_to_valid_slots,
     base_ergo,
-    base_weight,
     params,
     deadline,
     solve_stats=None,
@@ -1640,7 +1275,6 @@ def _solve_tchebycheff(
         weapon,
         item_to_valid_slots,
         base_ergo,
-        base_weight,
         params,
         deadline,
         solve_stats,
@@ -1650,7 +1284,7 @@ def _solve_tchebycheff(
 
     c, cb2 = _tchebycheff_model(cb, n, item_ids, idx, mods, prices, ideal, nadir, params)
     if params.prevent_overswing:
-        result = _solve_avoiding_overswing(
+        result = _solve_with_ted_floor(
             c,
             cb2,
             n,
@@ -1660,10 +1294,9 @@ def _solve_tchebycheff(
             mods,
             item_to_valid_slots,
             prices,
-            base_ergo,
-            base_weight,
             params.equip_ergo_modifier,
             params.strength_level,
+            prevent_overswing=True,
             deadline=deadline,
             extra_bounds=(100.0, TCHEBYCHEFF_Z_BOUND),
             solve_stats=solve_stats,
@@ -1699,6 +1332,7 @@ def build_and_solve(
     local_price_cache=None,
     placement_cut_cache=None,
     model_cache=None,
+    ted_range_cache=None,
 ):
     model_start = time.perf_counter()
     deadline = (
@@ -1754,7 +1388,6 @@ def build_and_solve(
                 weapon,
                 item_to_valid_slots,
                 base_ergo,
-                base_weight,
                 params,
                 deadline,
                 solve_stats,
@@ -1772,13 +1405,9 @@ def build_and_solve(
             if objective_axis
             else _weighted_objective(item_ids, idx, mods, prices, params)
         )
-        if params.min_true_ergo_delta is not None:
-            # min_true_ergo_delta (Explore-internal, see explore.py) and prevent_overswing both
-            # ultimately floor the same TED surface, just at different levels
-            # (prevent_overswing is exactly "true_ergo_delta >= 0") - take whichever floor is
-            # higher rather than running two separate cutting-plane loops.
-            floor = max(params.min_true_ergo_delta, 0.0) if params.prevent_overswing else params.min_true_ergo_delta
-            result = _solve_with_min_true_ergo(
+        clean_price = local_price_cleanup and objective_axis == "recoil"
+        if params.min_true_ergo_delta is not None or params.prevent_overswing:
+            result = _solve_with_ted_floor(
                 c,
                 cb,
                 n,
@@ -1788,82 +1417,42 @@ def build_and_solve(
                 mods,
                 item_to_valid_slots,
                 prices,
-                base_ergo,
-                base_weight,
                 params.equip_ergo_modifier,
                 params.strength_level,
-                floor,
+                min_true_ergo_delta=params.min_true_ergo_delta,
+                prevent_overswing=params.prevent_overswing,
                 deadline=deadline,
                 solve_stats=solve_stats,
-                verify=params.verify_ted_optimum,
+                ladder_objective=_recoil_step_objective(item_ids, mods) if clean_price else None,
+                range_cache=ted_range_cache,
             )
-            if local_price_cleanup and objective_axis == "recoil":
-                result = improve_price(
-                    result,
-                    weapon,
-                    mods,
-                    compat_map,
-                    item_to_valid_slots,
-                    item_ids,
-                    idx,
-                    prices,
-                    cb.outer_ted_builder or cb,
-                    solve_stats,
-                    deadline,
-                    cache=local_price_cache,
-                )
-                if result["status"] in ("optimal", "feasible"):
-                    result["slot_pairs"] = _order_pairs_parent_first(
-                        result["selected_items"],
-                        item_to_valid_slots,
-                        weapon.id,
-                        set(result["selected_items"]),
-                        placement=cb.placement,
-                    )
-        elif params.prevent_overswing:
-            result = _solve_avoiding_overswing(
-                c,
-                cb,
-                n,
-                item_ids,
-                idx,
-                weapon,
-                mods,
-                item_to_valid_slots,
-                prices,
-                base_ergo,
-                base_weight,
-                params.equip_ergo_modifier,
-                params.strength_level,
-                deadline=deadline,
-                solve_stats=solve_stats,
-                verify=params.verify_ted_optimum,
-            )
+            # Without the ladder the price tiebreak was in the objective already.
+            clean_price = clean_price and (params.min_true_ergo_delta is not None or bool(cb.ted_constraint.knots))
         else:
             result = _solve_once(c, cb, n, item_ids, weapon.id, item_to_valid_slots, prices, deadline=deadline)
-            if local_price_cleanup and objective_axis == "recoil":
-                result = improve_price(
-                    result,
-                    weapon,
-                    mods,
-                    compat_map,
+        if clean_price:
+            result = improve_price(
+                result,
+                weapon,
+                mods,
+                compat_map,
+                item_to_valid_slots,
+                item_ids,
+                idx,
+                prices,
+                cb,
+                solve_stats,
+                deadline,
+                cache=local_price_cache,
+            )
+            if result["status"] in ("optimal", "feasible"):
+                result["slot_pairs"] = _order_pairs_parent_first(
+                    result["selected_items"],
                     item_to_valid_slots,
-                    item_ids,
-                    idx,
-                    prices,
-                    cb.outer_ted_builder or cb,
-                    solve_stats,
-                    deadline,
-                    cache=local_price_cache,
+                    weapon.id,
+                    set(result["selected_items"]),
+                    placement=cb.placement,
                 )
-                if result["status"] in ("optimal", "feasible"):
-                    result["slot_pairs"] = _order_pairs_parent_first(
-                        result["selected_items"],
-                        item_to_valid_slots,
-                        weapon.id,
-                        set(result["selected_items"]),
-                        placement=cb.placement,
-                    )
         solve_metrics = (
             result["metrics"] if "solve_count" in result["metrics"] else _aggregate_attempt_metrics([result])
         )
@@ -1914,7 +1503,7 @@ def build_and_solve(
                 else _true_ergo_objective(k, item_ids, idx, mods, prices, params, solve_stats)
             )
             if params.prevent_overswing:
-                candidate = _solve_avoiding_overswing(
+                candidate = _solve_with_ted_floor(
                     c,
                     cb,
                     n,
@@ -1924,10 +1513,9 @@ def build_and_solve(
                     mods,
                     item_to_valid_slots,
                     prices,
-                    base_ergo,
-                    base_weight,
                     params.equip_ergo_modifier,
                     params.strength_level,
+                    prevent_overswing=True,
                     deadline=deadline,
                     solve_stats=solve_stats,
                 )

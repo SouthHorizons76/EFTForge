@@ -85,7 +85,10 @@ def discrete_solver(monkeypatch):
     }
     prepared = SimpleNamespace(
         weapon=SimpleNamespace(base_ergonomics=30),
-        mods={iid: SimpleNamespace(ergonomics_modifier=row["ergo"] - 30) for iid, row in choices.items()},
+        mods={
+            iid: SimpleNamespace(ergonomics_modifier=row["ergo"] - 30, recoil_modifier=row["recoil"])
+            for iid, row in choices.items()
+        },
         candidate_load_ms=0,
     )
     calls = []
@@ -114,6 +117,7 @@ def discrete_solver(monkeypatch):
                 "true_ergo_delta": row["ergo"],
                 "recoil_vertical": row["recoil"],
             },
+            "total_price_rub": row["price"],
             "grand_total_rub": row["price"],
         }
 
@@ -154,10 +158,17 @@ def test_reuse_preserves_all_81_grid_samples_and_their_optima(discrete_solver, t
     "params",
     [OptimizeParams(prevent_overswing=True), OptimizeParams(use_true_ergo=True), OptimizeParams(min_true_ergo_delta=0)],
 )
-def test_nonlinear_modes_do_not_reuse_linear_optimality_certificates(discrete_solver, params):
-    result = explore.explore_weapon(None, "gun", params, "price", 10)
+def test_nonlinear_modes_reuse_an_optimum_only_where_it_is_still_the_best(discrete_solver, params):
+    events = list(explore.explore_weapon_stream(None, "gun", params, "price", 20))
+    result = events[-1]["data"]
     assert result["complete"]
-    assert result["reused_count"] == 0
+    assert result["solve_count"] == len(discrete_solver.calls)
+    assert result["reused_count"] > 0
+    samples = [event for event in events if event.get("phase") == "sweep"]
+    assert len(samples) >= 19
+    for event in samples:
+        rows = [row for row in discrete_solver.choices.values() if row["ergo"] >= event["bound_value"]]
+        assert event["point"]["recoil_v"] == min(row["recoil"] for row in rows)
 
 
 def test_deadline_stops_even_when_the_next_sample_could_reuse_an_optimum(discrete_solver):

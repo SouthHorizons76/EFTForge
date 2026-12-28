@@ -17,7 +17,7 @@ Calculator always agree on what a given attachment set's stats are.
 """
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Optional, List, Dict
 
@@ -33,6 +33,7 @@ from optimizer.feasibility import check_feasibility
 from optimizer.milp import (
     IRON_SIGHT_CATEGORY_ID,
     ModelInputCache,
+    TedRangeCache,
     build_and_solve,
     compute_stat_ranges as _milp_stat_ranges,
 )
@@ -44,17 +45,11 @@ class OptimizeParams:
     min_ergonomics: Optional[float] = None
     max_ergonomics: Optional[float] = None
     # Explore-internal only (see explore.py's solve()) - not part of any public
-    # request model. Hard-floors TrueErgoDelta via
-    # milp.py's _solve_with_min_true_ergo, the same lazy tangent-cut technique
-    # prevent_overswing uses, instead of min_ergonomics's plain linear sum.
-    # Lets Explore's TrueErgo toggle pick the right build for every point on the
+    # request model. Hard-floors TrueErgoDelta via milp.py's _solve_with_ted_floor,
+    # the same way prevent_overswing does, instead of min_ergonomics's plain linear
+    # sum. Lets Explore's TrueErgo toggle pick the right build for every point on the
     # curve, not just its "max ergo" boundary.
     min_true_ergo_delta: Optional[float] = None
-    # Explore-internal only. When an objective-axis solve under prevent_overswing or
-    # min_true_ergo_delta needed a tangent cut, that cut may have hidden a better
-    # build, so re-check the result with milp.py's weight band search. Explore sets
-    # it on its curve endpoints only, where a missed build is most visible.
-    verify_ted_optimum: bool = False
     max_recoil_v: Optional[float] = None
     max_recoil_sum: Optional[float] = None  # vertical + horizontal combined - used by Gunsmith tasks
     max_weight: Optional[float] = None
@@ -105,9 +100,7 @@ class OptimizeParams:
     # to it.
     use_tchebycheff: bool = True
     # Hard-constrains the build to stats._compute_stats()'s own "overswing"
-    # definition (total_weight <= overswing_limit_kg(effective_ergo)), approximated
-    # by tangent cuts at each rejected build's own ergo since a MILP can't
-    # encode the true convex threshold directly.
+    # definition (TrueErgoDelta below 0). See milp.py's _solve_with_ted_floor.
     prevent_overswing: bool = False
     # Upper bound on stats.py's accuracy_moa (lower MOA = tighter grouping).
     max_moa: Optional[float] = None
@@ -185,6 +178,8 @@ class PreparedOptimizeContext:
     # Reuse only graph-valid placement cuts within this request's candidate inputs.
     placement_cut_cache: dict = field(default_factory=dict)
     model_cache: ModelInputCache = field(default_factory=ModelInputCache)
+    # Weight and ergo bounds of the reachable builds, per constraint set.
+    ted_range_caches: dict = field(default_factory=dict)
 
     @property
     def weapon(self):
@@ -213,7 +208,7 @@ class PreparedOptimizeContext:
 def prepare_optimize_weapon(db, weapon_id: str, params: OptimizeParams) -> PreparedOptimizeContext:
     """Load candidates once for a request that solves several related builds."""
     started = time.perf_counter()
-    candidates = _load_candidates_and_prices(db, weapon_id, params)
+    candidates = _load_candidates_and_prices(db, weapon_id, params, fixed_order=params.prevent_overswing)
     return PreparedOptimizeContext(
         db, weapon_id, _prepared_input_key(params), candidates, (time.perf_counter() - started) * 1000
     )
@@ -294,7 +289,7 @@ def _drop_dominated_reskins(compat_map, mods, candidate_ids, prices, include, fa
     return [iid for iid in candidate_ids if iid not in dominated] if dominated else candidate_ids
 
 
-def _load_candidates_and_prices(db, weapon_id: str, params: OptimizeParams):
+def _load_candidates_and_prices(db, weapon_id: str, params: OptimizeParams, *, fixed_order=False):
     """Shared setup for optimize_weapon() and get_stat_ranges(): the weapon,
     its reachable mods, and which of those are actually selectable (and at
     what price) once exclude_items/exclude_categories and the current
@@ -414,6 +409,13 @@ def _load_candidates_and_prices(db, weapon_id: str, params: OptimizeParams):
         for item_id in unpriced_ids:
             prices[item_id] = {**prices[item_id], "price_rub": placeholder}
 
+    if fixed_order or params.use_true_ergo or params.min_true_ergo_delta is not None:
+        # Candidates and conflicts come out of sets. Fix their order so ties between
+        # equally good builds don't change with PYTHONHASHSEED (issue 60). A lone
+        # prevent_overswing solve keeps the plain order: when the plain optimum doesn't
+        # overswing, it has to return that same build.
+        candidate_ids.sort()
+        compat_map.fixed_order = True
     candidate_ids = _drop_dominated_reskins(compat_map, mods, candidate_ids, prices, include, factory_ids)
 
     pruning_started = time.perf_counter()
@@ -487,6 +489,10 @@ def optimize_weapon(
     solve_options = {}
     if prepared is not None:
         solve_options["model_cache"] = prepared.model_cache
+        if params.min_true_ergo_delta is not None:
+            # Only the floor changes along Explore's TrueErgo sweep, and the bounds don't use it.
+            key = repr(replace(params, min_true_ergo_delta=None))
+            solve_options["ted_range_cache"] = prepared.ted_range_caches.setdefault(key, TedRangeCache())
     if prepared is not None and objective_axis == "recoil" and params.min_true_ergo_delta is not None:
         # Reuse repeated TED-floor placement cuts without changing plain price cleanup.
         solve_options["placement_cut_cache"] = prepared.placement_cut_cache.setdefault(objective_axis, {})

@@ -19,6 +19,7 @@ class MatchingPlacementModel(PlacementModel):
 
     def __init__(self, weapon, mods, compat_map, item_ids, idx, cut_cache=None):
         super().__init__(weapon, mods, compat_map, item_ids, idx)
+        self.fixed_order = getattr(compat_map, "fixed_order", False)
         # Bind learned rows to this graph and column order, even for direct callers.
         signature = (
             weapon.id,
@@ -27,6 +28,7 @@ class MatchingPlacementModel(PlacementModel):
             tuple(sorted(self.blockers.items())),
             tuple((i, self.mods[i].conflicting_item_ids or "") for i in item_ids),
             weapon.conflicting_item_ids or "",
+            self.fixed_order,
         )
         self.signature = signature
         self.shared_cuts = cut_cache.setdefault(signature, {}) if cut_cache is not None else None
@@ -179,7 +181,7 @@ class MatchingPlacementModel(PlacementModel):
                 for j, slots in incoming.items():
                     if j != i and slots and set(slots) <= blocked:
                         conflicts.add(tuple(sorted((i, j))))
-        for i, j in conflicts:
+        for i, j in sorted(conflicts) if self.fixed_order else conflicts:
             cb.le({self.idx[i]: 1, self.idx[j]: 1}, 0 if i == j else 1)
         for i in (self.weapon.conflicting_item_ids or "").split(","):
             if i in self.idx:
