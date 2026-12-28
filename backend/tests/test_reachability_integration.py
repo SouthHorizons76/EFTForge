@@ -239,6 +239,19 @@ def test_fixed_weapon_conflicts_still_cover_slots_of_removed_owners(db):
     assert result["metrics"]["weapon_conflict_candidate_count"] == 1
 
 
+@pytest.mark.parametrize("conflicts, expected", [(None, "strong"), ("gun", "weak")])
+def test_part_listing_the_weapon_as_a_conflict_is_never_selected(db, conflicts, expected):
+    # The game data lists these on the part only: TRAX 2 names the AK-102, the AK-102 names nothing.
+    setup_graph(
+        db,
+        {("root", "gun"): ["strong", "weak"]},
+        fields={"strong": {"ergonomics_modifier": 60, "conflicting_item_ids": conflicts}},
+    )
+    result = optimize_weapon(db, "gun", OptimizeParams())
+    assert result["status"] == "optimal"
+    assert result["selected_items"] == [expected]
+
+
 async def consume(response):
     if isinstance(response, dict):
         return response
