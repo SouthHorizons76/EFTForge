@@ -172,6 +172,8 @@ class MatchingPlacementModel(PlacementModel):
             for j in (item.conflicting_item_ids or "").split(","):
                 if j in self.idx:
                     conflicts.add(tuple(sorted((i, j))))
+                elif j == self.weapon.id:
+                    cb.eq({self.idx[i]: 1}, 0)
             blocked = set(filter(None, (item.conflicting_slot_ids or "").split(",")))
             if blocked:
                 for j, slots in incoming.items():
