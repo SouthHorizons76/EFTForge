@@ -3156,8 +3156,12 @@ window.EFTForge.optimizer = (function () {
         }).join('');
         svg.querySelector('.optimizer-explore-live-ticks').innerHTML = yTicksHtml + xTicksHtml;
 
+        // TrueErgo sweeps solve the middle of the curve first, so join the line in
+        // x order. Leave the dots in arrival order: _playDiscardAnimation finds
+        // them by index.
+        const linePoints = [...points].sort((a, b) => a[xKey] - b[xKey]);
         svg.querySelector('.optimizer-explore-line').setAttribute(
-            'points', points.map(p => `${_chartPx(domain, xKey, p)},${_chartPy(domain, yKey, p)}`).join(' ')
+            'points', linePoints.map(p => `${_chartPx(domain, xKey, p)},${_chartPy(domain, yKey, p)}`).join(' ')
         );
 
         const pointsGroup = svg.querySelector('.optimizer-explore-live-points');
