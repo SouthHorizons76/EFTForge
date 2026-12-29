@@ -18,6 +18,7 @@ os.environ.setdefault("ADMIN_API_KEY", "optimizer-ted-fallback-test-admin")
 from database import Base  # noqa: E402
 from models_item_offers import ItemOffer  # noqa: E402
 from models_items import Item  # noqa: E402
+from optimizer import explore  # noqa: E402
 from optimizer.explore import explore_weapon_stream  # noqa: E402
 from optimizer.milp import ConstraintBuilder  # noqa: E402
 from optimizer.solver import OptimizeParams, optimize_weapon  # noqa: E402
@@ -244,6 +245,64 @@ def test_every_true_ergo_curve_point_is_optimal_at_its_floor(db, seed, prevent_o
         assert event["point"]["true_ergo_delta"] >= floor - 1e-7
         recoil = sum(mods[i].recoil_modifier for i in event["point"]["build"]["selected_items"])
         assert recoil == pytest.approx(min(r for ted, r in builds if ted >= floor - 1e-7), abs=1e-9)
+
+
+def setup_priced_random_gun(db, seed):
+    weapon, mods, slots = setup_random_gun(db, seed)
+    rng = random.Random(seed + 100)
+    # A coarse recoil step makes ties common, so price has something to decide.
+    for item in mods.values():
+        item.recoil_modifier = rng.choice([-0.04, -0.02, 0])
+    for offer in db.query(ItemOffer).filter(ItemOffer.item_id.in_(list(mods))):
+        offer.price = offer.price_rub = rng.randrange(1000, 90000)
+    db.commit()
+    prices = {offer.item_id: offer.price_rub for offer in db.query(ItemOffer)}
+    return weapon, mods, slots, prices
+
+
+@pytest.mark.parametrize("prevent_overswing", [False, True])
+@pytest.mark.parametrize("seed", range(6))
+def test_builds_on_the_true_ergo_curve_are_the_cheapest_for_their_stats(db, seed, prevent_overswing):
+    weapon, mods, slots, prices = setup_priced_random_gun(db, seed)
+    builds = []
+    for build in product(*slots):
+        stats = _compute_stats(weapon, list(build), mods)
+        if not (prevent_overswing and stats["overswing"]):
+            recoil = sum(mods[i].recoil_modifier for i in build)
+            builds.append((stats["true_ergo_delta"], recoil, sum(prices[i] for i in build)))
+    params = OptimizeParams(use_tchebycheff=False, use_true_ergo=True, prevent_overswing=prevent_overswing)
+
+    events = list(explore_weapon_stream(db, "gun", params, steps=20))
+
+    data = events[-1]["data"]
+    assert data["complete"] and data["points"]
+    for point in data["points"]:
+        recoil = sum(mods[i].recoil_modifier for i in point["build"]["selected_items"])
+        cheapest = min(p for ted, r, p in builds if ted >= point["true_ergo_delta"] - 1e-7 and r <= recoil + 1e-9)
+        # The solver stops within 0.01% of the best price.
+        assert point["build"]["total_price_rub"] <= cheapest * 1.0002
+    repriced = [event for event in events[:-1] if event["phase"] == "reprice"]
+    assert repriced
+    assert events[-2]["done"] == events[-2]["total"]
+
+
+def test_a_price_solve_that_runs_out_of_time_keeps_the_sampled_build(db, monkeypatch):
+    setup_priced_random_gun(db, 0)
+    params = OptimizeParams(use_tchebycheff=False, use_true_ergo=True)
+    solve = explore.optimize_weapon
+
+    def without_price_solves(*args, objective_axis=None, **options):
+        if objective_axis == "price":
+            return {"status": "timeout", "selected_items": []}
+        return solve(*args, objective_axis=objective_axis, **options)
+
+    monkeypatch.setattr(explore, "optimize_weapon", without_price_solves)
+    events = list(explore_weapon_stream(db, "gun", params, steps=20))
+
+    data = events[-1]["data"]
+    sampled = [e["point"] for e in events[:-1] if e["phase"] != "reprice" and e["point"]]
+    assert data["status"] == "complete"
+    assert data["points"] == explore.frontier_points(sampled, "price", True)
 
 
 @pytest.mark.parametrize("constraint", [{"prevent_overswing": True}, {"min_true_ergo_delta": 0}])

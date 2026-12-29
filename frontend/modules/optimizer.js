@@ -3242,7 +3242,11 @@ window.EFTForge.optimizer = (function () {
     function _playDiscardAnimation(rawPoints, frontierPoints, signal) {
         const chart = _resultsContainer()?.querySelector('.optimizer-explore-chart .optimizer-explore-live-points');
         if (!chart) return Promise.resolve();
-        const isKept = p => frontierPoints.some(f => f.ergo === p.ergo && f.recoil_v === p.recoil_v && f.price === p.price);
+        // A build the server swapped for a cheaper one still carries the values it was sampled at.
+        const isKept = p => frontierPoints.some(point => {
+            const f = point.sampled || point;
+            return f.ergo === p.ergo && f.recoil_v === p.recoil_v && f.price === p.price;
+        });
         const discardedIdx = [];
         rawPoints.forEach((p, i) => { if (!isKept(p)) discardedIdx.push(i); });
         if (!discardedIdx.length) return Promise.resolve();

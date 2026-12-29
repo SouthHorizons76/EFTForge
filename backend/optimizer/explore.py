@@ -442,6 +442,45 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
         finally:
             results.close()
 
+    def reprice(frontier):
+        """Swap each build on the curve for the cheapest one that is no worse on either axis.
+
+        The sweep only settles recoil, and the local cleanup after it tries a few swaps, so
+        equal recoil can cost far more than it has to. Solving for price takes about as long
+        as the sweep solve itself, so only do it for the builds we show. A solve that runs
+        out of time just keeps the build it already had.
+        """
+        nonlocal completed, total_calls
+        curve_completed = completed
+        weapon, mods = prepared.weapon, prepared.mods
+        requests = []
+        for point in frontier:
+            modifiers = sum(mods[i].recoil_modifier or 0 for i in point["build"]["selected_items"])
+            # Cap the unrounded recoil, which the displayed number can sit just below.
+            recoil_cap = weapon.recoil_vertical * (1 + modifiers) + 1e-6
+            requests.append(
+                request("price", record=False, min_true_ergo_delta=point["true_ergo_delta"], max_recoil_v=recoil_cap)
+            )
+        total_calls += len(requests)
+        results = solve_in_order(requests)
+        try:
+            for i, point in enumerate(frontier):
+                cheaper = next(results)
+                if (
+                    cheaper is not None
+                    and cheaper["price"] < point["price"]
+                    and cheaper["recoil_v"] <= point["recoil_v"]
+                    and cheaper["true_ergo_delta"] >= point["true_ergo_delta"]
+                    and len(cheaper["build"]["unpriced_items"]) <= len(point["build"]["unpriced_items"])
+                ):
+                    # Keep the sampled coordinates so the live chart can still find its dot.
+                    sampled = {key: point[key] for key in ("ergo", "recoil_v", "price")}
+                    frontier[i] = {**cheaper, "sampled": sampled}
+                yield progress("reprice", frontier[i], "price")
+        finally:
+            results.close()
+            completed = curve_completed
+
     if tradeoff == "ergo":
         boundaries = solve_in_order([request("recoil"), request("price")])
         try:
@@ -510,6 +549,9 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
     if not low or not high:
         completed = completed and bool(attempts) and all(s == "infeasible" for s in attempts)
     frontier = frontier_points(points, tradeoff, use_true_ergo)
+    if tradeoff == "price" and use_true_ergo and completed:
+        yield from reprice(frontier)
+        frontier = frontier_points(frontier, tradeoff, use_true_ergo)
     diagnosis = {}
     if not frontier and failures:
         diagnosis = _diagnose_empty_explore(db, weapon_id, params, failures, deadline)

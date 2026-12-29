@@ -84,7 +84,7 @@ def discrete_solver(monkeypatch):
         "c": {"ergo": 50, "recoil": 90, "price": 400},
     }
     prepared = SimpleNamespace(
-        weapon=SimpleNamespace(base_ergonomics=30),
+        weapon=SimpleNamespace(base_ergonomics=30, recoil_vertical=1),
         mods={
             iid: SimpleNamespace(ergonomics_modifier=row["ergo"] - 30, recoil_modifier=row["recoil"])
             for iid, row in choices.items()
