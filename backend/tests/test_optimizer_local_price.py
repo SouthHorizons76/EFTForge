@@ -221,7 +221,7 @@ def test_cleanup_keeps_one_native_solve_and_rebuilds_parent_first_slots(model, m
 
 
 def test_min_true_ergo_path_also_runs_price_cleanup(model, monkeypatch):
-    """Explore's TrueErgo sweep solves via _solve_with_min_true_ergo instead of
+    """Explore's TrueErgo sweep solves via _solve_with_ted_floor instead of
     _solve_once, so the cleanup call has to be wired in there too - otherwise
     a stat-identical-but-pricier item (e.g. the AR-15 ARE tube's two
     colorways) can survive an TrueErgo curve point untouched even with
@@ -237,7 +237,7 @@ def test_min_true_ergo_path_also_runs_price_cleanup(model, monkeypatch):
         calls.append(1)
         return copy.deepcopy(source)
 
-    monkeypatch.setattr(milp, "_solve_with_min_true_ergo", fake_min_true_ergo)
+    monkeypatch.setattr(milp, "_solve_with_ted_floor", fake_min_true_ergo)
     from optimizer.solver import optimize_weapon, prepare_optimize_weapon
 
     params = OptimizeParams(use_tchebycheff=False, min_true_ergo_delta=0)

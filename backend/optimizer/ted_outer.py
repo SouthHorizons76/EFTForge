@@ -1,18 +1,32 @@
-"""Exact-stat checks and sound linear rows for the TED floor and overswing limit.
+"""Exact-stat checks and a sound piecewise-linear model of the TED floor and overswing limit.
 
 A build clears a TED margin m when its effective ergo E reaches m + 100 - 300 / W
 above 3 kg (just m at or below it). That boundary is concave in the weight W, so a
-chord between two weights sits under it on that interval. The weight band search
-in milp._solve_with_outer_ted uses one chord per band, which can only admit extra
+chord between two weights sits under it on that interval. The ladder below strings
+chords between knots and covers every reachable weight, so it can only admit extra
 builds, never exclude a valid one; the exact check here then rejects the extras.
 """
 
 import math
+from itertools import pairwise
 
 from stats import SWAY_START_KG
 
 TED_FLOOR_EPSILON = 1e-7
 _WEIGHT_RECIPROCAL = 100.0 * SWAY_START_KG
+# A finer ladder needs fewer re-solves, a coarser one is a smaller model. 32 took the
+# least CPU on M4A1, HK 416A5, AK-74N and SVDS (16 to 48 tried, benchmarks/issue60.md).
+LADDER_SEGMENTS = 32
+# Never build a segment too narrow for the solver's tolerances: stretch the last one
+# past the heaviest build instead, and don't split closer than this to a knot.
+MIN_LADDER_SPAN_KG = 1e-2
+MIN_KNOT_GAP_KG = 1e-4
+
+
+def _rounding_gain(value, step):
+    """The most that rounding a sum to a multiple of step can move it because of this value."""
+    steps = value / step
+    return 0.0 if abs(steps - round(steps)) < 1e-6 else step / 2
 
 
 class TedOuterConstraint:
@@ -24,7 +38,7 @@ class TedOuterConstraint:
         self.min_true_ergo_delta = min_true_ergo_delta
         self.prevent_overswing = prevent_overswing
         self.margin = None
-        self.weight_lower_bound = SWAY_START_KG
+        self.knots = []
         if min_true_ergo_delta is not None:
             if not math.isfinite(min_true_ergo_delta):
                 raise ValueError("TrueErgo floor must be finite")
@@ -76,14 +90,20 @@ class TedOuterConstraint:
             and not getattr(mods[i], "is_ammo", False)
         }
         if has_ammo or grenade_items:
-            # Cover the rounded base and every subsequent loaded-weight round.
-            self.ergo_constant += 0.005
-            self.weight_constant -= 0.0005
+            # Loaded builds are rated on ergo rounded to 0.01 and weight rounded to 1 g,
+            # again after each magazine. Only a value off that grid can round in a build's
+            # favor, so give just those half a step. Padding every build would admit ones
+            # up to 0.04 TED short, and each of those costs a whole extra solve.
+            self.ergo_constant += _rounding_gain(self.ergo_constant, 0.01)
+            self.weight_constant -= _rounding_gain(self.weight_constant, 0.001)
             for i, column in self.idx.items():
+                self.ergo_coefficients[column] += _rounding_gain(self.ergo_coefficients[column], 0.01)
+                loads = [getattr(mods[i], "weight", None) or 0.0]
                 if has_ammo and getattr(mods[i], "magazine_capacity", None):
-                    self.weight_coefficients[column] -= 0.0005
+                    loads.append((ammo.weight or 0.0) * mods[i].magazine_capacity)
                 if i in grenade_items:
-                    self.weight_coefficients[column] -= 0.0005
+                    loads.append(grenade.weight)
+                self.weight_coefficients[column] -= math.fsum(_rounding_gain(load, 0.001) for load in loads)
 
         self.ergo_constant *= scale
         self.ergo_coefficients = {column: scale * coefficient for column, coefficient in self.ergo_coefficients.items()}
@@ -102,18 +122,6 @@ class TedOuterConstraint:
             raise ValueError("Aiming constraint weight bound must be finite")
         if self.margin is not None and self.margin > 0:
             self.weight_upper_bound = min(self.weight_upper_bound, _WEIGHT_RECIPROCAL / self.margin)
-
-    def narrow_weight_range(self, lower, upper):
-        """Fit the chords to the weights a build can actually reach.
-
-        Chords only have to stay under the boundary where builds exist, so a proven
-        [lower, upper] weight range (an LP relaxation bound) keeps them much closer
-        to it than the default 3 kg to theoretical-maximum span.
-        """
-        if math.isfinite(upper):
-            self.weight_upper_bound = min(self.weight_upper_bound, upper)
-        if math.isfinite(lower) and SWAY_START_KG < lower < self.weight_upper_bound:
-            self.weight_lower_bound = lower
 
     def accepts_stats(self, stats):
         if self.prevent_overswing and stats["overswing"]:
@@ -134,28 +142,57 @@ class TedOuterConstraint:
             return self.margin
         return self.margin + 100.0 - _WEIGHT_RECIPROCAL / weight
 
-    def secant(self, a, b):
-        """Slope and intercept of the boundary's chord between weights a and b (both >= 3 kg)."""
-        slope = _WEIGHT_RECIPROCAL / (a * b)
-        return slope, self.margin + 100.0 - _WEIGHT_RECIPROCAL / a - _WEIGHT_RECIPROCAL / b
+    def start_ladder(self, lower, upper, ergo_upper):
+        """Place the knots over the weights a build can actually reach.
 
-    def row(self, slope, intercept):
-        """Coefficients and right-hand side for ergo >= slope * weight + intercept."""
-        coefficients = {
-            column: self.ergo_coefficients[column] - slope * self.weight_coefficients[column]
-            for column in self.idx.values()
-        }
-        return coefficients, intercept - (self.ergo_constant - slope * self.weight_constant)
+        lower, upper and ergo_upper are proven bounds (LP relaxations) on the weight
+        and effective ergo of every build. Equal steps of W ** -0.5 give every chord
+        the same worst-case gap to the boundary, 300 * step ** 2 TED points.
+        """
+        room = 100.0 + self.margin - min(ergo_upper, 100.0)
+        if room > 0:
+            # No build clears the margin above 300 / (100 + margin - its best reachable ergo).
+            upper = min(upper, _WEIGHT_RECIPROCAL / room)
+        upper += 1e-6 * max(1.0, abs(upper))
+        self.weight_upper_bound = min(self.weight_upper_bound, upper)
+        first = max(SWAY_START_KG, lower - 1e-6 * max(1.0, abs(lower))) if math.isfinite(lower) else SWAY_START_KG
+        last = max(self.weight_upper_bound, first + MIN_LADDER_SPAN_KG)
+        start, step = first**-0.5, (last**-0.5 - first**-0.5) / LADDER_SEGMENTS
+        self.knots = [first, *((start + k * step) ** -2 for k in range(1, LADDER_SEGMENTS)), last]
 
-    def add_necessary_rows(self, cb):
-        """Rows every passing build satisfies: the ergo floor, the weight cap and the
-        chord across the whole proven weight range."""
+    def add_knot(self, weight):
+        """Make the ladder exact at this weight. False if it already (nearly) is."""
+        inside = self.knots[0] < weight < self.knots[-1]
+        if not inside or min(abs(weight - knot) for knot in self.knots) < MIN_KNOT_GAP_KG:
+            return False
+        self.knots = sorted([*self.knots, weight])
+        return True
+
+    def add_ladder(self, cb):
+        """Append ergo >= boundary(weight) as an incremental piecewise-linear model.
+
+        fill[k] in [0, 1] is how much of segment k the build's weight uses. Later
+        segments cost less ergo per kilogram, so a binary per inner knot keeps a segment
+        empty until the one before it is full. Weight up to the first knot is free and
+        needs no column: the weight row is an inequality.
+        """
+        if self.knots[-1] < self.weight_upper_bound:
+            # A ladder that stops short would silently cap the weight.
+            raise AssertionError("TED ladder does not cover every reachable weight")
         if self.margin > 100.0:
             cb.ge({}, 1.0)
             return
-        # Reuse the existing nonnegative raw-ergo model instead of adding a clamp.
-        cb.ge(self.ergo_coefficients, self.margin - self.ergo_constant)
-        if self.margin > 0:
-            cb.le(self.weight_coefficients, _WEIGHT_RECIPROCAL / self.margin - self.weight_constant)
-        if self.weight_upper_bound > self.weight_lower_bound:
-            cb.ge(*self.row(*self.secant(self.weight_lower_bound, self.weight_upper_bound)))
+        weight_row = {column: -value for column, value in self.weight_coefficients.items()}
+        ergo_row = dict(self.ergo_coefficients)
+        fills = []
+        for a, b in pairwise(self.knots):
+            fill = cb.add_column()
+            fills.append(fill)
+            weight_row[fill] = b - a
+            ergo_row[fill] = self.required_ergo(a) - self.required_ergo(b)
+        cb.ge(weight_row, self.weight_constant - self.knots[0])
+        cb.ge(ergo_row, self.required_ergo(self.knots[0]) - self.ergo_constant)
+        for below, above in pairwise(fills):
+            full = cb.add_column(integer=True)
+            cb.ge({below: 1, full: -1}, 0)
+            cb.ge({full: 1, above: -1}, 0)

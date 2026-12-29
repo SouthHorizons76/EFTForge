@@ -29,6 +29,7 @@ class CompatMap:
         self.item_to_slots = {}  # owner item id -> [slot_id, ...] it owns
         self.slots_by_id = {}  # slot_id -> immutable scalar slot record
         self.pruning_metrics = {}  # request-local measurements after market filtering
+        self.fixed_order = False  # build the model in one order whatever PYTHONHASHSEED is
 
 
 def build_compatibility_map(db, weapon_id: str) -> CompatMap:

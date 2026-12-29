@@ -499,8 +499,7 @@ class TestTchebycheffMode:
         necessarily relevant to another, and accumulating them all
         recreated the exact "several ANDed tangent cuts jointly exclude
         every non-overswinging build" failure prevent_overswing's adaptive
-        design exists to avoid (see TestPreventOverswing's SVDS test). Each
-        axis must search with its own isolated cut set."""
+        design exists to avoid (see TestPreventOverswing's SVDS test)."""
         result = optimize_weapon(
             db,
             SVDS_ID,

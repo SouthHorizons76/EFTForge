@@ -19,8 +19,8 @@ import math
 # needs 100 * (1 - 3 / W) effective ergo to stay clear (none at 3 kg or less).
 SWAY_START_KG = 3.0
 SWAY_FULL_KG = 7.0
-# Ergo past 100 does nothing for overswing. The optimizer's tangent cuts run up to this
-# much effective ergo, where the weight limit is already 300 kg.
+# Ergo past 100 does nothing for overswing. Cap overswing_limit_kg here, where the weight
+# limit is already 300 kg.
 OVERSWING_ERGO_CAP = 99.0
 
 # Arm stamina: an 80 point pool that drains while aiming at
@@ -56,17 +56,9 @@ def true_ergo_delta(total_weight: float, eff_ergo: float) -> float:
 def overswing_limit_kg(eff_ergo: float, margin: float = 0.0) -> float:
     """The heaviest build with at least `margin` TED at this effective ergo:
     300 / (100 + margin - E). Only meaningful where E >= margin (below that no weight
-    reaches the margin; the optimizer floors ergo separately for that)."""
+    reaches the margin)."""
     den = 100 + margin - min(max(eff_ergo, 0.0), OVERSWING_ERGO_CAP)
     return 100 * SWAY_START_KG / den if den > 0 else 1e6
-
-
-def overswing_limit_slope(eff_ergo: float, margin: float = 0.0) -> float:
-    """d(overswing_limit_kg)/d(effective ergo): 0 outside the uncapped range."""
-    if eff_ergo < 0 or eff_ergo >= OVERSWING_ERGO_CAP:
-        return 0.0
-    den = 100 + margin - eff_ergo
-    return 100 * SWAY_START_KG / den**2 if den > 0 else 0.0
 
 
 def ted_cost_per_kg(total_weight: float) -> float:
