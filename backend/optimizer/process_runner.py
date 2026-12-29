@@ -89,6 +89,7 @@ def _explore_worker(connection, payload: dict) -> None:
             OptimizeParams(**payload["params"]),
             payload["tradeoff"],
             payload["steps"],
+            payload["resume"],
         ):
             _send(connection, event)
     except BaseException as exc:
@@ -196,12 +197,13 @@ def run_gunsmith(task_name: str, **kwargs) -> dict:
         _stop_process(process)
 
 
-def stream_explore(weapon_id: str, params, tradeoff: str, steps: int):
+def stream_explore(weapon_id: str, params, tradeoff: str, steps: int, resume=None):
     payload = {
         "weapon_id": weapon_id,
         "params": asdict(params),
         "tradeoff": tradeoff,
         "steps": steps,
+        "resume": resume,
     }
     process, receive = _start_process(_explore_worker, payload)
     started = time.monotonic()

@@ -9114,6 +9114,10 @@ html[data-layout="narrow"] #optimizer-overlay {
   100% { transform: scale(1); opacity: 0; }
 }
 .optimizer-explore-partial { color: #f5a623; margin: 0; line-height: 1.5; }
+.optimizer-explore-unfinished { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.optimizer-explore-unfinished .modal-btn { background: rgba(245, 166, 35, 0.12); border-color: #f5a623; color: #f5a623; }
+@media (hover: hover) { .optimizer-explore-unfinished .modal-btn:hover { background: #f5a623; color: #111; } }
+.optimizer-explore-unfinished .modal-btn:active { background: #f5a623; color: #111; }
 .optimizer-config-pane [hidden] { display: none; }
 
 .optimizer-field {

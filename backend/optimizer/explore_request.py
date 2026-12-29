@@ -1,10 +1,24 @@
 """Validate the bounded Explore request before occupying a solver slot."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from optimizer.solver import OptimizeParams
+
+PartId = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class SolvedStep(BaseModel):
+    """One finished solve of an earlier run of the same request (see explore.py's remember())."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    key: str = Field(min_length=32, max_length=32)
+    status: Literal["optimal", "infeasible"]
+    items: list[PartId] = Field(max_length=100)
+    slot_pairs: list[tuple[PartId, PartId]] = Field(max_length=100)
+    metrics: dict[Literal["local_price_before_display_ergo", "local_price_before_display_recoil_v"], float] = {}
 
 
 class ExploreRequest(BaseModel):
@@ -39,6 +53,11 @@ class ExploreRequest(BaseModel):
     assume_full_mag: bool = True
     selected_ammo_id: str | None = None
     selected_ubgl_ammo_id: str | None = None
+    # A curve takes at most about 200 solves: the samples, the boundary probes and the price pass.
+    resume: list[SolvedStep] | None = Field(default=None, max_length=300)
 
     def optimize_params(self):
-        return OptimizeParams(**self.model_dump(exclude={"weapon_id", "tradeoff", "steps"}))
+        return OptimizeParams(**self.model_dump(exclude={"weapon_id", "tradeoff", "steps", "resume"}))
+
+    def resume_steps(self):
+        return [step.model_dump() for step in self.resume or ()]

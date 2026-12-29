@@ -1,6 +1,7 @@
 """Sample two-objective tradeoffs using epsilon constraints and the native solver."""
 
 import copy
+import hashlib
 import os
 import threading
 import time
@@ -8,7 +9,7 @@ from collections import deque, namedtuple
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
-from optimizer.solver import OptimizeParams, optimize_weapon, prepare_optimize_weapon
+from optimizer.solver import OptimizeParams, optimize_weapon, prepare_optimize_weapon, restore_solution
 
 EXPLORE_TIME_LIMIT_SECONDS = 30
 # HiGHS releases the GIL, so independent samples solve in parallel threads.
@@ -31,6 +32,28 @@ def _solve_pool():
 
 
 _Request = namedtuple("_Request", "axis record overrides params objective_axis reusable")
+
+
+# What _sampling_value reads back from a solve, so a resumed curve samples the same floors.
+_KEPT_METRICS = ("local_price_before_display_ergo", "local_price_before_display_recoil_v")
+
+
+def _inputs_digest(prepared, params, tradeoff):
+    """Identify everything a solve's answer depends on besides its own bounds."""
+    digest = hashlib.sha256(repr((params, tradeoff)).encode())
+    weapon, _compat_map, mods, loaded = getattr(prepared, "candidates", None) or (None, None, {}, None)
+    if weapon is not None and loaded:
+        candidate_ids, prices = loaded
+        for item in (weapon, *(mods[i] for i in sorted(candidate_ids))):
+            row = [(name, value) for name, value in sorted(vars(item).items()) if not name.startswith("_")]
+            price = prices.get(item.id) or {}
+            digest.update(repr((row, price.get("price_rub"), price.get("unpriced"))).encode())
+    return digest.digest()
+
+
+def _solve_key(inputs_digest, req):
+    bounds = repr((req.axis, req.objective_axis, sorted(req.overrides.items())))
+    return hashlib.sha256(inputs_digest + bounds.encode()).hexdigest()[:32]
 
 
 def _copy_cuts(cache):
@@ -227,11 +250,15 @@ def frontier_points(points, tradeoff, use_true_ergo=False):
     )
 
 
-def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="price", steps=20):
+def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="price", steps=20, resume=None):
     """Generator form of explore_weapon: yields a progress event after every sampled
     point (each one a real, already-solved build - not a simulated/estimated tick), then
     yields the final result event last. explore_weapon() below just drains this and
-    returns that final event's data, so existing callers/tests are unaffected."""
+    returns that final event's data, so existing callers/tests are unaffected.
+
+    Every event lists the solves finished since the last one under "solved". Pass them all
+    back as resume and the same request picks up where it ran out of time: it takes the same
+    steps in the same order, but only spends solver time on the ones not in there."""
     if tradeoff not in ("price", "recoil", "ergo") or not 10 <= steps <= 81:
         raise ValueError("Invalid Explore tradeoff or resolution")
     started = time.perf_counter()
@@ -261,6 +288,10 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
         warm(db, params)
     solutions = (_TedFloorSolutions if use_true_ergo else _ErgoFloorSolutions)(prepared)
     points, attempts, failures = [], [], []
+    inputs_digest = _inputs_digest(prepared, replace(params, use_true_ergo=use_true_ergo), tradeoff)
+    known = {solved["key"]: solved for solved in resume or ()}
+    unsent = []
+    price_unfinished = False
     reused_count = 0
     completed = True
     done_calls = 0
@@ -291,10 +322,43 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
             # path never depends on how its siblings happen to be scheduled.
             context = copy.copy(prepared)
             context.placement_cut_cache = cut_cache
+        if known:
+            solved = known.get(_solve_key(inputs_digest, req))
+            result = restore_solution(db, weapon_id, req.params, solved, prepared=context) if solved else None
+            if result is not None:
+                return result, cut_cache
         options = {"deadline": deadline, "prepared": context}
         if req.objective_axis is not None:
             options["objective_axis"] = req.objective_axis
         return optimize_weapon(db, weapon_id, req.params, **options), cut_cache
+
+    def remember(req, result):
+        """Note a proven answer for the client. One a limit cut short has to run again."""
+        if result["status"] == "infeasible":
+            # Without a bound of its own this is the whole request failing, which
+            # solving it again explains properly.
+            if not req.overrides:
+                return
+        elif result["status"] != "optimal":
+            return
+        key = _solve_key(inputs_digest, req)
+        if key in known:
+            return
+        metrics = result.get("metrics", {})
+        unsent.append(
+            {
+                "key": key,
+                "status": result["status"],
+                "items": result.get("selected_items", []),
+                "slot_pairs": result.get("slot_pairs", []),
+                "metrics": {name: metrics[name] for name in _KEPT_METRICS if name in metrics},
+            }
+        )
+
+    def take_unsent():
+        solved = unsent[:]
+        unsent.clear()
+        return solved
 
     def finish(req, result):
         nonlocal completed
@@ -343,6 +407,8 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
                     run_ahead(i)
                 future = running.pop(i, None)
                 if time.perf_counter() >= deadline:
+                    if future is not None:
+                        running[i] = future
                     completed = False
                     yield None
                     continue
@@ -365,12 +431,15 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
                 if cut_cache is not None:
                     _merge_cuts(prepared.placement_cut_cache, cut_cache)
                 attempts.append(result["status"])
+                remember(req, result)
                 if req.reusable:
                     solutions.add(req.axis, getattr(req.params, solutions.floor_name), result)
                 yield finish(req, result)
         finally:
-            for future in running.values():
-                future.cancel()
+            for k, future in running.items():
+                # Solves that ran ahead can be done by the time we stop. Don't waste them.
+                if not future.cancel() and future.done() and not future.exception() and future.result():
+                    remember(requests[k], future.result()[0])
 
     def ergo_boundary_point(axis, max_point):
         """Refine the sweep's ergo-max boundary point (see
@@ -428,6 +497,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
             "solve_count": len(attempts),
             "reused_count": reused_count,
             "point": point,
+            "solved": take_unsent(),
         }
 
     def sweep(requests, axis, bound_stat, bounds):
@@ -450,7 +520,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
         as the sweep solve itself, so only do it for the builds we show. A solve that runs
         out of time just keeps the build it already had.
         """
-        nonlocal completed, total_calls
+        nonlocal completed, total_calls, price_unfinished
         curve_completed = completed
         weapon, mods = prepared.weapon, prepared.mods
         requests = []
@@ -479,6 +549,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
                 yield progress("reprice", frontier[i], "price")
         finally:
             results.close()
+            price_unfinished = not completed
             completed = curve_completed
 
     if tradeoff == "ergo":
@@ -563,6 +634,9 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
             "steps": steps,
             "points": frontier,
             "complete": completed,
+            # The curve is whole, but some of its builds may have a cheaper twin.
+            "price_unfinished": price_unfinished,
+            "solved": take_unsent(),
             "status": "complete" if completed and frontier else "infeasible" if completed else "partial",
             "solve_count": len(attempts),
             "reused_count": reused_count,
@@ -573,7 +647,7 @@ def explore_weapon_stream(db, weapon_id: str, params: OptimizeParams, tradeoff="
     }
 
 
-def explore_weapon(db, weapon_id: str, params: OptimizeParams, tradeoff="price", steps=20):
-    for event in explore_weapon_stream(db, weapon_id, params, tradeoff, steps):
+def explore_weapon(db, weapon_id: str, params: OptimizeParams, tradeoff="price", steps=20, resume=None):
+    for event in explore_weapon_stream(db, weapon_id, params, tradeoff, steps, resume):
         if event["type"] == "result":
             return event["data"]

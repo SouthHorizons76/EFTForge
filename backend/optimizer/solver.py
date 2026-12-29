@@ -509,78 +509,109 @@ def optimize_weapon(
     result["metrics"] = {**input_metrics, **result.get("metrics", {})}
 
     if result["status"] in ("optimal", "feasible"):
-        # Report only what the build is known to cost. Parts admitted by allow_unpriced
-        # carried a solver-only placeholder cost; list them instead of pricing them.
-        result["unpriced_items"] = [i for i in result["selected_items"] if prices[i].get("unpriced")]
-        result["total_price_rub"] = _known_price_rub(result["selected_items"], prices)
-        final_stats = _compute_stats(
-            weapon, result["selected_items"], mods, params.strength_level, params.equip_ergo_modifier
-        )
-        # Fills the solved build's magazine(s) with whatever ammo is currently selected in the
-        # main builder, respecting its "assume full mag" toggle - same effect loading this
-        # build into the builder would have, applied up front so the results panel already
-        # shows the ammo-adjusted weight/TrueErgo/overswing/arm_stamina instead of the bare-mod
-        # numbers. items_map is scoped to only the selected items (not every reachable
-        # candidate) since apply_full_mag_ammo scans every entry for magazine_capacity/caliber.
-        selected_mods = {item_id: mods[item_id] for item_id in result["selected_items"]}
-        apply_full_mag_ammo(
-            final_stats, selected_mods, ammo, ubgl_grenade, params.strength_level, params.equip_ergo_modifier
-        )
-        result["final_stats"] = final_stats
-        result["gun_id"] = weapon_id
-        # Ammo needed to fill the solved build's magazine(s), for the results panel's
-        # "beneath the base receiver" line - one row of (capacity) rounds at the same
-        # trader/flea-filtered price the rest of the manifest is costed at. None when no
-        # ammo is assumed loaded or the build has no magazine to fill.
-        result["ammo_fill"] = None
-        if ammo and ammo.is_ammo:
-            mag_capacity = sum((m.magazine_capacity or 0) for m in selected_mods.values() if m.magazine_capacity)
-            if mag_capacity:
-                result["ammo_fill"] = {
-                    "item_id": ammo.id,
-                    "capacity": mag_capacity,
-                    "price": _load_best_offer_price(db, ammo.id, params, prepared=prepared),
-                }
-        # The exact price/vendor each selected item was actually costed at during
-        # the solve (respects flea_available/trader_levels) - the manifest UI
-        # renders from this instead of independently re-picking "cheapest overall"
-        # client-side, which would ignore those same access filters.
-        result["item_prices"] = {
-            item_id: {**prices[item_id], "price_rub": 0} if prices[item_id].get("unpriced") else prices[item_id]
-            for item_id in result["selected_items"]
-        }
-        # Per-item TED contribution, so the results-panel manifest can show the
-        # same TED column the attachment table does. Contribution is marginal -
-        # the build's TED minus what it would have without that one part - which is
-        # the meaningful "how much does this part add" figure for a finished build. Applies
-        # the same ammo fill to the "without" side too (recomputed per-subset, since removing
-        # the magazine itself removes the ammo weight it was carrying), so ammo weight's own
-        # effect on TED isn't misattributed entirely to whichever part happens to be diffed.
-        result["true_ergo_contributions"] = _per_item_true_ergo_contributions(
-            weapon,
-            result["selected_items"],
-            mods,
-            final_stats["true_ergo_delta"],
-            params.strength_level,
-            params.equip_ergo_modifier,
-            ammo,
-            ubgl_grenade,
-        )
-        result["base"], result["grand_total_rub"] = _choose_base(
-            db, weapon, params, result["selected_items"], prices, result["total_price_rub"], prepared=prepared
-        )
-        # Selected parts that ship free on the weapon's factory preset - only
-        # meaningful when that preset is actually the cheaper base (result["base"]),
-        # since otherwise the build is priced off the bare receiver and every part
-        # is bought on its own. Lets the manifest UI split these out into their own
-        # "Retained from Preset" group instead of listing them as if they were
-        # deliberately chosen alongside the optimized parts.
-        factory_ids = set(weapon.factory_attachment_ids.split(",")) if weapon.factory_attachment_ids else set()
-        result["retained_from_preset"] = (
-            sorted(factory_ids & set(result["selected_items"])) if result["base"]["kind"] == "preset" else []
-        )
+        _describe_build(db, weapon_id, params, result, weapon, mods, prices, ammo, ubgl_grenade, prepared)
 
     result["metrics"]["processing_ms"] = round((time.perf_counter() - started) * 1000, 3)
+    return result
+
+
+def _describe_build(db, weapon_id, params, result, weapon, mods, prices, ammo, ubgl_grenade, prepared=None):
+    """Fill in the stats, prices and base of the build in result["selected_items"]."""
+    # Report only what the build is known to cost. Parts admitted by allow_unpriced
+    # carried a solver-only placeholder cost; list them instead of pricing them.
+    result["unpriced_items"] = [i for i in result["selected_items"] if prices[i].get("unpriced")]
+    result["total_price_rub"] = _known_price_rub(result["selected_items"], prices)
+    final_stats = _compute_stats(
+        weapon, result["selected_items"], mods, params.strength_level, params.equip_ergo_modifier
+    )
+    # Fills the solved build's magazine(s) with whatever ammo is currently selected in the
+    # main builder, respecting its "assume full mag" toggle - same effect loading this
+    # build into the builder would have, applied up front so the results panel already
+    # shows the ammo-adjusted weight/TrueErgo/overswing/arm_stamina instead of the bare-mod
+    # numbers. items_map is scoped to only the selected items (not every reachable
+    # candidate) since apply_full_mag_ammo scans every entry for magazine_capacity/caliber.
+    selected_mods = {item_id: mods[item_id] for item_id in result["selected_items"]}
+    apply_full_mag_ammo(
+        final_stats, selected_mods, ammo, ubgl_grenade, params.strength_level, params.equip_ergo_modifier
+    )
+    result["final_stats"] = final_stats
+    result["gun_id"] = weapon_id
+    # Ammo needed to fill the solved build's magazine(s), for the results panel's
+    # "beneath the base receiver" line - one row of (capacity) rounds at the same
+    # trader/flea-filtered price the rest of the manifest is costed at. None when no
+    # ammo is assumed loaded or the build has no magazine to fill.
+    result["ammo_fill"] = None
+    if ammo and ammo.is_ammo:
+        mag_capacity = sum((m.magazine_capacity or 0) for m in selected_mods.values() if m.magazine_capacity)
+        if mag_capacity:
+            result["ammo_fill"] = {
+                "item_id": ammo.id,
+                "capacity": mag_capacity,
+                "price": _load_best_offer_price(db, ammo.id, params, prepared=prepared),
+            }
+    # The exact price/vendor each selected item was actually costed at during
+    # the solve (respects flea_available/trader_levels) - the manifest UI
+    # renders from this instead of independently re-picking "cheapest overall"
+    # client-side, which would ignore those same access filters.
+    result["item_prices"] = {
+        item_id: {**prices[item_id], "price_rub": 0} if prices[item_id].get("unpriced") else prices[item_id]
+        for item_id in result["selected_items"]
+    }
+    # Per-item TED contribution, so the results-panel manifest can show the
+    # same TED column the attachment table does. Contribution is marginal -
+    # the build's TED minus what it would have without that one part - which is
+    # the meaningful "how much does this part add" figure for a finished build. Applies
+    # the same ammo fill to the "without" side too (recomputed per-subset, since removing
+    # the magazine itself removes the ammo weight it was carrying), so ammo weight's own
+    # effect on TED isn't misattributed entirely to whichever part happens to be diffed.
+    result["true_ergo_contributions"] = _per_item_true_ergo_contributions(
+        weapon,
+        result["selected_items"],
+        mods,
+        final_stats["true_ergo_delta"],
+        params.strength_level,
+        params.equip_ergo_modifier,
+        ammo,
+        ubgl_grenade,
+    )
+    result["base"], result["grand_total_rub"] = _choose_base(
+        db, weapon, params, result["selected_items"], prices, result["total_price_rub"], prepared=prepared
+    )
+    # Selected parts that ship free on the weapon's factory preset - only
+    # meaningful when that preset is actually the cheaper base (result["base"]),
+    # since otherwise the build is priced off the bare receiver and every part
+    # is bought on its own. Lets the manifest UI split these out into their own
+    # "Retained from Preset" group instead of listing them as if they were
+    # deliberately chosen alongside the optimized parts.
+    factory_ids = set(weapon.factory_attachment_ids.split(",")) if weapon.factory_attachment_ids else set()
+    result["retained_from_preset"] = (
+        sorted(factory_ids & set(result["selected_items"])) if result["base"]["kind"] == "preset" else []
+    )
+
+
+def restore_solution(db, weapon_id: str, params: OptimizeParams, solved: dict, *, prepared) -> Optional[dict]:
+    """The result of a solve this request already did in an earlier run, without solving it.
+
+    Only which parts it picked comes from the client, so work out every stat and price
+    here again. None if a part isn't a candidate any more.
+    """
+    if solved["status"] == "infeasible":
+        return {"status": "infeasible", "selected_items": [], "slot_pairs": [], "metrics": {}}
+    weapon, _compat_map, mods, (candidate_ids, prices) = prepared.candidates
+    items = solved["items"]
+    if not set(items) <= set(candidate_ids) or len(set(items)) != len(items):
+        return None
+    if sorted(item for _slot, item in solved["slot_pairs"]) != sorted(items):
+        return None
+    ammo, ubgl_grenade = _load_ammo(db, params, prepared)
+    result = {
+        "status": "optimal",
+        "reason": None,
+        "selected_items": list(items),
+        "slot_pairs": [list(pair) for pair in solved["slot_pairs"]],
+        "metrics": dict(solved["metrics"]),
+    }
+    _describe_build(db, weapon_id, params, result, weapon, mods, prices, ammo, ubgl_grenade, prepared)
     return result
 
 

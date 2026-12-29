@@ -2282,41 +2282,73 @@ window.EFTForge.optimizer = (function () {
         });
     }
 
-    async function _solveExplore(body) {
+    // Pick an unfinished curve back up: send the solves we already have, so the server
+    // spends its next time limit only on what's left. Keep doing that until the curve is
+    // finished, a run gets nowhere or _CONTINUE_MAX_MS is up. Every run asks for a solver
+    // slot of its own, so other players still get their turn in between.
+    function _continueExplore() {
+        if (_solving || !_explore?.solved?.length) return;
+        _solving = true;
+        _error = null;
+        _result = null;
+        _renderResult();
+        _solveExplore(_explore.request, _explore);
+    }
+
+    async function _solveExplore(body, previous = null) {
         // use_true_ergo stays - see explore.py's solve(), it only ever changes how
         // the "max ergo" boundary point is picked. The weight sliders themselves
         // don't apply to Explore's per-axis sweep, so those stay stripped.
         delete body.ergo_weight;
         delete body.recoil_weight;
         delete body.price_weight;
-        Object.assign(body, { tradeoff: _exploreTradeoff, steps: _exploreSteps });
+        // A continued curve keeps its own axes and resolution, whatever the controls say now.
+        if (!previous) Object.assign(body, { tradeoff: _exploreTradeoff, steps: _exploreSteps });
+        const solved = previous ? [...previous.solved] : [];
+        const wasOn = previous ? previous.points[_exploreSelected] || previous.points[0] : null;
+        const selectWasOn = points => {
+            const parts = p => [...p.build.selected_items].sort().join();
+            return wasOn ? Math.max(0, points.findIndex(p => parts(p) === parts(wasOn))) : 0;
+        };
         _explore = null;
         _exploreSelected = 0;
         _solveProgress = {
-            phase: null, done: 0, total: _exploreSteps + 1, points: [], previewBuild: null, use_true_ergo: body.use_true_ergo,
+            phase: null, done: 0, total: body.steps + 1, points: [], previewBuild: null,
+            use_true_ergo: body.use_true_ergo, tradeoff: body.tradeoff,
         };
         const controller = new AbortController();
         _abortController = controller;
         const signal = controller.signal;
         _renderResult();
         try {
-            const deadline = Date.now() + _SERVER_BUSY_MAX_WAIT_MS;
+            let deadline = Date.now() + _SERVER_BUSY_MAX_WAIT_MS;
+            const continueUntil = Date.now() + _CONTINUE_MAX_MS;
+            let runs = 0;
             for (;;) {
                 if (_waitingForSlot) {
                     _waitingForSlot = false;
                     _renderResult();
                 }
+                const solvedBefore = solved.length;
+                const shownDone = _solveProgress.done;
+                const runPoints = [];
+                let replaying = runs > 0;
                 let data;
                 try {
-                    data = await exploreStream(body, signal, ev => {
+                    data = await exploreStream(previous ? { ...body, resume: solved } : body, signal, ev => {
                         if (signal.aborted) return;
+                        if (ev.solved) solved.push(...ev.solved);
                         // The two boundary solves (minimize/maximize a single axis with
                         // no constraint on the other) are real points, but they're
                         // deliberately extreme - way off the eventual curve - so they're
                         // kept out of the live chart's point set entirely; only "sweep"
                         // steps, which trace the curve itself, feed it. They still update
                         // the live preview stats/gun image below, same as any other point.
-                        const forChart = ev.point && ev.phase === 'sweep';
+                        if (ev.point && ev.phase === 'sweep') runPoints.push(ev.point);
+                        // The next run of a continued curve first goes over the steps we
+                        // already showed. Leave the chart and the bar alone until it's past them.
+                        if (replaying && !ev.solved?.length && ev.done <= shownDone) return;
+                        replaying = false;
                         _solveProgress = {
                             phase: ev.phase,
                             axis: ev.axis,
@@ -2324,19 +2356,23 @@ window.EFTForge.optimizer = (function () {
                             bound_value: ev.bound_value,
                             done: ev.done,
                             total: ev.total,
-                            points: forChart ? [..._solveProgress.points, ev.point] : _solveProgress.points,
+                            points: [...runPoints],
                             previewBuild: ev.point ? ev.point.build : _solveProgress.previewBuild,
                             use_true_ergo: body.use_true_ergo,
+                            tradeoff: body.tradeoff,
                         };
                         _scheduleSolveRender();
                     }, () => {
                         if (signal.aborted) return;
-                        _solveStartedAt = Date.now();
-                        _solveElapsedTimer = setInterval(_tickSolveElapsed, 100);
+                        _solveStartedAt ??= Date.now();
+                        _solveElapsedTimer ??= setInterval(_tickSolveElapsed, 100);
                     });
                 } catch (err) {
                     signal.throwIfAborted();
-                    if (err.status === 429 && err.reasonKey === 'optimizer.reason.serverBusy' && Date.now() < deadline) {
+                    // Our own last run can still be letting go of its slot when the next one asks.
+                    const busy = err.reasonKey === 'optimizer.reason.serverBusy'
+                        || (runs > 0 && err.reasonKey === 'optimizer.reason.alreadySolving');
+                    if (err.status === 429 && busy && Date.now() < deadline) {
                         _waitingForSlot = true;
                         _renderResult();
                         await _sleep(_SERVER_BUSY_RETRY_DELAY_MS, signal);
@@ -2349,11 +2385,30 @@ window.EFTForge.optimizer = (function () {
                     throw err;
                 }
                 signal.throwIfAborted();
-                if (_solveProgress?.points?.length) await _playDiscardAnimation(_solveProgress.points, data.points, signal);
+                if (data.solved) solved.push(...data.solved);
+                const current = {
+                    ...data,
+                    request: body,
+                    solved,
+                    processing_ms: data.processing_ms + (previous?.processing_ms || 0),
+                    // One solve can need more than a whole time limit. Another go won't get past it.
+                    stalled: !!previous && solved.length === solvedBefore,
+                };
+                if (previous && (!data.complete || data.price_unfinished) && !current.stalled && Date.now() < continueUntil) {
+                    // Cancelling from here on keeps this run's curve, not the one we started from.
+                    previous = current;
+                    runs++;
+                    await _sleep(_CONTINUE_PAUSE_MS, signal);
+                    deadline = Date.now() + _SERVER_BUSY_MAX_WAIT_MS;
+                    continue;
+                }
+                _solveProgress.points = runPoints;
+                if (runPoints.length) await _playDiscardAnimation(runPoints, data.points, signal);
                 signal.throwIfAborted();
-                _explore = { ...data, request: body };
+                _explore = current;
                 _exploreJustSolved = true;
-                _result = data.points[0]?.build || null;
+                _exploreSelected = selectWasOn(data.points);
+                _result = data.points[_exploreSelected]?.build || null;
                 if (!_result) _error = data.reason_details || data.reason_key || data.reason
                     ? _formatReason(data)
                     : _t(data.complete ? 'optimizer.infeasible' : 'optimizer.exploreNoPoints');
@@ -2362,6 +2417,14 @@ window.EFTForge.optimizer = (function () {
         } catch (err) {
             _error = signal.reason === 'build-left' ? null : _t(err.name === 'AbortError' ? 'optimizer.cancelled' : 'optimizer.solveFailed');
         } finally {
+            if (previous && !_explore && signal.reason !== 'build-left') {
+                // Cancelled or failed: go back to the curve we had, along with anything
+                // solved since. Say so only when it failed.
+                _explore = { ...previous, solved, notice: signal.aborted ? null : _error };
+                _exploreSelected = selectWasOn(previous.points);
+                _result = previous.points[_exploreSelected]?.build || null;
+                _error = null;
+            }
             _solving = false;
             _waitingForSlot = false;
             _solveProgress = null;
@@ -2516,6 +2579,23 @@ window.EFTForge.optimizer = (function () {
         return { svg, ML, MT, PW, PH, dxMin, dxMax, dyMin, dyMax, toDataX, toDataY };
     }
 
+    // Why the curve isn't finished, and the button that carries on with it.
+    function _exploreUnfinishedHtml() {
+        const { complete, price_unfinished, solved, stalled, notice } = _explore;
+        // Once continuing can't check the last few prices either, there's nothing left to do
+        // about it, and every build on the curve is good to use.
+        if (complete && (!price_unfinished || stalled)) return '';
+        const canContinue = !!solved?.length && !stalled;
+        const reason = !complete ? _t('optimizer.explorePartial') + (stalled ? ' ' + _t('optimizer.exploreStalled') : '')
+            : _t('optimizer.explorePriceUnfinished');
+        return `
+            <div class="optimizer-explore-unfinished">
+                <p class="optimizer-explore-partial">${reason}</p>
+                ${notice ? `<div class="optimizer-error">${_escape(notice)}</div>` : ''}
+                ${canContinue ? `<button type="button" class="modal-btn" id="optimizer-explore-continue">${_t('optimizer.exploreContinue')}</button>` : ''}
+            </div>`;
+    }
+
     function _renderExploreChart(existingChart = null, opts = {}) {
         if (!_explore?.points.length || _pickerExpanded) return;
         const container = _resultsContainer();
@@ -2560,7 +2640,7 @@ window.EFTForge.optimizer = (function () {
         _exploreViewTarget = null;
         if (_exploreZoomLerpRaf) { cancelAnimationFrame(_exploreZoomLerpRaf); _exploreZoomLerpRaf = null; }
 
-        const { points, complete, tradeoff } = _explore;
+        const { points, tradeoff } = _explore;
         const useTrueErgo = !!_explore.request?.use_true_ergo && tradeoff !== 'ergo';
         const ctx = _buildExploreSvgMarkup();
         const hintKey = key => _t(EFTForge.shell.input().coarse ? key + 'Touch' : key);
@@ -2570,7 +2650,7 @@ window.EFTForge.optimizer = (function () {
             <div class="optimizer-section-title">${_t('optimizer.exploreChartTitle')}</div>
             <p class="optimizer-explore-hint">${_t(useTrueErgo ? 'optimizer.exploreSelectHintTrueErgo' : 'optimizer.exploreSelectHint')}</p>
             <p class="optimizer-explore-hint optimizer-explore-zoom-hint">${hintKey('graph.hintScroll')} · ${EFTForge.shell.input().coarse ? _t('optimizer.hintPanTwoFingers') : _t('graph.hintPan')} · ${hintKey('graph.hintBoxZoom')} · ${hintKey('graph.hintReset')}</p>
-            ${!complete ? `<p class="optimizer-explore-partial">${_t('optimizer.explorePartial')}</p>` : ''}
+            ${_exploreUnfinishedHtml()}
             <div class="optimizer-explore-svg-wrap">${ctx.svg}</div>
             <label class="stat-label" for="optimizer-explore-point">${_t('optimizer.exploreBuild')} (${points.length})</label>
             <select id="optimizer-explore-point" class="optimizer-explore-native">
@@ -2578,6 +2658,7 @@ window.EFTForge.optimizer = (function () {
             </select>
         `;
         mergedBody.prepend(chart);
+        chart.querySelector('#optimizer-explore-continue')?.addEventListener('click', _continueExplore);
         _exploreChartData = _explore;
         _exploreJustSolved = false;
         chart.querySelectorAll('.optimizer-explore-point-lockon').forEach(ring => {
@@ -3406,6 +3487,10 @@ window.EFTForge.optimizer = (function () {
     const _SERVER_BUSY_RETRY_DELAY_MS = 1500;
     const _SERVER_BUSY_MAX_WAIT_MS = 45000;
 
+    // How long one press of Continue solving may keep going, and the breather between its runs.
+    const _CONTINUE_MAX_MS = 5 * 60 * 1000;
+    const _CONTINUE_PAUSE_MS = 500;
+
     // rejects with the same AbortError shape fetch() throws, so both share one catch.
     function _sleep(ms, signal) {
         return new Promise((resolve, reject) => {
@@ -4205,7 +4290,7 @@ window.EFTForge.optimizer = (function () {
         }));
 
         _setPreviewGunImage(preview);
-        if (p?.points.length) _renderLiveChart(p.points, _exploreTradeoff);
+        if (p?.points.length) _renderLiveChart(p.points, p.tradeoff);
     }
 
     // Repeat progress ticks: patch the existing shell in place - spinner and bars
@@ -4225,7 +4310,7 @@ window.EFTForge.optimizer = (function () {
         if (fillEl) fillEl.style.width = (_waitingForSlot ? 0 : pct) + '%';
 
         _setPreviewGunImage(preview);
-        if (p?.points.length) _renderLiveChart(p.points, _exploreTradeoff);
+        if (p?.points.length) _renderLiveChart(p.points, p.tradeoff);
     }
 
     // While an Explore sweep runs: the same result-panel markup the finished solve

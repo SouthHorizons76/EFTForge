@@ -104,7 +104,13 @@ def build_explore(request: Request, payload: ExploreRequest, db: Session = Depen
     def _stream():
         try:
             with contextlib.closing(
-                stream_explore(payload.weapon_id, payload.optimize_params(), payload.tradeoff, payload.steps)
+                stream_explore(
+                    payload.weapon_id,
+                    payload.optimize_params(),
+                    payload.tradeoff,
+                    payload.steps,
+                    payload.resume_steps(),
+                )
             ) as events:
                 for event in events:
                     yield f"data: {json.dumps(event)}\n\n"
