@@ -6,8 +6,9 @@ setup's stats, the game constants and the engine version), so after a sync we on
 cells whose inputs changed. Game patches touch a handful of items, so that's usually quick.
 
 A checked-in copy (ammo_chart.json next to this file) ships with the code so a fresh install
-has a chart straight away; refreshed charts go to RUNTIME_DIR and take over from it.
-Production sets AMMO_CHART_REFRESH=0 and only ever serves the checked-in copy.
+has a chart straight away; refreshed charts go to RUNTIME_DIR and take over from it. The
+refresh after a sync never touches the checked-in copy, and writes nothing when the chart
+comes out the same. Production sets AMMO_CHART_REFRESH=0 and only ever serves the checked-in copy.
 
 Every cell is the same standard shot: point blank, straight on, full durability, the armor
 worn alone. Body armor and rigs are worn as they come and hit in the upper chest, through
@@ -16,8 +17,10 @@ in front of the upper chest or back, helmets on the top of the head. The target 
 HP, except for armor only one enemy wears (TARGET_FOR_ITEM), which is charted against that
 enemy's HP.
 
-Run directly to rebuild the chart against the configured tarkov.db:
+Run directly to rebuild the local chart against the configured tarkov.db, or the checked-in
+one, which is what players get, with --ship:
     python ammo_chart.py
+    python ammo_chart.py --ship
 """
 
 import hashlib
@@ -49,7 +52,11 @@ SEED_FILE = os.path.join(_HERE, "ammo_chart.json")
 def _runtime_file():
     from config import RUNTIME_DIR
 
-    return os.path.join(RUNTIME_DIR, "ammo_chart.json")
+    path = os.path.join(RUNTIME_DIR, "ammo_chart.json")
+    if os.path.normcase(os.path.abspath(path)) == os.path.normcase(SEED_FILE):
+        # Run from the repo, that's the checked-in copy. Keep our own beside it, out of git.
+        return os.path.join(RUNTIME_DIR, "ammo_chart.local.json")
+    return path
 
 
 def _lock_file():
@@ -284,8 +291,8 @@ def _read(path):
 
 
 def chart_path():
-    """The stored chart worked out most recently, or None if there isn't one. On the website
-    both are the same file; the desktop app keeps its own refreshed copy in its data folder,
+    """The stored chart worked out most recently, or None if there isn't one. The website only
+    has the checked-in one; local dev and the desktop app keep a refreshed copy of their own,
     and an update can ship a newer checked-in one, which then takes over."""
     paths = [path for path in dict.fromkeys((_runtime_file(), SEED_FILE)) if os.path.exists(path)]
     return max(paths, key=_computed_at, default=None)
@@ -384,6 +391,15 @@ def write_chart(chart, path):
     os.replace(temp, path)
 
 
+def _same_chart(a, b):
+    """Whether two charts say the same, whenever they were worked out."""
+
+    def content(chart):
+        return {key: value for key, value in chart.items() if key != "computed_at"}
+
+    return bool(a and b) and content(a) == content(b)
+
+
 def refresh(path=None, log=print):
     """Rebuild the stored chart against the configured tarkov.db, reusing what still holds."""
     from database import SessionLocal
@@ -407,6 +423,10 @@ def refresh(path=None, log=print):
             chart = build_chart(db, [chart for chart in known if chart], log)
         finally:
             db.close()
+        # A sync mostly brings new prices, which the chart doesn't use
+        if _same_chart(chart, _read(path) if path else load_chart()):
+            log("Ammo chart: nothing changed, keeping the stored one.")
+            return
         write_chart(chart, path or _runtime_file())
     finally:
         try:
@@ -435,5 +455,18 @@ def start_refresh():
     subprocess.Popen([sys.executable, os.path.join(_HERE, "ammo_chart.py")], **kwargs)
 
 
+def ship():
+    """Rebuild the checked-in chart, the one the live site serves."""
+    from config import GAME_SNAPSHOT_PATH
+
+    if not GAME_SNAPSHOT_PATH:
+        # tarkov.dev alone is missing default plates, so vests would be charted without them
+        sys.exit("Not shipping: this tarkov.db has no game data snapshot (GAME_SNAPSHOT_PATH is not set).")
+    refresh(SEED_FILE)
+
+
 if __name__ == "__main__":
-    refresh(sys.argv[1] if len(sys.argv) > 1 else None)
+    if "--ship" in sys.argv[1:]:
+        ship()
+    else:
+        refresh(sys.argv[1] if len(sys.argv) > 1 else None)

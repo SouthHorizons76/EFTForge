@@ -261,3 +261,52 @@ def test_checked_in_chart_is_current():
     assert chart["engine_version"] == ammo_chart.ENGINE_VERSION
     assert len(chart["grid"]) == len(chart["ammo"])
     assert all(len(row) == len(chart["setups"]) for row in chart["grid"])
+
+
+@pytest.fixture
+def stored(api, db, tmp_path, monkeypatch):
+    """refresh() against the test database, with the checked-in and the refreshed chart in tmp_path."""
+    import database
+
+    monkeypatch.setattr(database, "SessionLocal", lambda: db)
+    monkeypatch.setattr(api.chart, "SEED_FILE", str(tmp_path / "seed.json"))
+    monkeypatch.setattr(api.chart, "_runtime_file", lambda: str(tmp_path / "own.json"))
+    monkeypatch.setattr(api.chart, "_lock_file", lambda: str(tmp_path / "chart.lock"))
+    return SimpleNamespace(seed=tmp_path / "seed.json", own=tmp_path / "own.json")
+
+
+def test_refresh_writes_nothing_when_the_chart_comes_out_the_same(api, db, stored):
+    api.chart.write_chart({**api.chart.build_chart(db), "computed_at": "2026-01-01"}, str(stored.seed))
+    before = stored.seed.read_bytes()
+
+    api.chart.refresh(log=lambda *_: None)
+
+    assert stored.seed.read_bytes() == before
+    assert not stored.own.exists()
+
+
+def test_refresh_leaves_the_checked_in_chart_alone_when_something_changed(api, db, stored):
+    chart = api.chart.build_chart(db)
+    api.chart.write_chart({**chart, "setups": [], "computed_at": "2026-01-01"}, str(stored.seed))
+    before = stored.seed.read_bytes()
+
+    api.chart.refresh(log=lambda *_: None)
+
+    assert stored.seed.read_bytes() == before
+    assert api.chart.load_chart()["setups"] == json.loads(json.dumps(chart["setups"]))
+
+
+def test_running_from_the_repo_refreshes_an_untracked_file(api, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "RUNTIME_DIR", os.path.dirname(api.chart.SEED_FILE))
+    assert os.path.basename(api.chart._runtime_file()) == "ammo_chart.local.json"
+
+
+def test_shipping_needs_the_game_data_snapshot(api, stored, monkeypatch):
+    import config
+
+    monkeypatch.setattr(config, "GAME_SNAPSHOT_PATH", "")
+    with pytest.raises(SystemExit):
+        api.chart.ship()
+    assert not stored.seed.exists()
