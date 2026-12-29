@@ -1,4 +1,4 @@
-/* global _buildGridDOM -- attachment-grid.js, loaded after this file */
+/* global _buildGridDOM, _readEventStream -- attachment-grid.js, loaded after this file, and api.js, before it */
 window.EFTForge = window.EFTForge || {};
 // The builder's Kitbash! "working" logo, which the attachment grid puts in its gun cell. This
 // page always has its drawing already (build-preview.js isn't loaded), so the logo stays out.
@@ -163,9 +163,37 @@ window.EFTForge.atlasLookup = (function () {
             banLikely: 'Possibly banned',
             banClear: 'No sign of a ban',
             banUnknown: "Can't check",
-            banFailed: 'Check failed, try again',
-            banTip: "A guess, made the way tarkov.dev makes it: the game's nickname search leaves banned accounts out, while their profile still opens by account ID. So when searching this nickname doesn't find this account, it's possibly banned. It isn't proof, and each check costs one lookup.",
-            banNoSearch: "The game won't search this nickname (a renamed player's TarkovCitizen name, one over 15 characters, or one with a word or number the game filters), so it can't be checked.",
+            banFailed: 'Check failed',
+            banAgain: 'Check again',
+            banStarting: 'Asking the game. This can take up to a minute.',
+            banVerdicts: {
+                clear: "The game's search still lists this account.",
+                banned: "The game's search doesn't list this account under any of its names. Likely, but not proof.",
+            },
+            banRenamed: 'Now goes by',
+            banRenamedTip: m => `This player changed their in-game name but hasn't logged into ${m} since, so the game still shows their old name in this mode.`,
+            banStale: "The game can't be asked right now. This is an earlier answer, up to 6 hours old.",
+            banSteps: {
+                profile: 'Open the profile', profileNote: id => `By account ID ${id}`,
+                search: n => `Search for "${n}"`, searchNote: m => `Its name in ${m}`,
+                modes: 'Check the other modes', modesNote: "A renamed player's new name shows up in modes they've played since",
+            },
+            banResults: {
+                read: 'Opened', found: 'Found', missing: 'Not found', other: 'Different player', refused: "Can't be searched",
+                none: 'Never played', unread: "Couldn't be read", skipped: 'Not needed',
+            },
+            banAbout: [
+                { icon: 'search', title: 'How it works', numbered: true, items: [
+                    ['Open the profile', 'A banned player\'s profile still opens by account ID, which never changes.'],
+                    ['Search for the name', "The game's own search leaves banned accounts out, so we look for this account ID in the results."],
+                    ['Rule out a rename', "Each mode keeps a player's old name until they log into it, so we search their names from the other modes too."],
+                ] },
+                { icon: 'alert', title: 'Keep in mind', items: [
+                    ['Not official', "The game never confirms bans, so don't use this as proof against anyone."],
+                ] },
+            ],
+            banUnconfirmed: "The search didn't find this account, but it may have been renamed and another mode couldn't be read. Try again in a few minutes.",
+            banNoSearch: "The game won't search this nickname, so there's nothing to check.",
             dash: {
                 raids: '(R) Raids', survived: '(S) Survived', kia: 'KIA', mia: 'Missing In Action (MIA)', awol: '(L) AWOL',
                 kills: '(K) Kills', online: 'Online', runs: '(RT) Run-throughs', rate: '(S/R) Survival rate', lifespan: 'Average life span',
@@ -355,9 +383,37 @@ window.EFTForge.atlasLookup = (function () {
             banLikely: '可能已被封禁',
             banClear: '未发现封禁',
             banUnknown: '无法检测',
-            banFailed: '检测失败，请重试',
-            banTip: '这只是推测，做法与 tarkov.dev 相同：游戏的昵称搜索不会列出被封禁的账号，但按账号 ID 仍能打开其资料。所以如果搜索这个昵称找不到这个账号，就可能已被封禁。并非确证，每次检测会消耗一次查询。',
-            banNoSearch: '游戏不允许搜索这个昵称（被改名玩家的 TarkovCitizen 昵称、超过 15 个字符，或含有游戏屏蔽的词或数字），所以无法检测。',
+            banFailed: '检测失败',
+            banAgain: '重新检测',
+            banStarting: '正在向游戏查询，最多约需一分钟。',
+            banVerdicts: {
+                clear: '游戏搜索仍能找到这个账号。',
+                banned: '用此账号的所有昵称都无法在游戏搜索中找到它。很可能已被封禁，但并非确证。',
+            },
+            banRenamed: '当前昵称',
+            banRenamedTip: m => `该玩家已更改游戏内昵称，但之后尚未登录过 ${m}，因此游戏在此模式中仍显示其旧昵称。`,
+            banStale: '目前无法向游戏查询，此为较早的结果，最多为 6 小时前。',
+            banSteps: {
+                profile: '打开资料', profileNote: id => `账号 ID：${id}`,
+                search: n => `搜索“${n}”`, searchNote: m => `${m} 中的昵称`,
+                modes: '查询其他模式', modesNote: '玩家改名后，新昵称会出现在其之后登录过的模式中',
+            },
+            banResults: {
+                read: '已打开', found: '已找到', missing: '未找到', other: '其他玩家', refused: '无法搜索',
+                none: '从未游玩', unread: '无法读取', skipped: '无需查询',
+            },
+            banAbout: [
+                { icon: 'search', title: '检测原理', numbered: true, items: [
+                    ['打开资料', '账号 ID 永不改变，即使玩家被封禁，按账号 ID 仍能打开其资料。'],
+                    ['搜索昵称', '游戏自身的搜索不会列出被封禁的账号，因此我们在结果中查找这个账号 ID。'],
+                    ['排除改名', '玩家登录某个模式之前，该模式会保留其旧昵称，所以我们也会搜索其他模式中的昵称。'],
+                ] },
+                { icon: 'alert', title: '请注意', items: [
+                    ['并非官方结果', '游戏从不公布封禁，请不要以此作为指控他人的证据。'],
+                ] },
+            ],
+            banUnconfirmed: '搜索未找到此账号，但它可能改过名，而其他模式无法读取。请过几分钟再试。',
+            banNoSearch: '游戏不允许搜索这个昵称，因此无法检测。',
             dash: {
                 raids: '(R) 战局数', survived: '(S) 幸存数', kia: '阵亡次数', mia: '行动中失踪 (MIA)', awol: '(L) 擅离职守',
                 kills: '(K) 击杀数', online: '在线', runs: '(RT) 匆匆逃离', rate: '(S/R) 幸存率', lifespan: '平均存活时间',
@@ -620,6 +676,9 @@ window.EFTForge.atlasLookup = (function () {
     const STATE_ICONS = {
         alert:  ['circle:12,12,9', 'path:M12 7.5v5.5', 'path:M12 16.2v.3'],
         search: ['circle:11,11,6.5', 'path:M16 16l4.5 4.5', 'path:M8.5 11h5'],
+        check:  ['path:M6 12.5l4 4 8-9'],
+        cross:  ['path:M7 7l10 10', 'path:M17 7L7 17'],
+        dash:   ['path:M7 12h10'],
     };
 
     function stateIcon(name) {
@@ -1009,6 +1068,41 @@ window.EFTForge.atlasLookup = (function () {
         return queryKind(nickname) === 'nickname' && !/^tarkovcitizen/i.test(nickname);
     }
 
+    // EFTForge's own modal (styles.css .modal-*) on the page, with a Close button at the bottom;
+    // body is what goes above it, row the buttons beside it
+    function openDialog(id, titleText, onClose) {
+        const overlay = el('div', 'modal-overlay');
+        overlay.id = id + '-modal';
+        EFTForge.interact.onBackdrop(overlay, onClose);
+        const win = el('div', 'modal-window');
+        win.setAttribute('role', 'dialog');
+        win.setAttribute('aria-modal', 'true');
+        win.setAttribute('aria-labelledby', id + '-title');
+        const header = el('div', 'modal-header');
+        const title = el('span', 'modal-title', titleText);
+        title.id = id + '-title';
+        const close = /** @type {HTMLButtonElement} */ (el('button', 'modal-close-btn', '\u2715'));
+        close.type = 'button';
+        close.setAttribute('aria-label', t('pastNamesClose'));
+        close.addEventListener('click', onClose);
+        header.append(title, close);
+        const scroll = el('div', 'modal-body');
+        const body = el('div', 'atlas-lookup-dialog-body');
+        const row = el('div', 'modal-row');
+        row.style.justifyContent = 'flex-end';
+        const done = /** @type {HTMLButtonElement} */ (el('button', 'modal-btn primary', t('pastNamesClose')));
+        done.type = 'button';
+        done.addEventListener('click', onClose);
+        row.appendChild(done);
+        scroll.append(body, row);
+        win.append(header, scroll);
+        overlay.appendChild(win);
+        // Before #eft-tooltip, which has to stay the last thing on the page
+        document.body.insertBefore(overlay, $('eft-tooltip'));
+        done.focus({ preventScroll: true });
+        return { overlay, body, row };
+    }
+
     // Past names, left of the ban check: a button opening EFTForge's own modal (styles.css
     // .modal-*) with the names Atlas has seen this account use before (pastNames, newest
     // first) and when it noticed each change. A new profile gives the button its names.
@@ -1024,22 +1118,9 @@ window.EFTForge.atlasLookup = (function () {
 
     function openPastNames() {
         if (_pastModal) return;
-        _pastModal = el('div', 'modal-overlay');
-        _pastModal.id = 'atlas-lookup-names-modal';
-        _pastModal.addEventListener('click', e => { if (e.target === _pastModal) closePastNames(); });
-        const win = el('div', 'modal-window');
-        win.setAttribute('role', 'dialog');
-        win.setAttribute('aria-modal', 'true');
-        win.setAttribute('aria-labelledby', 'atlas-lookup-names-title');
-        const header = el('div', 'modal-header');
-        const title = el('span', 'modal-title', t('pastNames'));
-        title.id = 'atlas-lookup-names-title';
-        const close = /** @type {HTMLButtonElement} */ (el('button', 'modal-close-btn', '\u2715'));
-        close.type = 'button';
-        close.setAttribute('aria-label', t('pastNamesClose'));
-        close.addEventListener('click', closePastNames);
-        header.append(title, close);
-        const body = el('div', 'modal-body');
+        const dialog = openDialog('atlas-lookup-names', t('pastNames'), closePastNames);
+        _pastModal = dialog.overlay;
+        const body = dialog.body;
         body.appendChild(el('p', 'atlas-lookup-names-note', t('pastNamesNote')));
         if (_pastNames.length) {
             const table = el('table', 'atlas-lookup-names-table');
@@ -1056,19 +1137,7 @@ window.EFTForge.atlasLookup = (function () {
         } else {
             body.appendChild(el('p', 'atlas-lookup-names-none', t('pastNamesNone')));
         }
-        const actions = el('div', 'modal-row');
-        actions.style.justifyContent = 'flex-end';
-        const done = /** @type {HTMLButtonElement} */ (el('button', 'modal-btn primary', t('pastNamesClose')));
-        done.type = 'button';
-        done.addEventListener('click', closePastNames);
-        actions.appendChild(done);
-        body.appendChild(actions);
-        win.append(header, body);
-        _pastModal.appendChild(win);
-        // Before #eft-tooltip, which has to stay the last thing on the page
-        document.body.insertBefore(_pastModal, $('eft-tooltip'));
         $('atlas-lookup-names').setAttribute('aria-expanded', 'true');
-        done.focus({ preventScroll: true });
     }
 
     function closePastNames() {
@@ -1078,45 +1147,232 @@ window.EFTForge.atlasLookup = (function () {
         $('atlas-lookup-names').setAttribute('aria-expanded', 'false');
     }
 
-    // A ban guess as tarkov.dev makes it, beside Save image, from the backend's
-    // /atlas/api/lookup/banned, the same answer other sites get: the profile's own nickname
-    // searched, and when the results don't hold this account, the game's search has left it
-    // out, as it does banned ones. Only on a click, since each check is a lookup against the
-    // viewer's allowance. A new profile puts the button back.
+    // The ban check, beside Save image: its button opens a modal and starts the check, which the
+    // backend runs (/atlas/api/lookup/banned, the same answer other sites get) and streams a
+    // step at a time, so the list in the modal is what's really being done. Beside it, how
+    // the check works and what it can't tell. Only on a click, since each check is
+    // a lookup against the viewer's allowance. The check goes on with the modal closed, and the
+    // button then shows its verdict and opens the modal again. A new profile starts over.
+    /** @type {{data: any, state: string, steps: any[], answer: any, failed: any} | null} */
+    let _ban = null;
+    /** @type {{overlay: HTMLElement, name: HTMLElement, live: HTMLElement, again: HTMLButtonElement} | null} */
+    let _banModal = null;
+    const BAN_STATES = { possibly_banned: 'banned', no_sign_of_ban: 'clear', unknown: 'unknown' };
+
+    function banLabel(state) {
+        return t(/** @type {Record<string, string>} */ ({
+            idle: 'banStatus', checking: 'banChecking', banned: 'banLikely', clear: 'banClear', unknown: 'banUnknown', failed: 'banFailed',
+        })[state]);
+    }
+
     function showBanCheck(data) {
-        const out = tip(/** @type {HTMLElement} */ ($('atlas-lookup-ban')), t('banTip'));
-        const mode = data.mode;
-        const accountId = String(data.accountId);
-        const nickname = String(data.nickname || '');
-        const answers = {
-            possibly_banned: ['banLikely', 'banned'], no_sign_of_ban: ['banClear', 'clear'], unknown: ['banUnknown', 'unknown'],
-        };
-        const show = (text, state) => {
-            out.replaceChildren(el('span', 'atlas-lookup-ban-result is-' + state, text));
-        };
-        if (!searchableName(nickname)) {
-            show(t('banUnknown'), 'unknown');
-            tip(out, t('banNoSearch'));
+        // drawn again in another language: the same profile keeps its answer
+        if (!_ban || _ban.data !== data) {
+            closeBanCheck();
+            _ban = { data, state: 'idle', steps: [], answer: null, failed: null };
+        }
+        const button = /** @type {HTMLButtonElement} */ (el('button', 'modal-btn atlas-lookup-ban-btn'));
+        button.type = 'button';
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.addEventListener('click', openBanCheck);
+        $('atlas-lookup-ban').replaceChildren(button);
+        drawBanCheck();
+    }
+
+    async function runBanCheck() {
+        const ban = _ban;
+        if (!ban || ban.state === 'checking') return;
+        Object.assign(ban, { state: 'checking', steps: [], answer: null, failed: null });
+        // a name the game won't search can't be checked, so that costs no lookup
+        if (!searchableName(String(ban.data.nickname || ''))) {
+            Object.assign(ban, { state: 'unknown', answer: { status: 'unknown', reason: 'unsearchable_name' } });
+            drawBanCheck();
             return;
         }
-        const button = /** @type {HTMLButtonElement} */ (el('button', 'modal-btn atlas-lookup-ban-btn', t('banStatus')));
-        button.type = 'button';
-        button.addEventListener('click', async () => {
-            button.disabled = true;
-            button.textContent = t('banChecking');
-            const res = await getJSON(`${API}/banned?accountId=${encodeURIComponent(accountId)}&mode=${encodeURIComponent(mode)}`);
-            // a newer profile replaced the button while this one was checking: leave it be
-            if (!button.isConnected) return;
-            const answer = res.ok && res.body && answers[res.body.status];
-            if (!answer) {
-                button.disabled = false;
-                button.textContent = t('banFailed');
-                return;
+        drawBanCheck();
+        const query = new URLSearchParams({ accountId: String(ban.data.accountId), mode: ban.data.mode, stream: '1' });
+        let result;
+        try {
+            const res = await fetch(`${EFTForge.config?.API_BASE || ''}${API}/banned?${query}`);
+            if (res.ok) {
+                result = await _readEventStream(res, null, event => {
+                    ban.steps[event.step.id] = event.step;
+                    if (_ban === ban) drawBanCheck();
+                });
+            } else {
+                const body = await res.json().catch(() => null);
+                result = { failed: { status: res.status, error: body?.detail?.error, retryAfter: Number(res.headers.get('Retry-After')) || null } };
             }
-            show(t(answer[0]), answer[1]);
-            if (res.body.reason === 'unsearchable_name') tip(out, t('banNoSearch'));
-        });
-        out.replaceChildren(button);
+        } catch {
+            result = { failed: { status: 0 } };
+        }
+        const state = /** @type {Record<string, string>} */ (BAN_STATES)[result.status];
+        if (state) Object.assign(ban, { state, answer: result, steps: result.steps || ban.steps });
+        else Object.assign(ban, { state: 'failed', failed: result.failed || { status: 500 } });
+        // a newer profile has its own check by now
+        if (_ban === ban) drawBanCheck();
+    }
+
+    // What the check says, under its verdict
+    function banExplained(ban) {
+        if (ban.state === 'checking') return t('banStarting');
+        if (ban.state === 'failed') {
+            const f = ban.failed;
+            return errorInfo(f.status, f.error, f.retryAfter || 60, ban.data.mode).text;
+        }
+        if (ban.state === 'unknown') return t(ban.answer.reason === 'name_unconfirmed' ? 'banUnconfirmed' : 'banNoSearch');
+        return /** @type {Record<string, string>} */ (t('banVerdicts'))[ban.state] || '';
+    }
+
+    // The player's name now, when the search found them under another mode's: they were renamed,
+    // and this mode still has the old one. '' otherwise.
+    function banNewName(ban) {
+        const hit = ban.steps.find(s => s && s.step === 'search' && s.result === 'found');
+        return hit && hit.nickname.toLowerCase() !== String(ban.data.nickname || '').toLowerCase() ? hit.nickname : '';
+    }
+
+    // The steps as rows of {text, note, result, state}; the other modes share one row, with a
+    // chip of {mode, text, state} each (state "new" for a name the profile doesn't have)
+    function banRows(steps, accountId) {
+        const texts = /** @type {Record<string, any>} */ (t('banSteps'));
+        const results = /** @type {Record<string, any>} */ (t('banResults'));
+        const modeName = m => /** @type {Record<string, string>} */ (t('modes'))[m] || m;
+        const own = String(steps.find(s => s.step === 'profile')?.nickname || '').toLowerCase();
+        const modes = steps.filter(s => s.step === 'mode');
+        const rows = [];
+        for (const step of steps) {
+            if (step.step === 'profile') {
+                rows.push({ text: texts.profile, note: texts.profileNote(accountId), result: results[step.result] || '', state: step.result ? 'done' : 'active' });
+            } else if (step.step === 'search') {
+                // someone else may have taken a name this account had
+                const result = step.result === 'missing' && step.players ? results.other : results[step.result] || '';
+                rows.push({ text: texts.search(step.nickname), note: texts.searchNote(modeName(step.namedIn)), result, state: step.result || 'active' });
+            } else if (step === modes[0]) {
+                const chips = modes.map(m => {
+                    if (m.result !== 'read') return { mode: modeName(m.mode), text: results[m.result] || '...', state: m.result || 'active' };
+                    return { mode: modeName(m.mode), text: m.nickname, state: m.nickname.toLowerCase() === own ? 'same' : 'new' };
+                });
+                const state = modes.some(m => !m.result) ? 'active' : modes.some(m => m.result === 'unread') ? 'unread' : 'done';
+                rows.push({ text: texts.modes, note: texts.modesNote, result: '', state, chips });
+            }
+        }
+        return rows;
+    }
+
+    // What a verdict or a finished step is marked with
+    const BAN_ICONS = {
+        clear: 'check', banned: 'cross', unknown: 'alert', failed: 'alert',
+        done: 'check', found: 'check', missing: 'cross', refused: 'dash', unread: 'dash',
+    };
+
+    function banMark(className, state) {
+        const mark = el('span', className);
+        if (state === 'checking' || state === 'active') mark.appendChild(el('span', 'atlas-lookup-throbber'));
+        else mark.appendChild(stateIcon(/** @type {Record<string, string>} */ (BAN_ICONS)[state] || 'dash'));
+        mark.setAttribute('aria-hidden', 'true');
+        return mark;
+    }
+
+    // The button, and the modal's verdict and steps when it's open
+    function drawBanCheck() {
+        const ban = _ban;
+        if (!ban) return;
+        const button = $('atlas-lookup-ban').querySelector('button');
+        if (button) {
+            button.textContent = banLabel(ban.state);
+            button.className = `modal-btn atlas-lookup-ban-btn is-${ban.state}`;
+        }
+        if (!_banModal) return;
+        const verdict = el('div', `atlas-lookup-ban-verdict is-${ban.state}`);
+        const said = el('div', 'atlas-lookup-ban-said');
+        said.append(el('div', 'atlas-lookup-ban-verdict-title', banLabel(ban.state)), el('p', '', banExplained(ban)));
+        const newName = ban.state === 'clear' ? banNewName(ban) : '';
+        // the name this mode has, with the new one after it once the check has found it
+        _banModal.name.replaceChildren(String(ban.data.nickname || ban.data.accountId));
+        if (newName) {
+            const mode = /** @type {Record<string, string>} */ (t('modes'))[ban.data.mode] || ban.data.mode;
+            const why = /** @type {(m: string) => string} */ (/** @type {unknown} */ (t('banRenamedTip')))(mode);
+            _banModal.name.append(' ', tip(el('span', 'atlas-lookup-ban-newname', `(${newName})`), why));
+            const renamed = tip(el('div', 'atlas-lookup-ban-renamed'), why);
+            renamed.append(el('span', '', t('banRenamed')), el('strong', '', newName));
+            said.appendChild(renamed);
+        }
+        if (ban.answer?.stale) said.appendChild(el('p', '', t('banStale')));
+        verdict.append(banMark('atlas-lookup-ban-mark', ban.state), said);
+        const list = el('ol', 'atlas-lookup-ban-steps');
+        for (const { text, note, result, state, chips } of banRows(ban.steps.filter(Boolean), ban.data.accountId)) {
+            // a failed check leaves the step it stopped at unfinished
+            const shown = state === 'active' && ban.state !== 'checking' ? 'unread' : state;
+            const item = el('li', `is-${shown}`);
+            const what = el('div', 'atlas-lookup-ban-step');
+            what.append(el('div', 'atlas-lookup-ban-step-text', text), el('div', 'atlas-lookup-ban-step-note', note));
+            if (chips) {
+                const row = el('div', 'atlas-lookup-ban-chips');
+                for (const chip of chips) {
+                    const node = el('span', `atlas-lookup-ban-chip is-${chip.state}`);
+                    node.append(el('b', '', chip.mode), el('span', '', chip.text));
+                    row.appendChild(node);
+                }
+                what.appendChild(row);
+            }
+            item.append(banMark('atlas-lookup-ban-step-mark', shown), what);
+            if (result) item.appendChild(el('span', 'atlas-lookup-ban-step-result', result));
+            list.appendChild(item);
+        }
+        const parts = list.childElementCount ? [verdict, list] : [verdict];
+        _banModal.live.replaceChildren(...parts);
+        _banModal.again.disabled = ban.state === 'checking';
+        // nothing to check again when the name can't be searched at all
+        _banModal.again.hidden = !searchableName(String(ban.data.nickname || ''));
+    }
+
+    function openBanCheck() {
+        if (_banModal || !_ban) return;
+        const { overlay, body, row } = openDialog('atlas-lookup-ban', t('banStatus'), closeBanCheck);
+        const data = _ban.data;
+        const mode = /** @type {Record<string, string>} */ (t('modes'))[data.mode] || data.mode;
+        const who = el('div', 'atlas-lookup-ban-who');
+        const headshot = data.character && data.character.headshot;
+        if (typeof headshot === 'string') who.appendChild(img(headshot, 'atlas-lookup-ban-face'));
+        const names = el('div', 'atlas-lookup-ban-names');
+        const name = el('div', 'atlas-lookup-ban-name');
+        names.append(name,
+            el('div', 'atlas-lookup-ban-step-note', `${mode} \u00b7 ${t('accountId')} ${data.accountId}`));
+        who.appendChild(names);
+        const live = el('div', 'atlas-lookup-ban-live');
+        live.setAttribute('aria-live', 'polite');
+        // the check on the left, how it works on the right (below it where there's no room)
+        const check = el('div', 'atlas-lookup-ban-check');
+        check.append(who, live);
+        const about = el('div', 'atlas-lookup-ban-about');
+        for (const part of /** @type {any[]} */ (/** @type {unknown} */ (t('banAbout')))) {
+            const card = el('section', `atlas-lookup-ban-card is-${part.icon}`);
+            const title = el('div', 'atlas-lookup-ban-card-title');
+            title.append(stateIcon(part.icon), el('span', '', part.title));
+            const list = el(part.numbered ? 'ol' : 'ul');
+            for (const [lead, text] of part.items) {
+                const item = el('li');
+                item.append(el('strong', '', lead), el('span', '', text));
+                list.appendChild(item);
+            }
+            card.append(title, list);
+            about.appendChild(card);
+        }
+        body.classList.add('atlas-lookup-ban-columns');
+        body.append(check, about);
+        const again = /** @type {HTMLButtonElement} */ (el('button', 'modal-btn', t('banAgain')));
+        again.type = 'button';
+        again.addEventListener('click', runBanCheck);
+        row.prepend(again);
+        _banModal = { overlay, name, live, again };
+        if (_ban.state === 'idle') runBanCheck();
+        else drawBanCheck();
+    }
+
+    function closeBanCheck() {
+        if (!_banModal) return;
+        _banModal.overlay.remove();
+        _banModal = null;
     }
 
     /* ===========================
@@ -2786,7 +3042,10 @@ window.EFTForge.atlasLookup = (function () {
         $('atlas-lookup-save').hidden = !on;
         $('atlas-lookup-names').hidden = !on;
         $('atlas-lookup-ban').hidden = !on;
-        if (!on) closePastNames();
+        if (!on) {
+            closePastNames();
+            closeBanCheck();
+        }
     }
 
     function renderResult(data) {
@@ -3355,7 +3614,8 @@ window.EFTForge.atlasLookup = (function () {
         $('atlas-lookup-names').addEventListener('click', openPastNames);
         document.addEventListener('keydown', e => {
             if (e.key !== 'Escape') return;
-            if (_pastModal) closePastNames();
+            if (_banModal) closeBanCheck();
+            else if (_pastModal) closePastNames();
             else if (weaponPopover()) closeWeaponPopover();
         });
         document.addEventListener('pointerdown', e => {
@@ -3411,7 +3671,7 @@ window.EFTForge.atlasLookup = (function () {
             itemName, shortName, slotLabel, partLabel, errorInfo, queryKind, builderLink, builderTree,
             prestigeIcon, achievementIcon, skillIcon, perkIcon, perkTooltipHtml, counter, insertSpot,
             openable, editions, dashStats, lastActive, spaced, rankIcon, skillClass, achievementProgress, sortRows, skillOrder,
-            netFormat, buffValue, skillTooltipHtml, searchableName, skillProgressText,
+            netFormat, buffValue, skillTooltipHtml, searchableName, banRows, skillProgressText,
         },
     };
 })();

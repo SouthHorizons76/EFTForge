@@ -62,6 +62,37 @@ test("the ban check only searches names the game will search", () => {
     assert.equal(m.searchableName(""), false);
 });
 
+test("a ban check's steps as rows, the other modes in one", () => {
+    const rows = steps => plain(m.banRows(steps, "7"));
+    const profile = { step: "profile", mode: "pve", result: "read", nickname: "OldName" };
+    const search = (nickname, namedIn, result, players) => ({ step: "search", mode: "pve", nickname, namedIn, result, players });
+    const mode = (name, result, nickname) => ({ step: "mode", mode: name, result, nickname });
+    assert.deepEqual(rows([{ step: "profile", mode: "pve", result: null }]),
+        [{ text: "Open the profile", note: "By account ID 7", result: "", state: "active" }]);
+    const all = rows([
+        profile, search("OldName", "pve", "missing", 0), mode("season", "read", "NewName"), mode("pvp", "none"),
+        mode("arena", "read", "oldname"), search("NewName", "season", "found", 1),
+    ]);
+    assert.deepEqual(all.map(r => [r.text, r.result, r.state]), [
+        ["Open the profile", "Opened", "done"],
+        ['Search for "OldName"', "Not found", "missing"],
+        ["Check the other modes", "", "done"],
+        ['Search for "NewName"', "Found", "found"],
+    ]);
+    assert.equal(all[3].note, "Its name in PVP S");
+    assert.deepEqual(all[2].chips, [
+        { mode: "PVP S", text: "NewName", state: "new" },
+        { mode: "PVP", text: "Never played", state: "none" },
+        { mode: "ARENA", text: "oldname", state: "same" },
+    ]);
+    // a name someone else has taken since
+    assert.equal(rows([profile, search("OldName", "pve", "missing", 1)])[1].result, "Different player");
+    // a mode we couldn't read is always said, and one still being read keeps the row going
+    const unread = rows([profile, mode("pvp", "read", "OldName"), mode("season", "unread")])[1];
+    assert.deepEqual([unread.state, unread.chips[1].text], ["unread", "Couldn't be read"]);
+    assert.equal(rows([profile, mode("pvp", "unread"), mode("season", null)])[1].state, "active");
+});
+
 test("no builder link without build-codes.js or a payload", () => {
     assert.equal(m.builderLink(null), null);
     assert.equal(m.builderLink({ payload: { v: 1, g: "x", p: [] } }), null);

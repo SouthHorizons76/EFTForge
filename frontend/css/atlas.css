@@ -1746,13 +1746,75 @@ body.atlas-lookup-page { height: auto; min-height: 100%; overflow: auto; }
 .atlas-lookup-names-table th { text-align: left; padding: 0 8px 6px 0; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #6d7a86; border-bottom: 1px solid #2a2a2a; }
 .atlas-lookup-names-table td { padding: 6px 8px 6px 0; color: #ddd; border-bottom: 1px solid #222; white-space: nowrap; }
 .atlas-lookup-names-name { font-weight: 600; }
-/* The ban guess beside Save image: its Check button, then its answer in Atlas' removed or
-   added color */
+.atlas-lookup-dialog-body { display: flex; flex-direction: column; gap: 14px; }
+/* The ban check beside Save image: its button, which takes on the verdict's color, and the
+   modal with the verdict, the steps taken and how it all works */
 .atlas-lookup-ban { display: inline-flex; align-items: center; }
-.atlas-lookup-ban-result { font-size: 12px; white-space: nowrap; }
-.atlas-lookup-ban-result.is-banned { color: var(--atlas-removed); }
-.atlas-lookup-ban-result.is-clear { color: var(--atlas-added); }
-.atlas-lookup-ban-result.is-unknown { color: var(--atlas-muted); }
+.atlas-lookup-ban .atlas-lookup-ban-btn.is-banned,
+.atlas-lookup-ban-verdict.is-banned { --ban: var(--atlas-removed); }
+.atlas-lookup-ban .atlas-lookup-ban-btn.is-clear,
+.atlas-lookup-ban-verdict.is-clear { --ban: var(--atlas-added); }
+.atlas-lookup-ban .atlas-lookup-ban-btn.is-unknown,
+.atlas-lookup-ban .atlas-lookup-ban-btn.is-failed,
+.atlas-lookup-ban-verdict.is-unknown,
+.atlas-lookup-ban-verdict.is-failed { --ban: var(--atlas-changed); }
+.atlas-lookup-ban .atlas-lookup-ban-btn:is(.is-banned, .is-clear, .is-unknown, .is-failed) { color: var(--ban); border-color: var(--ban); }
+#atlas-lookup-ban-modal .modal-window { max-width: 900px; container: atlas-ban / inline-size; }
+.atlas-lookup-ban-columns { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.atlas-lookup-ban-check,
+.atlas-lookup-ban-live { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.atlas-lookup-ban-who { display: flex; align-items: center; gap: 12px; }
+.atlas-lookup-ban-face { flex-shrink: 0; width: 52px; height: 52px; object-fit: cover; background: #111; border: 1px solid #2a2a2a; border-radius: 4px; }
+.atlas-lookup-ban-names { min-width: 0; }
+.atlas-lookup-ban-name { font-size: 18px; font-weight: 700; line-height: 1.3; color: #eee; overflow-wrap: anywhere; }
+.atlas-lookup-ban-newname { color: var(--atlas-accent); text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.atlas-lookup-ban-verdict { display: flex; gap: 14px; padding: 14px; background: #141414; border: 1px solid #2a2a2a; border-left: 3px solid var(--ban, var(--atlas-accent)); border-radius: 4px; }
+.atlas-lookup-ban-mark { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; box-sizing: border-box; border: 1px solid var(--ban, var(--atlas-accent)); border-radius: 50%; color: var(--ban, var(--atlas-accent)); }
+.atlas-lookup-ban-mark svg { width: 22px; height: 22px; stroke-width: 2; }
+.atlas-lookup-ban-mark:has(.atlas-lookup-throbber) { border-color: transparent; }
+.atlas-lookup-ban-mark .atlas-lookup-throbber { width: 28px; height: 28px; box-sizing: border-box; }
+.atlas-lookup-ban-said { min-width: 0; }
+.atlas-lookup-ban-verdict-title { font-size: 18px; font-weight: 700; line-height: 1.3; color: var(--ban, var(--atlas-accent)); }
+.atlas-lookup-ban-said p { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: #bbb; overflow-wrap: anywhere; }
+.atlas-lookup-ban-renamed { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; max-width: 100%; box-sizing: border-box; margin-top: 10px; padding: 6px 12px; background: #101b24; border: 1px solid var(--atlas-accent); border-radius: 4px; }
+.atlas-lookup-ban-renamed span { font-size: 12px; color: #9aa6b1; }
+.atlas-lookup-ban-renamed strong { min-width: 0; font-size: 18px; line-height: 1.3; color: var(--atlas-accent); overflow-wrap: anywhere; user-select: text; }
+/* The steps down a line, each with its mark on it */
+.atlas-lookup-ban-steps { list-style: none; margin: 0; padding: 0; }
+.atlas-lookup-ban-steps li { --step: #777; position: relative; display: flex; align-items: flex-start; gap: 12px; padding-bottom: 16px; }
+.atlas-lookup-ban-steps li:last-child { padding-bottom: 0; }
+.atlas-lookup-ban-steps li:not(:last-child)::before { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 1px; background: #333; }
+.atlas-lookup-ban-steps li:is(.is-done, .is-active) { --step: var(--atlas-accent); }
+.atlas-lookup-ban-steps li.is-found { --step: var(--atlas-added); }
+.atlas-lookup-ban-steps li:is(.is-unread, .is-refused) { --step: var(--atlas-changed); }
+.atlas-lookup-ban-step-mark { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 21px; height: 21px; box-sizing: border-box; border: 1px solid var(--step); border-radius: 50%; color: var(--step); }
+.atlas-lookup-ban-step-mark svg { width: 13px; height: 13px; stroke-width: 2.6; }
+.atlas-lookup-ban-step-mark:has(.atlas-lookup-throbber) { border-color: transparent; }
+.atlas-lookup-ban-step-mark .atlas-lookup-throbber { width: 19px; height: 19px; box-sizing: border-box; }
+.atlas-lookup-ban-step { flex: 1; min-width: 0; }
+.atlas-lookup-ban-step-text { font-size: 14px; line-height: 1.5; color: #ddd; overflow-wrap: anywhere; }
+.atlas-lookup-ban-step-note { font-size: 12px; line-height: 1.45; color: #888; }
+.atlas-lookup-ban-step-result { flex-shrink: 0; font-size: 12px; font-weight: 700; line-height: 21px; color: var(--step); }
+.atlas-lookup-ban-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.atlas-lookup-ban-chip { display: inline-flex; gap: 6px; min-width: 0; padding: 3px 8px; font-size: 12px; line-height: 1.4; background: #141414; border: 1px solid #2a2a2a; border-radius: 3px; color: #888; }
+.atlas-lookup-ban-chip b { font-weight: 700; color: #666; }
+.atlas-lookup-ban-chip span { min-width: 0; overflow-wrap: anywhere; }
+.atlas-lookup-ban-chip.is-new { border-color: #24435a; background: #101b24; color: var(--atlas-accent); }
+.atlas-lookup-ban-chip.is-unread { color: var(--atlas-changed); }
+/* The information beside it: a card per part, its title in Atlas' band */
+.atlas-lookup-ban-about { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.atlas-lookup-ban-card { background: #141414; border: 1px solid #2a2a2a; border-radius: 4px; overflow: hidden; }
+.atlas-lookup-ban-card-title { display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: #0e1822; border-bottom: 1px solid #16304a; font-size: 13px; font-weight: 700; color: var(--atlas-accent); }
+.atlas-lookup-ban-card-title svg { flex-shrink: 0; width: 16px; height: 16px; stroke-width: 2; }
+.atlas-lookup-ban-card.is-alert .atlas-lookup-ban-card-title { background: #1c1808; border-bottom-color: #3a3010; color: var(--atlas-changed); }
+.atlas-lookup-ban-card :is(ol, ul) { list-style: none; counter-reset: ban; margin: 0; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
+.atlas-lookup-ban-card li { font-size: 12.5px; line-height: 1.45; color: #999; }
+.atlas-lookup-ban-card li strong { display: block; font-size: 13px; color: #ddd; }
+.atlas-lookup-ban-card ol li { counter-increment: ban; position: relative; padding-left: 24px; }
+.atlas-lookup-ban-card ol li::before { content: counter(ban); position: absolute; left: 0; top: 0; font-size: 15px; font-weight: 700; line-height: 1.25; color: var(--atlas-accent); }
+@container atlas-ban (max-width: 719px) {
+  .atlas-lookup-ban-columns { grid-template-columns: minmax(0, 1fr); }
+}
 .atlas-lookup-choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 720px; margin: 0 auto 12px; }
 .atlas-lookup-choice { padding: 5px 12px; font-size: 12px; }
 

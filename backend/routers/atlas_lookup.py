@@ -48,15 +48,19 @@ import http.client
 import json
 import logging
 import os
+import queue
 import re
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout
+from functools import partial
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 import build_images
@@ -697,28 +701,44 @@ def _mode(mode: str) -> str:
 def atlas_lookup_search(
     request: Request, response: Response, nickname: str = Query(...), mode: str = "pvp", live: bool = False
 ):
-    """Players by nickname. A name tarkov.dev's player index knows (services/player_index) is
-    answered from it, without asking the game and without counting against the allowance;
-    source says which ("index" or "live"). live=1 always asks the game, for a name the index
-    has under an account that has since been renamed."""
+    """Players by nickname. A name the player index (services/player_index) is sure of, one
+    account's alone and the same in its other modes, is answered from it, without asking the game
+    and without counting against the allowance; source says which ("index" or "live"). For any
+    other the game says who has it now, and the index only fills in when the game lists nobody or
+    won't search the name. live=1 always asks the game, for a name the index has under an account
+    that has since been renamed."""
     response.headers["Cache-Control"] = "no-store"
     nickname = nickname.strip()
     if not _NICKNAME_RE.match(nickname):
         raise HTTPException(status_code=422, detail="a nickname is 3 to 15 letters, digits, _ . or -")
     params = {"nickname": nickname, "mode": _mode(mode)}
-    if not live and ATLAS_LOOKUP_URL:
-        found = player_index.find(mode, nickname)
-        if found:
-            atlas.request_key(request)  # a wrong key is still refused, as for a live search
-            atlas_health.record_served(mode, "index")
-            return {"nickname": nickname, "mode": mode, "players": found, "source": "index"}
+    known = player_index.find(mode, nickname) if ATLAS_LOOKUP_URL and not live else []
+
+    def from_index() -> dict:
+        atlas.request_key(request)  # a wrong key is still refused, as for a live search
+        atlas_health.record_served(mode, "index")
+        return {"nickname": nickname, "mode": mode, "players": known, "source": "index"}
+
+    if len(known) == 1 and not player_index.renamed_elsewhere(mode, known[0]["accountId"], nickname):
+        return from_index()
     # a name the game just refused to search (after the index: a player holding one can only be
     # found there) is answered from our list without asking the game again or counting
     if ATLAS_LOOKUP_URL and lookup_guard.unsearchable(mode, nickname):
+        if known:
+            return from_index()
         atlas.request_key(request)
         atlas_health.record_served(mode, "unsearchable_name")
         raise HTTPException(status_code=422, detail={"error": "unsearchable_name"})
-    return _guarded(request, ("search", mode, nickname.lower()), lambda: _search_live(params))
+    try:
+        body = _guarded(request, ("search", mode, nickname.lower()), lambda: _search_live(params))
+    except HTTPException as exc:
+        if known and isinstance(exc.detail, dict) and exc.detail.get("error") == "unsearchable_name":
+            return {"nickname": nickname, "mode": mode, "players": known, "source": "index"}
+        raise
+    if known and not body.get("players"):
+        # nobody goes by it now, but these accounts still show it in this mode
+        return {"nickname": nickname, "mode": mode, "players": known, "source": "index"}
+    return body
 
 
 def _search_live(params: dict) -> dict:
@@ -748,48 +768,234 @@ def searchable_name(nickname: str) -> bool:
     return bool(_NICKNAME_RE.match(nickname)) and not nickname.lower().startswith("tarkovcitizen")
 
 
-def ban_guess(account_id: str, mode: str) -> dict:
-    """Whether an account is possibly banned, guessed as tarkov.dev guesses it: the game's
-    nickname search leaves banned accounts out while their profile still opens by ID, so we
-    open the profile for its current nickname and search that. A profile or search another
-    asker just had comes from the cache, so a check from the players page usually costs only
-    the search."""
+# How long a ban check waits for the account's profiles in the other modes
+OTHER_MODES_SECONDS = 25
+
+
+class _BanSteps:
+    """What a ban check does, step by step, for the players page to show as it happens (report)
+    and for the answer to carry, so a cached one can still show how it was reached. A step is a
+    dict whose result is None while it runs:
+      profile  the account's profile in the mode asked for: read
+      search   the game's search for a name: found, missing or refused (it won't search it)
+      mode     the account's name in another mode: read, none (never played it) or unread
+    A step still running when the check ends is skipped if its answer wasn't needed any more, or
+    unread if we gave up on it."""
+
+    def __init__(self, report=None):
+        self._steps: list[dict] = []
+        self._report = report
+        self._lock = threading.Lock()
+
+    def start(self, kind: str, **info) -> dict:
+        with self._lock:
+            step = {"id": len(self._steps), "step": kind, "result": None, **info}
+            self._steps.append(step)
+            self._send(step)
+        return step
+
+    def end(self, step: dict, result: str, **info) -> None:
+        with self._lock:
+            step.update(result=result, **info)
+            self._send(step)
+
+    def _send(self, step: dict) -> None:
+        if self._report:
+            self._report(dict(step))
+
+    def finished(self, rest: str) -> list[dict]:
+        with self._lock:
+            return [{**s, "result": s["result"] or rest} for s in self._steps]
+
+
+def ban_guess(account_id: str, mode: str, keyed: bool = False, report=None) -> dict:
+    """Whether an account is possibly banned: the game's nickname search leaves banned accounts
+    out while their profile still opens by ID, so we open the profile for its nickname and search
+    that. A profile or search another asker just had comes from the cache, so a check from the
+    players page usually costs only the search.
+
+    A miss alone isn't a ban, though. The game's search only answers to an account's current
+    name, in every mode, but a mode's profile keeps the old one until the player next logs into
+    that mode (tested 2026-12-29: the new name finds the account there, the old one finds
+    nobody). So on a miss we search the names the account has in its other modes too: first the
+    ones the player index knows, then the ones their live profiles give. It's only possibly
+    banned once none of them finds it; with a mode we couldn't read, or a name the game won't
+    search, it's unknown. keyed: an Atlas key's check, whose other modes count against the keys'
+    share. report: called with each step as it starts and ends (_BanSteps)."""
+    steps = _BanSteps(report)
+    opening = steps.start("profile", mode=mode)
     profile = lookup_guard.cached(("lookup", mode, account_id))
     if profile is None:
         profile = _ask("/lookup", {"accountId": account_id, "mode": mode})
         _learn(mode, account_id, profile)
     nickname = str(profile.get("nickname") or "")
-    out = {"accountId": account_id, "mode": mode, "nickname": nickname}
-    unknown = {**out, "status": "unknown", "reason": "unsearchable_name"}
+    steps.end(opening, "read", nickname=nickname)
+
+    def answer(status: str, reason: str | None = None) -> dict:
+        out = {"accountId": account_id, "mode": mode, "nickname": nickname, "status": status, "reason": reason}
+        return {**out, "steps": steps.finished("skipped" if status == "no_sign_of_ban" else "unread")}
+
+    def search(name: str, named_in: str, source: str) -> bool | None:
+        step = steps.start("search", mode=mode, nickname=name, namedIn=named_in, source=source)
+        players = _search_players(mode, name)
+        if players is None:
+            steps.end(step, "refused")
+            return None
+        # by account ID, whatever name the game lists it under
+        hit = next((p for p in players if str(p.get("accountId")) == account_id), None)
+        if hit:
+            steps.end(step, "found", players=len(players), listedAs=hit.get("nickname"))
+        else:
+            steps.end(step, "missing", players=len(players))
+        return hit is not None
+
+    listed = {nickname.lower(): search(nickname, mode, "profile")}
+    if listed[nickname.lower()]:
+        return answer("no_sign_of_ban")
+    if listed[nickname.lower()] is None:
+        return answer("unknown", "unsearchable_name")
+
+    def finds(name: str, named_in: str, source: str) -> bool:
+        """Whether a name we haven't tried yet finds the account."""
+        key = name.lower()
+        if not name or key in listed:
+            return False
+        listed[key] = search(name, named_in, source)
+        return bool(listed[key])
+
+    others = [m for m in LOOKUP_MODES if m != mode and m not in atlas_health.CLOSED_MODES]
+    for other in others:
+        if finds(player_index.nicknames(other, [account_id]).get(account_id, ""), other, "index"):
+            return answer("no_sign_of_ban")
+
+    # each mode is its own session at the provider, so they're asked at the same time
+    unread = False
+    pool = ThreadPoolExecutor(max_workers=max(1, len(others)))
+    try:
+        asked = {pool.submit(_name_in, account_id, other, keyed, steps): other for other in others}
+        for done in as_completed(asked, timeout=OTHER_MODES_SECONDS):
+            name = done.result()
+            if name is None:
+                unread = True
+            elif finds(name, asked[done], "profile"):
+                return answer("no_sign_of_ban")
+    except FuturesTimeout:
+        unread = True
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if None in listed.values():
+        return answer("unknown", "unsearchable_name")
+    if unread:
+        return answer("unknown", "name_unconfirmed")
+    return answer("possibly_banned")
+
+
+def _search_players(mode: str, nickname: str) -> list[dict] | None:
+    """The players the game's search lists for this name; None for a name it won't search (a
+    TarkovCitizen one, a word or number on its list)."""
     if not searchable_name(nickname) or lookup_guard.unsearchable(mode, nickname):
-        return unknown
+        return None
     key = ("search", mode, nickname.lower())
     found = lookup_guard.cached(key)
     if found is None:
         try:
             found = _search_live({"nickname": nickname, "mode": mode})
         except HTTPException as exc:
-            # a name the game filters (a word or number on its list) can't be checked either
             if isinstance(exc.detail, dict) and exc.detail.get("error") == "unsearchable_name":
-                return unknown
+                return None
             raise
         lookup_guard.remember(key, found)
-    listed = any(str(p.get("accountId")) == account_id for p in found.get("players") or [])
-    return {**out, "status": "no_sign_of_ban" if listed else "possibly_banned", "reason": None}
+    return [p for p in found.get("players") or [] if isinstance(p, dict)]
+
+
+def _name_in(account_id: str, mode: str, keyed: bool, steps: _BanSteps) -> str | None:
+    """The account's name in this mode, "" when it never played it, None when we couldn't tell."""
+    step = steps.start("mode", mode=mode)
+    try:
+        profile = lookup_guard.cached(("lookup", mode, account_id))
+        if profile is None:
+            if keyed:
+                lookup_guard.take_key_share(mode)
+            profile = _ask("/lookup", {"accountId": account_id, "mode": mode})
+            _learn(mode, account_id, profile)
+    except HTTPException as exc:
+        code = exc.detail.get("error") if isinstance(exc.detail, dict) else None
+        never = code in ("no_profile", "not_found")
+        steps.end(step, "none" if never else "unread")
+        return "" if never else None
+    name = str(profile.get("nickname") or "")
+    steps.end(step, "read" if name else "unread", nickname=name)
+    return name or None
 
 
 @router.get("/atlas/api/lookup/banned")
 def atlas_lookup_banned(
-    request: Request, response: Response, account_id: str = Query(..., alias="accountId"), mode: str = "pvp"
+    request: Request,
+    response: Response,
+    account_id: str = Query(..., alias="accountId"),
+    mode: str = "pvp",
+    stream: bool = False,
 ):
     """The ban guess for other sites and the players page alike, so everyone gets the same
-    answer with the same rules. Counts as one lookup against the asker's allowance."""
+    answer with the same rules. Counts as one lookup against the asker's allowance. stream=1,
+    the page's own, sends each step as it happens and then the same answer (_ban_stream)."""
     response.headers["Cache-Control"] = "no-store"
     account_id = account_id.strip()
     if not _ACCOUNT_RE.match(account_id):
         raise HTTPException(status_code=422, detail="accountId must be digits")
     mode = _mode(mode)
-    return _guarded(request, ("banned", mode, account_id), lambda: ban_guess(account_id, mode))
+    keyed = bool(ATLAS_LOOKUP_URL) and atlas.request_key(request) is not None
+
+    def check(report=None) -> dict:
+        work = partial(ban_guess, account_id, mode, keyed, report)
+        return _guarded(request, ("banned", mode, account_id), work)
+
+    if not stream:
+        return check()
+    return StreamingResponse(
+        _ban_stream(check),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+def _ban_stream(check):
+    """A ban check as server-sent events: a "progress" one with each step as it starts and ends,
+    then one "result" whose data is the answer, or {"failed": {status, error, retryAfter}}. A
+    cached answer, or one shared with another asker, comes with its steps and no progress. The
+    check runs on a thread of its own, so a viewer who leaves doesn't stop it: its answer is kept
+    for the next one."""
+    events: queue.SimpleQueue = queue.SimpleQueue()
+
+    def run():
+        try:
+            data = check(lambda step: events.put({"type": "progress", "step": step}))
+        except HTTPException as exc:
+            code = exc.detail.get("error") if isinstance(exc.detail, dict) else None
+            retry = str((exc.headers or {}).get("Retry-After") or "")
+            data = {
+                "failed": {
+                    "status": exc.status_code,
+                    "error": code,
+                    "retryAfter": int(retry) if retry.isdigit() else None,
+                }
+            }
+        except Exception:
+            _logger.exception("atlas lookup: a ban check failed")
+            data = {"failed": {"status": 500, "error": None, "retryAfter": None}}
+        events.put({"type": "result", "data": data})
+
+    threading.Thread(target=run, name="ban-check", daemon=True).start()
+    while True:
+        try:
+            event = events.get(timeout=10)
+        except queue.Empty:
+            # a comment, so nothing in between takes a slow step for a dead connection
+            yield ": waiting\n\n"
+            continue
+        yield f"data: {json.dumps(event)}\n\n"
+        if event["type"] == "result":
+            return
 
 
 @router.get("/atlas/api/lookup")

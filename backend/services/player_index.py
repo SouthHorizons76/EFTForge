@@ -2,10 +2,13 @@
 the players page can go straight to the account without asking the game.
 
 It learns from use: every profile Atlas looks up and every player a live search lists is recorded
-with the name it has now (record). Names are unique within a mode, so recording a name also drops
-any other account the index still had under it: a rename sorts itself out on the next lookup.
-Each name an account loses that way is kept as one of its past names (past_names), which a
-profile lookup answers with (pastNames), so the players page can show who a player used to be.
+with the name it has now (record). Several accounts can hold one name in a mode: an account's
+name in a mode only changes once its player logs into that mode, so a renamed player still shows
+the old name there after someone else has taken it. So an account only gets another name when it
+turns up with one itself, and the name it had is then kept as one of its past names (past_names),
+which a profile lookup answers with (pastNames), so the players page can show who a player used
+to be. A nickname search takes the index's word only for a name one account has, and only while
+that account has no other name in another mode (renamed_elsewhere).
 
 tarkov.dev's own index (players.tarkov.dev/<mode>/index.json, every account their lookups have
 seen) is the head start: a mode is seeded from it once, the first time it has none (seed), and
@@ -122,6 +125,13 @@ def find(mode: str, nickname: str) -> list[dict]:
     return [{"accountId": a, "nickname": n} for a, n in rows]
 
 
+def renamed_elsewhere(mode: str, account_id: str, nickname: str) -> bool:
+    """Whether this account has another name in another mode, so one of the two is out of date and
+    the name may be someone else's by now."""
+    others = (nicknames(m, [account_id]).get(str(account_id)) for m in SOURCE_PATHS if m != mode)
+    return any(name and name.lower() != nickname.lower() for name in others)
+
+
 def nicknames(mode: str, account_ids) -> dict[str, str]:
     """The current names of these accounts in this mode, for the ones the index knows."""
     ids = [str(a) for a in account_ids]
@@ -158,10 +168,10 @@ def _retire(con, mode: str, account_id: str, nickname: str, key: str, now: int) 
 
 def record(mode: str, players) -> None:
     """What Atlas just saw: (account ID, nickname) pairs from a profile or a live search. Each
-    becomes the account's name, and any other account still listed under that name loses it.
-    A name an account loses either way goes into its past names (past_names): names are unique
-    within a mode, so another account holding it means this one was renamed. A name the
-    account has again stops being a past one."""
+    becomes the account's name, and another name it had goes into its past names (past_names).
+    Other accounts with the same name keep it: they may just not have logged into this mode since
+    their rename, or have taken the name from this one. A name the account has again stops being
+    a past one."""
     seen = [(str(a), n) for a, n in players if _valid(str(a), n)]
     if mode not in SOURCE_PATHS or not seen:
         return
@@ -170,14 +180,6 @@ def record(mode: str, players) -> None:
     def write(con):
         for account_id, nickname in seen:
             key = nickname.lower()
-            for other, old in con.execute(
-                "SELECT account_id, nickname FROM players WHERE mode = ? AND name_key = ? AND account_id != ?",
-                (mode, key, account_id),
-            ).fetchall():
-                _retire(con, mode, other, old, key, now)
-            con.execute(
-                "DELETE FROM players WHERE mode = ? AND name_key = ? AND account_id != ?", (mode, key, account_id)
-            )
             had = con.execute(
                 "SELECT nickname, name_key FROM players WHERE mode = ? AND account_id = ?", (mode, account_id)
             ).fetchone()

@@ -608,7 +608,136 @@ def test_an_account_the_search_leaves_out_is_possibly_banned(lookup, monkeypatch
     clear = lookup.atlas_lookup_banned(_req(), Response(), "6172844", "pvp")
     # matched by account ID, whatever else the search turned up
     assert clear["status"] == "no_sign_of_ban" and clear["reason"] is None
-    assert sent == ["/lookup", "/search", "/lookup", "/search"]
+    # a miss also reads the three other modes, whose name is the same here
+    assert sent == ["/lookup", "/search", "/lookup", "/lookup", "/lookup", "/lookup", "/search"]
+
+
+def _renamed_provider(names, current, sent, broken=()):
+    """The game as it treats a renamed player (account 7): each mode's profile has the name from
+    their last login there, and the search only answers to the current one. current None: banned."""
+
+    def fetch(path, params):
+        mode = params["mode"]
+        sent.append((path, mode, params.get("nickname")))
+        if path == "/lookup":
+            if mode in broken:
+                return 502, {"error": "backend", "message": "refused"}
+            return (200, {"nickname": names[mode]}) if mode in names else (404, {"error": "no_profile"})
+        hit = current is not None and params["nickname"].lower() == current.lower()
+        return 200, {"players": [{"accountId": "7", "nickname": names[mode]}] if hit else []}
+
+    return fetch
+
+
+def _check(lookup, mode="pve"):
+    guess = lookup.atlas_lookup_banned(_req(), Response(), "7", mode)
+    return guess["status"], guess["reason"]
+
+
+def test_a_mode_with_the_players_old_name_is_not_a_ban(lookup, monkeypatch):
+    names = {"pvp": "NewName", "pve": "OldName", "arena": "OlderName"}
+    sent = []
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider(names, "NewName", sent))
+    assert _check(lookup, "pve") == ("no_sign_of_ban", None)
+    assert ("/search", "pve", "NewName") in sent
+
+
+def test_a_new_name_the_index_knows_costs_only_its_search(lookup, monkeypatch):
+    sent = []
+    names = {"pvp": "NewName", "pve": "OldName"}
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider(names, "NewName", sent))
+    lookup.player_index.record("pvp", [("7", "NewName")])
+    assert _check(lookup) == ("no_sign_of_ban", None)
+    assert sent == [("/lookup", "pve", None), ("/search", "pve", "OldName"), ("/search", "pve", "NewName")]
+
+
+def test_a_renamed_player_no_name_finds_is_possibly_banned(lookup, monkeypatch):
+    names = {"pvp": "NewName", "pve": "OldName"}
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider(names, None, []))
+    assert _check(lookup) == ("possibly_banned", None)
+
+
+def test_a_mode_that_cant_be_read_leaves_the_ban_check_unknown(lookup, monkeypatch):
+    names = {"pvp": "NewName", "pve": "OldName", "arena": "OldName"}
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider(names, "NewName", [], broken=("pvp",)))
+    assert _check(lookup) == ("unknown", "name_unconfirmed")
+
+
+def test_a_slow_mode_leaves_the_ban_check_unknown(lookup, monkeypatch):
+    import threading
+
+    release = threading.Event()
+    fetch = _renamed_provider({"pve": "OldName"}, "NewName", [])
+
+    def slow(path, params):
+        if path == "/lookup" and params["mode"] == "season":
+            release.wait(10)
+        return fetch(path, params)
+
+    monkeypatch.setattr(lookup, "fetch_upstream", slow)
+    monkeypatch.setattr(lookup, "OTHER_MODES_SECONDS", 0.2)
+    try:
+        assert _check(lookup) == ("unknown", "name_unconfirmed")
+        kept = lookup.atlas_lookup_banned(_req(), Response(), "7", "pve")["steps"]
+        assert [s["result"] for s in kept if s["mode"] == "season"] == ["unread"]
+    finally:
+        release.set()
+
+
+def test_a_new_name_the_game_wont_search_leaves_the_ban_check_unknown(lookup, monkeypatch):
+    names = {"pvp": "TarkovCitizen123", "pve": "OldName"}
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider(names, None, []))
+    assert _check(lookup) == ("unknown", "unsearchable_name")
+
+
+def _events(response):
+    import asyncio
+    import json
+
+    async def read():
+        return "".join([part async for part in response.body_iterator])
+
+    frames = [f for f in asyncio.run(read()).split("\n\n") if f.startswith("data: ")]
+    return [json.loads(f.removeprefix("data: ")) for f in frames]
+
+
+def test_a_streamed_ban_check_sends_its_steps_then_the_answer(lookup, monkeypatch):
+    names = {"pvp": "NewName", "pve": "OldName"}
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider(names, "NewName", []))
+    events = _events(lookup.atlas_lookup_banned(_req(), Response(), "7", "pve", stream=True))
+    assert [e["type"] for e in events[:-1]] == ["progress"] * (len(events) - 1)
+    # each step is sent as it starts, then with how it ended
+    assert events[0]["step"] == {"id": 0, "step": "profile", "mode": "pve", "result": None}
+    assert (events[1]["step"]["result"], events[1]["step"]["nickname"]) == ("read", "OldName")
+    answer = events[-1]["data"]
+    assert answer["status"] == "no_sign_of_ban"
+    searches = [s for s in answer["steps"] if s["step"] == "search"]
+    assert [(s["nickname"], s["namedIn"], s["result"]) for s in searches] == [
+        ("OldName", "pve", "missing"),
+        ("NewName", "pvp", "found"),
+    ]
+    assert searches[1]["listedAs"] == "OldName"
+    assert all(s["result"] for s in answer["steps"])
+    # the kept answer still says how it was reached, without asking again
+    again = _events(lookup.atlas_lookup_banned(_req(), Response(), "7", "pve", stream=True))
+    assert len(again) == 1 and again[0]["data"] == {**answer, "cached": True}
+
+
+def test_a_streamed_ban_check_that_fails_says_why(lookup, monkeypatch):
+    monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: (429, {"error": "rate"}))
+    events = _events(lookup.atlas_lookup_banned(_req(), Response(), "7", "pve", stream=True))
+    assert events[-1] == {
+        "type": "result",
+        "data": {"failed": {"status": 429, "error": "busy", "retryAfter": 5}},
+    }
+
+
+def test_a_keyed_ban_check_counts_the_other_modes_against_the_keys_share(lookup, monkeypatch):
+    taken = []
+    monkeypatch.setattr(lookup.lookup_guard, "take_key_share", taken.append)
+    monkeypatch.setattr(lookup, "fetch_upstream", _renamed_provider({"pve": "OldName"}, None, []))
+    assert lookup.ban_guess("7", "pve", keyed=True)["status"] == "possibly_banned"
+    assert sorted(taken) == ["arena", "pvp", "season"]
 
 
 def test_a_name_the_game_wont_search_is_unknown_not_banned(lookup, monkeypatch):
@@ -839,8 +968,8 @@ def test_live_asks_the_game_and_learns_what_it_lists(lookup, monkeypatch):
     monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: sent.append(path) or (200, found))
     out = lookup.atlas_lookup_search(_req(), Response(), "M0rph1ne", "arena", live=True)
     assert out["source"] == "live" and sent == ["/search"]
-    # the name now belongs to the account the game listed it under, and the other one is learned too
-    assert player_index.find("arena", "m0rph1ne") == [{"accountId": "999", "nickname": "M0rph1ne"}]
+    # the accounts the game listed are learned; the one we had may still show the name here too
+    assert [p["accountId"] for p in player_index.find("arena", "m0rph1ne")] == ["6172844", "999"]
     assert player_index.find("arena", "other_one") == [{"accountId": "5", "nickname": "Other_One"}]
 
 
@@ -882,16 +1011,52 @@ def test_past_names_are_kept_newest_first_per_mode(lookup, monkeypatch):
     assert [p["nickname"] for p in player_index.past_names("pve", "1")] == ["THIRD_NAME", "Second_Name"]
 
 
-def test_a_name_taken_by_another_account_is_the_old_ones_past_name(lookup):
+def test_accounts_sharing_a_name_both_keep_it(lookup):
     from services import player_index
 
-    player_index.record("season", [("1", "Shared_Name")])
-    # names are unique, so another account holding it means account 1 was renamed
-    player_index.record("season", [("2", "Shared_Name")])
-    assert [p["nickname"] for p in player_index.past_names("season", "1")] == ["Shared_Name"]
-    assert player_index.past_names("season", "2") == []
-    # an account Atlas never recorded a rename for has none
-    assert player_index.past_names("season", "3") == []
+    # account 1 was renamed but hasn't logged into this mode since; account 2 took its old name
+    player_index.record("arena", [("2", "Shared_Name")])
+    player_index.record("arena", [("1", "Shared_Name")])
+    assert [p["accountId"] for p in player_index.find("arena", "shared_name")] == ["1", "2"]
+    # neither has given it up as far as this mode shows
+    assert player_index.past_names("arena", "1") == player_index.past_names("arena", "2") == []
+    # it's account 1's past name once it turns up with its new one
+    player_index.record("arena", [("1", "New_Name")])
+    assert [p["nickname"] for p in player_index.past_names("arena", "1")] == ["Shared_Name"]
+    assert [p["accountId"] for p in player_index.find("arena", "shared_name")] == ["2"]
+
+
+def _search(lookup, monkeypatch, answer):
+    """A search for Old_Name in Arena with the game giving this answer; (its body, requests sent)."""
+    sent = []
+    monkeypatch.setattr(lookup, "fetch_upstream", lambda path, params: sent.append(path) or answer)
+    return lookup.atlas_lookup_search(_req(), Response(), "Old_Name", "arena"), sent
+
+
+@pytest.mark.parametrize("known", ["both", "only_the_old_holder"])
+def test_the_game_says_who_has_a_taken_name(lookup, monkeypatch, known):
+    from services import player_index
+
+    player_index.record("arena", [("7", "Old_Name")])
+    if known == "both":
+        player_index.record("arena", [("99", "Old_Name")])
+    else:
+        # nobody else known under it, but account 7 goes by another name in PvP
+        player_index.record("pvp", [("7", "New_Name")])
+    out, sent = _search(lookup, monkeypatch, (200, {"players": [{"accountId": "99", "nickname": "Old_Name"}]}))
+    assert sent == ["/search"] and out["source"] == "live"
+    assert [p["accountId"] for p in out["players"]] == ["99"]
+
+
+@pytest.mark.parametrize("answer", [(200, {"players": []}), (422, {"error": "unsearchable_name"})])
+def test_the_index_fills_in_when_the_game_finds_nobody(lookup, monkeypatch, answer):
+    from services import player_index
+
+    player_index.record("arena", [("7", "Old_Name")])
+    player_index.record("pvp", [("7", "New_Name")])
+    for _ in range(2):  # from the kept answer too
+        out, _sent = _search(lookup, monkeypatch, answer)
+        assert out["source"] == "index" and [p["accountId"] for p in out["players"]] == ["7"]
 
 
 def test_seeding_never_overrides_what_atlas_learned(lookup):
