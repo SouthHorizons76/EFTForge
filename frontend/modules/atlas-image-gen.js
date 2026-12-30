@@ -296,6 +296,11 @@ window.EFTForge.atlasImageGen = (function () {
     let _card = null;   // the supporter card (atlas-supporter.js)
     let _lookupSeq = 0;
     let _drawSeq = 0;
+    // names this open page to the server, so a new picture drops the page's outdated one and
+    // never one the supporter's own site is drawing with the same key
+    const _session = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+    // how many of the page's pictures the server may still be drawing
+    let _bodiesOut = 0;
     let _drawing = false;
     /** @type {string | null} */
     let _drawn = null;   // the settings the picture on show was drawn with (wanted())
@@ -491,6 +496,7 @@ window.EFTForge.atlasImageGen = (function () {
         // a draw still running is the tab left's: dropped, and this tab's own picture goes up
         _drawSeq++;
         _drawing = false;
+        dropDrawing();
         const kept = _pictures[_source];
         _drawn = kept ? kept.drawn : null;
         if (kept) showPicture(kept.url, kept.name);
@@ -1631,6 +1637,17 @@ window.EFTForge.atlasImageGen = (function () {
         return true;
     }
 
+    // Drop the picture the server is still drawing for this page, when what's wanted now isn't
+    // drawn by /body, which drops it by itself
+    function dropDrawing() {
+        if (!_bodiesOut) return;
+        request('/atlas/api/image-gen/cancel', {
+            method: 'POST',
+            headers: keyHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ session: _session }),
+        });
+    }
+
     async function generate() {
         note('atlas-ig-generate-note', '');
         const seq = ++_drawSeq;
@@ -1650,24 +1667,31 @@ window.EFTForge.atlasImageGen = (function () {
         // helmet switch has a say (the player may have worn a shield up)
         const helmet = helmetApplies() ? _helmet : null;
         if (shown.free && _view === 'full' && _yaw === 0 && helmet === null) {
+            dropDrawing();
             _drawn = want;
             drawingDone(seq);
             showPicture(api(`/atlas/api/lookup-render/${spec}/${_hand || 'none'}/${_pose}`));
             return;
         }
         $('atlas-ig-busy').hidden = false;
-        const body = JSON.stringify({ spec, hand: _hand || 'none', pose: _pose, view: _view, yaw: _yaw, face: _view === 'avatar' && !shown.trader && _face, helmet });
+        const body = JSON.stringify({ spec, hand: _hand || 'none', pose: _pose, view: _view, yaw: _yaw, face: _view === 'avatar' && !shown.trader && _face, helmet, session: _session });
         let res = null;
         for (let tries = 0; ; tries++) {
+            _bodiesOut++;
             res = await request('/atlas/api/image-gen/body', {
                 method: 'POST',
                 headers: keyHeaders({ 'Content-Type': 'application/json' }),
                 body,
             });
+            _bodiesOut--;
             if (seq !== _drawSeq) return;
-            // the key draws one picture at a time: a setting changed while the last one was
-            // being drawn waits its turn, for as long as it's still the one wanted
-            if (!res || res.status !== 429 || tries >= 60) break;
+            // the key draws one picture at a time. This page's outdated one is dropped for the new
+            // one, but one drawn elsewhere (another tab, the supporter's own site) goes first, so
+            // wait its turn for as long as this is still the one wanted
+            if (!res || tries >= 60) break;
+            // dropped though it's still the one wanted: an older request got there after it
+            if (res.status === 409) continue;
+            if (res.status !== 429) break;
             const err = await failure(res.clone());
             if (err.code !== 'busy') break;
             await new Promise((done) => setTimeout(done, Math.min(10, Math.max(1, err.retry)) * 1000));
@@ -1690,6 +1714,7 @@ window.EFTForge.atlasImageGen = (function () {
 
     // The hands Kitbash! baked for the character's upper body: a copy of a finished picture, no render
     async function drawHands(seq) {
+        dropDrawing();
         // the catalog pairs each upper body with its hands, so it's there before the first one
         if (!_catalog) await loadCatalog();
         if (seq !== _drawSeq) return;

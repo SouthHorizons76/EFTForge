@@ -1176,7 +1176,8 @@ def render_job(spec: str, hand: str, pose: str) -> dict:
 
 def draw_job(job: dict, take) -> str:
     """The picture's name (under ART_URL) for a render service request, drawn now if it never
-    was; take() is called first only then, to count it against someone's allowance."""
+    was; take() is called first only then, to count it against someone's allowance, and may give
+    the render an id to cancel it by (then 409 {"error": "replaced"} here)."""
     try:
         key = build_images.character3d_key(job)
     except OSError as exc:
@@ -1188,9 +1189,11 @@ def draw_job(job: dict, take) -> str:
     if os.path.isfile(art):
         os.utime(art)
         return name
-    take()
+    render = take()
     try:
-        _store_art(art, build_images.render_character3d_webp(job))
+        _store_art(art, build_images.render_character3d_webp(job, render))
+    except build_images.RenderCancelled:
+        raise HTTPException(status_code=409, detail={"error": "replaced"})
     except build_images.Unrenderable as exc:
         _logger.warning("atlas lookup: the render service couldn't draw a 3D full body: %s", exc)
         raise HTTPException(status_code=503, detail={"error": "render"}, headers={"Retry-After": "10"})

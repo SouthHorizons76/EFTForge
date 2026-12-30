@@ -203,6 +203,10 @@ class Unrenderable(Exception):
     """Kitbash! cannot draw the build."""
 
 
+class RenderCancelled(Unrenderable):
+    """The render was dropped on request (cancel_character3d)."""
+
+
 class UnsupportedWeapon(Unrenderable):
     """Kitbash! cannot draw the weapon itself."""
 
@@ -485,6 +489,7 @@ def _render_character_here(view: str, customization: dict, equipment: list, full
 # Lightkeeper's hat and eyes. 11: the library rebuilt, each recolor with its own textures.
 CHARACTER3D_VERSION = 11
 CHARACTER3D_TIMEOUT = 90  # seconds: the service takes one render at a time, a few may be waiting
+CANCEL_TIMEOUT = 3  # seconds: the service answers a cancel at once
 # The service frames the character with the game's own camera, which stands it higher in the
 # picture than the sprite full body the players page board was laid out for: moved down this
 # many pixels (of 1238), its feet land where the sprites' do. There's room under them for it.
@@ -694,17 +699,42 @@ def character3d_default_hand(weapons: dict) -> str | None:
     return _kitbash_character().default_hand(weapons)
 
 
-def render_character3d_webp(spec: dict) -> bytes:
-    """WebP bytes of the 3D full body from the render service. Blocking."""
+def cancel_character3d(render: str, outfit: dict | None) -> bool:
+    """Tell the render service to drop a render by the id render_character3d_webp sent; outfit is
+    the one drawn in its place, if any. False when it couldn't be told (down, or a version from
+    before cancelling), so the render may still be running."""
+    import urllib.request
+
+    req = urllib.request.Request(
+        KITBASH_RENDER_URL + "/cancel",
+        json.dumps({"id": render, "outfit": outfit}).encode(),
+        {"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=CANCEL_TIMEOUT) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def render_character3d_webp(spec: dict, render: str | None = None) -> bytes:
+    """WebP bytes of the 3D full body from the render service. Blocking. With an id in render,
+    cancel_character3d can drop it, which raises RenderCancelled here."""
     import urllib.error
     import urllib.request
 
     req = urllib.request.Request(
-        KITBASH_RENDER_URL + "/render", json.dumps(spec).encode(), {"Content-Type": "application/json"}
+        KITBASH_RENDER_URL + "/render",
+        json.dumps({**spec, "id": render} if render else spec).encode(),
+        {"Content-Type": "application/json"},
     )
     try:
         with urllib.request.urlopen(req, timeout=CHARACTER3D_TIMEOUT) as r:
             png = r.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code == 409:
+            raise RenderCancelled("cancelled") from exc
+        raise Unrenderable(f"render service: {exc}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise Unrenderable(f"render service: {exc}") from exc
     # the service sends PNG, lossless; encoded here like the other drawings

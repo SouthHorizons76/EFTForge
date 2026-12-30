@@ -38,6 +38,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 
 from fastapi import HTTPException
 
@@ -135,6 +136,13 @@ def _connect() -> sqlite3.Connection:
                 CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS drawing (supporter INTEGER PRIMARY KEY, until REAL NOT NULL);
             """)
+            # which render holds the slot, and the open page that asked for it
+            for column in ("render", "session"):
+                try:
+                    con.execute(f"ALTER TABLE drawing ADD COLUMN {column} TEXT")
+                except sqlite3.OperationalError as exc:
+                    if "duplicate column" not in str(exc):
+                        raise
             _schema_ready = True
     return con
 
@@ -224,31 +232,61 @@ def require_active(key: str | None) -> dict:
     return found
 
 
-def start_drawing(supporter: int) -> None:
-    """Take the supporter's one drawing slot, or refuse with 429 {"error": "busy"} while a picture
-    of theirs is being drawn. end_drawing gives it back."""
+def start_drawing(
+    supporter: int,
+    render: str = "",
+    session: str | None = None,
+    cancel: Callable[[str], bool] | None = None,
+) -> None:
+    """Take the supporter's one drawing slot for the picture named render, or refuse with 429
+    {"error": "busy"} while another of theirs is being drawn. One the same session (an open page)
+    asked for is outdated by this one: cancel(its render) drops it, and this one takes the slot
+    when that worked. end_drawing gives it back."""
+    dropped = None
+    if cancel is not None:
+        # outside the transaction, so a slow answer never holds the database
+        outdated = session_drawing(supporter, session)
+        if outdated and cancel(outdated):
+            dropped = outdated
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
         now = time.time()
-        row = con.execute("SELECT until FROM drawing WHERE supporter = ?", (supporter,)).fetchone()
-        if row is not None and row["until"] > now:
+        row = con.execute("SELECT until, render FROM drawing WHERE supporter = ?", (supporter,)).fetchone()
+        if row is not None and row["until"] > now and not (dropped and row["render"] == dropped):
             con.execute("COMMIT")
             raise HTTPException(
                 status_code=429, detail={"error": "busy", "retryAfter": 2}, headers={"Retry-After": "2"}
             )
         con.execute(
-            "INSERT OR REPLACE INTO drawing (supporter, until) VALUES (?, ?)", (supporter, now + DRAWING_SECONDS)
+            "INSERT OR REPLACE INTO drawing (supporter, until, render, session) VALUES (?, ?, ?, ?)",
+            (supporter, now + DRAWING_SECONDS, render, session),
         )
         con.execute("COMMIT")
     finally:
         con.close()
 
 
-def end_drawing(supporter: int) -> None:
+def session_drawing(supporter: int, session: str | None) -> str | None:
+    """The render being drawn for the supporter, when it's this session's."""
+    if not session:
+        return None
     con = _connect()
     try:
-        con.execute("DELETE FROM drawing WHERE supporter = ?", (supporter,))
+        row = con.execute(
+            "SELECT render FROM drawing WHERE supporter = ? AND session = ? AND until > ?",
+            (supporter, session, time.time()),
+        ).fetchone()
+    finally:
+        con.close()
+    return row["render"] if row is not None else None
+
+
+def end_drawing(supporter: int, render: str = "") -> None:
+    """Give the slot back, unless a newer picture has taken it over."""
+    con = _connect()
+    try:
+        con.execute("DELETE FROM drawing WHERE supporter = ? AND render = ?", (supporter, render))
     finally:
         con.close()
 

@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import threading
 import time
 
@@ -62,6 +63,7 @@ YAW_STEP = 5
 VIEWS = ("full", "avatar")
 HANDS_POSES = ("back", "palms")
 _HAND_RE = re.compile(r"[A-Za-z]{1,30}")
+_SESSION_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
 _TPL_RE = re.compile(r"[0-9a-f]{24}")
 _SLOT_RE = re.compile(r"[A-Za-z0-9_]{1,40}")
 # A character's parts: its gear and weapons with everything on them, and a build code's pairs
@@ -160,13 +162,16 @@ def image_gen_body(
     yaw: int = Body(0),
     face: bool = Body(False),
     helmet: bool | None = Body(None),
+    session: str | None = Body(None),
     x_supporter_key: str | None = Header(None),
 ):
     """One picture of a character for a supporter: {url} under /atlas/api/lookup-art. The full body
     is drawn in 3D, turned by yaw, holding hand's weapon in pose; the avatar is Kitbash!'s 2D
     headshot, which doesn't turn or hold anything, so it ignores those, and with face leaves off
     everything on the head (atlas_lookup.FACE_SLOTS) to show the face. helmet switches everything
-    on the helmet on (face shields and NVGs down) or off (up); left out, as worn."""
+    on the helmet on (face shields and NVGs down) or off (up); left out, as worn. session, an id
+    an open page makes up, drops the picture still being drawn for the same session, which answers
+    409 {"error": "replaced"}; without it, or from another session, a second one is refused as busy."""
     _no_store(response)
     who = supporters.require_active(x_supporter_key)
     helmet = helmet if isinstance(helmet, bool) else None
@@ -176,37 +181,70 @@ def image_gen_body(
         raise HTTPException(status_code=422, detail=f"yaw must be 0 to 355 in steps of {YAW_STEP}")
     if not _HAND_RE.fullmatch(hand):
         raise HTTPException(status_code=404, detail="Not found")
+    session = _session(session) if isinstance(session, str) else None
+    render = secrets.token_hex(16)
     held = []
 
-    def slot(allowance):
+    def slot(allowance, outfit=None):
         # only a picture never drawn takes the key's one drawing slot, before its allowance, so
         # a refusal for a busy key costs none of it
         def take():
-            supporters.start_drawing(who["id"])
+            supporters.start_drawing(
+                who["id"], render, session, lambda old: build_images.cancel_character3d(old, outfit)
+            )
             held.append(True)
             allowance(who["id"])
+            return render
 
         return take
 
     try:
-        return _picture(
-            spec, hand, pose, view, yaw, face, helmet, slot(supporters.take_render), slot(supporters.take_avatar)
-        )
+        picture = _picture(spec, hand, pose, view, yaw, face, helmet, slot)
     finally:
         if held:
-            supporters.end_drawing(who["id"])
+            supporters.end_drawing(who["id"], render)
+    if not held:
+        # drawn before, so it took no slot: the session's last picture is outdated all the same
+        _drop_drawing(who["id"], session)
+    return picture
 
 
-def _picture(spec, hand, pose, view, yaw, face, helmet, take, take_avatar) -> dict:
+def _session(session: str) -> str:
+    """A page's session id as sent, or 422 for one that isn't."""
+    if not _SESSION_RE.fullmatch(session):
+        raise HTTPException(status_code=422, detail="session must be 8 to 64 letters, digits, - or _")
+    return session
+
+
+def _drop_drawing(supporter: int, session: str | None) -> None:
+    outdated = supporters.session_drawing(supporter, session)
+    if outdated:
+        build_images.cancel_character3d(outdated, None)
+
+
+@router.post("/atlas/api/image-gen/cancel")
+def image_gen_cancel(
+    response: Response, session: str = Body(..., embed=True), x_supporter_key: str | None = Header(None)
+):
+    """Drop the picture being drawn for a session (image_gen_body), when the page went on to
+    something image_gen_body doesn't draw."""
+    _no_store(response)
+    who = supporters.require_active(x_supporter_key)
+    _drop_drawing(who["id"], _session(session))
+    return {"ok": True}
+
+
+def _picture(spec, hand, pose, view, yaw, face, helmet, slot) -> dict:
     if view == "avatar" and atlas_lookup.is_trader(spec):
         # Kitbash!'s 2D sprites have no traders: theirs is the 3D service's head and shoulders,
         # a render like the full body's
         job = atlas_lookup.render_job(spec, "none", "default")
         job["view"] = "avatar"
-        return {"url": f"{atlas_lookup.ART_URL}/{atlas_lookup.draw_job(job, take)}"}
+        name = atlas_lookup.draw_job(job, slot(supporters.take_render, job["outfit"]))
+        return {"url": f"{atlas_lookup.ART_URL}/{name}"}
     if view == "avatar":
         # the 2D avatar is a quick sprite composite: its own, looser allowance
-        name = atlas_lookup.draw_headshot(spec, take_avatar, face, helmet)
+        name = atlas_lookup.draw_headshot(spec, slot(supporters.take_avatar), face, helmet)
         return {"url": f"{atlas_lookup.ART_URL}/{name}"}
     job = atlas_lookup.render_job(spec, hand, pose)
     if helmet is not None and not atlas_lookup.is_trader(spec):
@@ -222,7 +260,7 @@ def _picture(spec, hand, pose, view, yaw, face, helmet, take, take_avatar) -> di
     # left out at its default, so the plain full body is the same picture the players page draws
     if yaw:
         job["yaw"] = yaw
-    name = atlas_lookup.draw_job(job, take)
+    name = atlas_lookup.draw_job(job, slot(supporters.take_render, job["outfit"]))
     return {"url": f"{atlas_lookup.ART_URL}/{name}"}
 
 

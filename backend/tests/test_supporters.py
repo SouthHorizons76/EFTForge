@@ -402,6 +402,105 @@ def test_a_key_draws_one_picture_at_a_time(gen, monkeypatch):
     supporters.end_drawing(key["id"])
 
 
+def test_a_new_picture_replaces_the_same_sessions_outdated_one(gen, monkeypatch):
+    module, _ = gen
+    import build_images
+    from routers import atlas_lookup
+
+    key = supporters.grant(1)
+    told = []
+    reachable = [True]
+
+    def cancel(render, outfit):
+        told.append((render, outfit))
+        return reachable[0]
+
+    monkeypatch.setattr(build_images, "cancel_character3d", cancel)
+    page, renders, codes = "page-one-1", [], []
+
+    def refused(**kw):
+        with pytest.raises(HTTPException) as e:
+            _body(module, key["key"], **kw)
+        codes.append(e.value.detail["error"])
+
+    def newest(job, take):
+        renders.append(take())
+        # the outdated one gives its slot back late: the newest keeps it
+        supporters.end_drawing(key["id"], renders[0])
+        refused(yaw=30)
+        return "e" * 32
+
+    def outdated(job, take):
+        renders.append(take())
+        # another page's, or a site's without a session, waits as ever and drops nothing
+        refused(yaw=10, session="page-two-2")
+        refused(yaw=10)
+        assert told == []
+        # nor does the slot change hands while the render service can't be told
+        reachable[0] = False
+        refused(yaw=10, session=page)
+        reachable[0] = True
+        told.clear()
+        monkeypatch.setattr(atlas_lookup, "draw_job", newest)
+        assert _body(module, key["key"], yaw=20, session=page)["url"].endswith("e" * 32)
+        raise HTTPException(status_code=409, detail={"error": "replaced"})
+
+    monkeypatch.setattr(atlas_lookup, "draw_job", outdated)
+    refused(yaw=5, session=page)
+    assert codes == ["busy"] * 4 + ["replaced"]
+    assert told == [(renders[0], {"pieces": ["p"]})] and renders[0] != renders[1]
+    assert supporters.session_drawing(key["id"], page) is None
+
+
+def test_going_on_to_a_picture_already_drawn_drops_the_outdated_one(gen, monkeypatch):
+    module, _ = gen
+    import build_images
+    from fastapi import Response
+    from routers import atlas_lookup
+
+    key = supporters.grant(1)
+    told = []
+    monkeypatch.setattr(build_images, "cancel_character3d", lambda *a: told.append(a) or True)
+    monkeypatch.setattr(atlas_lookup, "draw_job", lambda job, take: "f" * 32)
+    supporters.start_drawing(key["id"], "r1", "page-one-1")
+    _body(module, key["key"])
+    _body(module, key["key"], session="page-two-2")
+    assert told == []
+    _body(module, key["key"], session="page-one-1")
+    module.image_gen_cancel(Response(), session="page-one-1", x_supporter_key=key["key"])
+    assert told == [("r1", None)] * 2
+    with pytest.raises(HTTPException) as e:
+        _body(module, key["key"], session="no")
+    assert e.value.status_code == 422
+
+
+def test_a_cancelled_render_answers_replaced(monkeypatch, tmp_path):
+    import io
+    import json
+    import urllib.error
+    import urllib.request
+
+    import build_images
+    from routers import atlas_lookup
+
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append((req.full_url, json.loads(req.data)))
+        raise urllib.error.HTTPError(req.full_url, 409, "Conflict", {}, io.BytesIO(b"cancelled"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(build_images, "KITBASH_RENDER_URL", "http://render")
+    monkeypatch.setattr(build_images, "character3d_key", lambda job: "k")
+    monkeypatch.setattr(atlas_lookup, "ART_DIR", str(tmp_path))
+    with pytest.raises(HTTPException) as e:
+        atlas_lookup.draw_job({"pose": None}, lambda: "r1")
+    assert (e.value.status_code, e.value.detail) == (409, {"error": "replaced"})
+    assert sent == [("http://render/render", {"pose": None, "id": "r1"})]
+    # a service that refuses the cancel (one from before it) leaves the slot where it is
+    assert build_images.cancel_character3d("r1", None) is False
+
+
 def test_a_drawing_slot_left_behind_frees_itself(store, monkeypatch):
     monkeypatch.setattr(supporters, "DRAWING_SECONDS", -1)
     supporters.start_drawing(7)
