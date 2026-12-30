@@ -488,6 +488,14 @@ def _render_character_here(view: str, customization: dict, equipment: list, full
 # infected pieces, drawn missing before. 8 to 10: the traders' shading, hair and textures and
 # Lightkeeper's hat and eyes. 11: the library rebuilt, each recolor with its own textures.
 CHARACTER3D_VERSION = 11
+# Weapons whose hold the render service only learned later: it drew them with empty hands before.
+# A character carrying one gets a new address, and every other picture keeps its own. Add a
+# weapon here (or raise its number) when its hold is added or changes.
+CHARACTER3D_HOLDS = {
+    "6b168ecf4880df7c7107d56e": 1,  # HK 417A2
+    "6ad60d6077a60172bf07a135": 1,  # HK G3 SEF
+    "6ae9b09047721861e7031565": 1,  # FAMAS G2
+}
 CHARACTER3D_TIMEOUT = 90  # seconds: the service takes one render at a time, a few may be waiting
 CANCEL_TIMEOUT = 3  # seconds: the service answers a cancel at once
 # The service frames the character with the game's own camera, which stands it higher in the
@@ -681,10 +689,13 @@ def character3d_spec(customization: dict, equipment: list, weapons: dict, hand: 
 
 
 def character3d_key(spec: dict) -> str:
-    """A name for the picture the service draws for this request, covering the bake."""
-    return hashlib.sha256(
-        json.dumps([_character3d_bake(), spec], sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    """A name for the picture the service draws for this request, covering the bake and the
+    holds of the weapons carried (CHARACTER3D_HOLDS)."""
+    weapons = (spec.get("loadout") or {}).get("weapons") or {}
+    carried = {it.get("_tpl") for its in weapons.values() for it in its}
+    holds = {tpl: n for tpl, n in CHARACTER3D_HOLDS.items() if tpl in carried}
+    named = [_character3d_bake(), spec] + ([holds] if holds else [])
+    return hashlib.sha256(json.dumps(named, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def character3d_poses(hand: str | None, category: str | None = None, tpl: str | None = None) -> list:

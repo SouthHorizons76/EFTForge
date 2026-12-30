@@ -1375,3 +1375,25 @@ def test_a_broken_character_library_never_costs_the_players_page_its_3d(monkeypa
     assert len(reads) == 1
     with pytest.raises(ValueError):
         build_images.character3d_library()
+
+
+def test_character3d_key_changes_only_for_weapons_with_a_later_hold(monkeypatch):
+    import hashlib
+    import json
+
+    from build_images import CHARACTER3D_HOLDS, character3d_key
+
+    monkeypatch.setattr("build_images._character3d_bake", lambda: "bake")
+
+    def spec(tpl):
+        return {"loadout": {"hand": None, "weapons": {"FirstPrimaryWeapon": [{"_id": "a", "_tpl": tpl}]}}}
+
+    def before(s):
+        return hashlib.sha256(json.dumps(["bake", s], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+    other = spec("5bb2475ed4351e00853264e3")
+    assert character3d_key(other) == before(other)
+    trader = {"loadout": {"hand": None, "backpack": None, "weapons": {}}}
+    assert character3d_key(trader) == before(trader)
+    for tpl in CHARACTER3D_HOLDS:
+        assert character3d_key(spec(tpl)) != before(spec(tpl))
